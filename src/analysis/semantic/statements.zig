@@ -124,6 +124,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                     if (binding) |declared| {
                         declared.recordDeclLocation(decl.name);
                         self.memory.scope_manager.value_storage.get(declared.storage_id).?.comptime_value = comptime_value;
+                        try names.recordFunctionAlias(self, declared.storage_id, decl.initializer, !type_info.is_mutable);
                     } else |err| {
                         if (err != error.DuplicateVariableName) return err;
                         self.reporter.reportCompileError(location, ErrorCode.DUPLICATE_VARIABLE, "Duplicate variable name '{s}' in current scope", .{decl.name.lexeme});

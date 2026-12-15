@@ -1,0 +1,92 @@
+# B080: a by-value parameter the body only reads is still its own value when
+# the call changes the same storage some other way: through a global, through
+# a `^` argument, or through the receiver. Each line prints what the
+# parameter held when the call began.
+var store is [1, 2, 3, 4]
+var cabinet :: int[][] is [[1, 2], [3, 4]]
+
+struct Till {
+    public n :: int,
+    public coins :: int[],
+
+    public method raise() {
+        this.n += 1
+        @push(this.coins, 9)
+    }
+
+    public method takeAndRead(view :: int[]) returns string {
+        this.coins[0] is 50
+        return "{view}"
+    }
+}
+
+var till is $Till { n is 1, coins is [1] }
+
+function wipe() {
+    store[0] is 100
+}
+
+function zeroFirst(^xs :: int[]) {
+    xs[0] is 0
+}
+
+function direct(view :: int[]) returns string {
+    store[1] is 200
+    return "{view}"
+}
+
+function nested(view :: int[]) returns string {
+    wipe()
+    return "{view}"
+}
+
+function row(view :: int[]) returns string {
+    cabinet[0][0] is 50
+    @push(cabinet[0], 60)
+    return "{view}"
+}
+
+function fields(view :: Till) returns string {
+    till.n is 2
+    @push(till.coins, 2)
+    return "{view.n} {view.coins}"
+}
+
+function lendsGlobal(view :: int[]) returns string {
+    zeroFirst(^store)
+    return "{view}"
+}
+
+function globalReceiver(view :: Till) returns string {
+    till.raise()
+    return "{view.n} {view.coins}"
+}
+
+function loanAndRow(^grid :: int[][], view :: int[]) returns string {
+    grid[0][0] is 50
+    return "{view}"
+}
+
+function loanAndWhole(^xs :: int[], view :: int[]) returns string {
+    xs[0] is 99
+    return "{view}"
+}
+
+entry function main() {
+    @print("direct {direct(store)}\n")
+    store is [1, 2, 3, 4]
+    @print("nested {nested(store)}\n")
+    @print("row {row(cabinet[0])}\n")
+    @print("struct {fields(till)}\n")
+    store is [1, 2, 3, 4]
+    @print("lent global {lendsGlobal(store)}\n")
+    till is $Till { n is 1, coins is [1] }
+    @print("global receiver {globalReceiver(till)}\n")
+    var grid :: int[][] is [[1, 2], [3, 4]]
+    @print("loan and row {loanAndRow(^grid, grid[0])}\n")
+    var a is [5, 6]
+    @print("loan and whole {loanAndWhole(^a, a)}\n")
+    till is $Till { n is 1, coins is [1, 2] }
+    @print("receiver {till.takeAndRead(till.coins)}\n")
+    @print("after {store} {grid[0]} {a} {till.coins}\n")
+}

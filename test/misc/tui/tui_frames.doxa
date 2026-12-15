@@ -1,0 +1,31 @@
+# A fixed sequence of draws and presents through a headless session, pinned
+# as the stream it writes: each frame inside synchronized output, only what
+# changed in it, nothing for a present that changes nothing, and the whole
+# screen again after `repaint`. A headless session asks the terminal nothing.
+import tui from @std()
+
+entry function main() {
+    tui.enter()
+    const bold is tui.Style.plain().bold()
+    const red is tui.Style.plain().fg(tui.Color.red())
+    var area is tui.screen()
+    const header is area.cutTop(1)
+    const after is tui.text(header.x, header.y, "Doxa", bold)
+    tui.text(after + 1, header.y, "日本", red)
+    tui.box(tui.Rect.new(0, 1, 4, 3), tui.Border.Single, tui.Style.plain())
+    tui.fill(tui.Rect.new(78, 23, 2, 1), "#", tui.Style.plain().bg(tui.Color.rgb(1, 2, 3)))
+    tui.showCursor(1, 2)
+    tui.present()
+    # One cell changes.
+    tui.text(1, 0, "O", bold)
+    tui.present()
+    # Nothing changes.
+    tui.present()
+    tui.repaint()
+    tui.present()
+    tui.hideCursor()
+    tui.present()
+    tui.leave()
+    @print("\n")
+    @print("text returned {after}, the rest is {area.height} rows from row {area.y}\n")
+}

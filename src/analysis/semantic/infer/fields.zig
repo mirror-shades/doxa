@@ -111,7 +111,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                 getLocationFromBase(expr.base),
                 ErrorCode.CANNOT_ACCESS_FIELD_ON_TYPE,
                 "Cannot access field on non-struct type {s}",
-                .{@tagName(object_type.base)},
+                .{try helpers.typeSpelling(self, object_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -192,7 +192,7 @@ pub fn fieldAssignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast
                 getLocationFromBase(expr.base),
                 ErrorCode.CANNOT_ACCESS_FIELD_ON_TYPE,
                 "Cannot assign to field of non-struct type {s}",
-                .{@tagName(object_type.base)},
+                .{try helpers.typeSpelling(self, object_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;

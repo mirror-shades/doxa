@@ -25,6 +25,7 @@ const ErrorList = Errors.ErrorList;
 const ErrorCode = Errors.ErrorCode;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const eval = @import("eval_utils.zig");
+const helpers = @import("helpers.zig");
 const Resolution = @import("resolution.zig").Resolution;
 
 /// The variable `name` denotes in the current record, or null. A namespace is
@@ -249,6 +250,7 @@ pub fn resolveTypeName(self: *SemanticAnalyzer, written: []const u8, module: Mod
 /// Declarations and annotations are resolved where they live, so codegen reads
 /// identities straight off the AST.
 pub fn resolveTypeInfo(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, module: ModuleId, location: ?Location) ErrorList!void {
+    try helpers.checkArrayStorage(self, type_info, location);
     if (type_info.custom_type) |custom| switch (custom) {
         .written => |name| type_info.custom_type = .{ .ref = try requireType(self, name, module, location) },
         .ref => {},
@@ -296,6 +298,56 @@ pub fn annotate(self: *SemanticAnalyzer, expr: *const ast.Expr, resolution: Reso
     const entry = try self.resolutions.getOrPut(expr.base.id);
     if (entry.found_existing) std.debug.assert(entry.value_ptr.eql(resolution));
     entry.value_ptr.* = resolution;
+}
+
+/// The function `e` names: a Doxa or Zig function by its own name, or a
+/// `const` bound to one (`const op is add`), which is another name for it.
+/// Null for any other value of a function type.
+pub fn functionNamed(self: *SemanticAnalyzer, e: *const ast.Expr) ErrorList!?Resolution {
+    switch (e.data) {
+        .Variable, .FieldAccess => {},
+        .Grouping => |inner| return functionNamed(self, inner orelse return null),
+        else => return null,
+    }
+    if (self.resolutions.get(e.base.id)) |r| switch (r) {
+        .function, .zig_function => return r,
+        // A module-level `const` of another record (`lib.double`).
+        .global => |symbol| {
+            const variable = try declaredVariable(self, symbol) orelse return null;
+            return self.function_aliases.get(variable.storage_id);
+        },
+        else => {},
+    };
+    const target = self.store_targets.get(e.base.id) orelse return null;
+    return self.function_aliases.get(target.storage);
+}
+
+/// Record that the binding `storage` names the function its initializer
+/// does, when it is a `const`: a `var` may be given another function, so a
+/// call through it is not a call of one known function.
+pub fn recordFunctionAlias(self: *SemanticAnalyzer, storage: u32, initializer: ?*const ast.Expr, is_const: bool) ErrorList!void {
+    if (!is_const) return;
+    const target = try functionNamed(self, initializer orelse return) orelse return;
+    try self.function_aliases.put(self.allocator, storage, target);
+}
+
+/// The signature of the function `target` resolves to, as its declaration
+/// registered it: the one its body's analysis describes.
+pub fn signatureOf(self: *SemanticAnalyzer, target: Resolution) ErrorList!?*ast.FunctionType {
+    const symbol = switch (target) {
+        .function, .zig_function => |s| s,
+        else => return null,
+    };
+    const variable = try declaredVariable(self, symbol) orelse return null;
+    const storage = self.memory.scope_manager.value_storage.get(variable.storage_id) orelse return null;
+    return storage.type_info.function_type;
+}
+
+/// Record that the call target `expr` is the function `target` names: a
+/// `const` bound to a function calls that function. Replaces what the name
+/// alone resolved to (a local, or a module-level constant).
+pub fn retarget(self: *SemanticAnalyzer, expr: *const ast.Expr, target: Resolution) ErrorList!void {
+    try self.resolutions.put(expr.base.id, target);
 }
 
 /// A binding of `module` was referenced: it is not an unused import, and a

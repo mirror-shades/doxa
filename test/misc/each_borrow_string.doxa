@@ -1,0 +1,16 @@
+function extend(^word :: string) {
+    word += "+"
+    @push(word, "!")
+}
+
+function edited() returns string[] {
+    var words is ["first", "second"]
+    each word in ^words {
+        extend(^word)
+        const held is word
+        extend(^word)
+        @print("{held} {word}\n")
+    }
+    return words
+}
+@print("{edited()}\n")

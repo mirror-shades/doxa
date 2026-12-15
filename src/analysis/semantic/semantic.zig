@@ -169,6 +169,10 @@ pub const SemanticAnalyzer = struct {
     module_scopes: std.AutoHashMap(ModuleId, *Scope),
     /// What every name-bearing expression outside the local scope denotes.
     resolutions: resolution.ResolutionMap,
+    /// A `const` bound to a function is another name for it: the function
+    /// each such binding names, by storage. A call through it is a call of
+    /// that function (`names.functionAlias`).
+    function_aliases: std.AutoHashMapUnmanaged(u32, Resolution) = .empty,
     /// Every declaration of and reference to a module-level global.
     global_sites: resolution.GlobalSites,
     /// Bindings referenced at least once, per record; the rest of the entry
@@ -279,6 +283,7 @@ pub const SemanticAnalyzer = struct {
         self.struct_methods.deinit();
         self.module_scopes.deinit();
         self.resolutions.deinit();
+        self.function_aliases.deinit(self.allocator);
         self.global_sites.deinit(self.allocator);
         self.used_bindings.deinit();
         self.function_return_types.deinit();
@@ -316,6 +321,19 @@ pub const SemanticAnalyzer = struct {
     /// declaration the analyzer resolved.
     pub fn getStoreTarget(self: *const SemanticAnalyzer, node: NodeId) ?StoreTarget {
         return self.store_targets.get(node);
+    }
+
+    /// The function a declaration's binding names, when it is a `const`
+    /// bound to one (`names.recordFunctionAlias`): another name for it.
+    pub fn functionAliasOf(self: *const SemanticAnalyzer, storage: u32) ?Resolution {
+        return self.function_aliases.get(storage);
+    }
+
+    /// Whether the declaration `node` binds a `const` to a function: compile
+    /// time only, so it stores nothing.
+    pub fn isFunctionAlias(self: *const SemanticAnalyzer, node: NodeId) bool {
+        const target = self.store_targets.get(node) orelse return false;
+        return self.function_aliases.contains(target.storage);
     }
 
     /// What `expr` was resolved to, if it names a module-level entity.

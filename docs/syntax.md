@@ -349,6 +349,32 @@ function strict(n :: int) returns Error {
 }
 ```
 
+### Another name for a function
+
+A `const` bound to a function is another name for it. A call through it is a
+call of that function, checked against its declaration as a call by its own
+name is. This holds for a local or module-level `const`, for one bound to an
+imported or a Zig function, and for one bound to another such name.
+
+```doxa
+function add(a :: int, b :: int) returns int {
+    return a + b
+}
+
+const plus is add
+const sum is plus
+sum(2, 3)              # ✓ 5: a call of add
+```
+
+A `var` may be given another function before it is called, so a call through
+one is not a call of one known function, and Doxa rejects it (E5002). So does
+a call through any other function value, such as an array element.
+
+```doxa
+var op is add
+op(2, 3)               # ✗ E5002: bind it with `const`, or call add itself
+```
+
 ## Logic
 
 ### First order logic

@@ -5,6 +5,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const instrument = @import("instrument.zig");
+const exit_hooks = @import("exit_hooks.zig");
 const win32 = @import("win32.zig");
 
 /// Write a slice to a raw WASI file descriptor. `std.Io.Threaded`'s syscall
@@ -87,6 +88,10 @@ pub const FaultKind = enum(u32) {
     /// were already written, which only two buffers sharing spare room could
     /// do. The buffer rule rules it out, so it is a compiler or runtime bug.
     string_rewritten,
+    array_length_mismatch,
+    /// A fixed array lent to a dynamic `^` parameter came back with another
+    /// length: its storage cannot follow, so nothing is written back.
+    loan_length_changed,
 
     fn headline(self: FaultKind) []const u8 {
         return switch (self) {
@@ -104,6 +109,8 @@ pub const FaultKind = enum(u32) {
             .out_of_memory => "Out of memory",
             .stack_overflow => "Stack overflow",
             .string_rewritten => "String bytes written twice",
+            .array_length_mismatch => "Array length mismatch",
+            .loan_length_changed => "Lent fixed array changed length",
         };
     }
 
@@ -298,8 +305,10 @@ fn framePath(path: []const u8) []const u8 {
 /// happened, or null for a fault the runtime raises with no site of its own
 /// (out of memory). `text` is the site's message (a panic's or an
 /// assertion's) or the text that failed to parse; `aux0` and `aux1` are an
-/// out-of-bounds index and length. The backtrace comes from `trace`.
+/// out-of-bounds index and length. The backtrace comes from `trace`. The exit
+/// hooks run first, so what they restore is restored before the line prints.
 pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, aux0: i64, aux1: i64, trace: Trace) noreturn {
+    _ = exit_hooks.run();
     var buffer: [128]u8 = undefined;
     writeStderr(kind.headline());
     if (site) |at| writeStderr(std.fmt.bufPrint(&buffer, " at {s}:{d}:{d}", .{ std.mem.span(at.file), at.line, at.column }) catch unreachable);
@@ -314,6 +323,7 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
             writeStderr("\"");
         },
         .index_out_of_bounds => writeStderr(std.fmt.bufPrint(&buffer, ": index {d}, length {d}", .{ aux0, aux1 }) catch unreachable),
+        .array_length_mismatch, .loan_length_changed => writeStderr(std.fmt.bufPrint(&buffer, ": expected {d}, got {d}", .{ aux0, aux1 }) catch unreachable),
         .unreachable_code, .div_by_zero, .overflow, .pop_empty, .use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten => {},
     }
     writeStderr("\n");
@@ -324,6 +334,14 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
 
 /// An allocation failed: the out-of-memory fault, from the caller's frame.
 pub fn outOfMemory() noreturn {
+    report(.out_of_memory, null, "", 0, 0, .{ .unwind_from = @returnAddress() });
+}
+
+/// The out-of-memory fault, for any Zig in the program whose allocation
+/// failed with no error result to return it through: a `std.tui` draw call
+/// (`docs/zig.md`, "Runtime services"). It ends the program as an arena
+/// allocation that fails does.
+pub export fn doxa_out_of_memory() callconv(.c) noreturn {
     report(.out_of_memory, null, "", 0, 0, .{ .unwind_from = @returnAddress() });
 }
 
@@ -482,9 +500,11 @@ fn captureTrap(context: ?std.debug.CpuContextPtr) std.debug.StackTrace {
 var crashing = std.atomic.Value(bool).init(false);
 
 /// A crash's line, `<name>` and `at address 0x…` where the trap names one,
-/// then the Doxa frames that led to it. The caller hands the trap on.
+/// then the Doxa frames that led to it, after the exit hooks. The caller
+/// hands the trap on.
 fn reportCrash(name: []const u8, address: ?usize, context: ?std.debug.CpuContextPtr) void {
     if (crashing.swap(true, .acq_rel)) return;
+    _ = exit_hooks.run();
     var buffer: [48]u8 = undefined;
     writeStderr(name);
     if (address) |at| writeStderr(std.fmt.bufPrint(&buffer, " at address 0x{x}", .{at}) catch unreachable);

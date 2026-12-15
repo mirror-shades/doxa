@@ -1,0 +1,13 @@
+# `@exit` runs the exit hooks, and the process still ends with its status.
+zig Hooks {
+    const hooks = @import("hooks.zig");
+
+    pub fn watch() void {
+        hooks.watch();
+    }
+}
+
+entry function main() {
+    Hooks.watch()
+    @exit(3)
+}

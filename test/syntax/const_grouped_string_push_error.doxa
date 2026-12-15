@@ -1,0 +1,4 @@
+entry function main() {
+    const s is "ab"
+    @push((s), "c")
+}

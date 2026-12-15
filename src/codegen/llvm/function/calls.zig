@@ -19,7 +19,7 @@ pub fn callDoxa(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.Functio
     }
     // With debug info, the call into the entry goes through
     // `__doxa_enter`, where a backtrace ends (`Emitter.emitEnter`).
-    const enters = self.e.debug != null and self.id == self.e.module.init and callee == self.e.module.entry;
+    const enters = self.e.backtraces() and self.id == self.e.module.init and callee == self.e.module.entry;
     const symbol = if (enters) "@__doxa_enter" else try self.e.functionSymbol(callee);
     if (inst.result) |_| {
         try self.def(inst, "call {s} {s}({s})", .{ layout.returnType(sig.ret), symbol, text.items });
@@ -32,25 +32,12 @@ pub fn callZig(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.ZigFunct
     const sig = self.e.module.program.zig_functions[@intFromEnum(callee)];
     const symbol = try std.fmt.allocPrint(self.e.alloc, "@{s}", .{self.e.module.program.zig_function_names[@intFromEnum(callee)]});
     var text: std.ArrayListUnmanaged(u8) = .empty;
-    for (args, sig.roles, 0..) |a, role, i| {
-        if (i != 0) try text.appendSlice(self.e.alloc, ", ");
-        if (role == .caller_arena) {
-            try text.print(self.e.alloc, "ptr {s}", .{self.name(a)});
-            continue;
-        }
-        switch (self.doxaOf(a)) {
-            .String => {
-                const s = try self.stringParts(self.name(a));
-                try text.print(self.e.alloc, "ptr {s}, i64 {s}", .{ s.ptr, s.len });
-            },
-            // A tetra crosses as a Zig `bool`: true when it holds.
-            .Tetra => {
-                const hi = try self.tmp("lshr i2 {s}, 1", .{self.name(a)});
-                const differ = try self.tmp("xor i2 {s}, {s}", .{ hi, self.name(a) });
-                try text.print(self.e.alloc, "i1 {s}", .{try self.tmp("trunc i2 {s} to i1", .{differ})});
-            },
-            else => |t| try text.print(self.e.alloc, "{s} {s}", .{ layout.doxaType(t), self.name(a) }),
-        }
+    for (args, sig.roles) |a, role| {
+        const arg = if (role == .caller_arena)
+            try std.fmt.allocPrint(self.e.alloc, "ptr {s}", .{self.name(a)})
+        else
+            try zigArg(self, self.doxaOf(a), self.name(a));
+        try joinArg(self, &text, arg);
     }
     const sep = if (text.items.len == 0) "" else ", ";
     switch (sig.ret) {
@@ -74,6 +61,49 @@ pub fn callZig(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.ZigFunct
         .Union => try fallibleZig(self, inst, symbol, text.items, sig.ret, args, sig.roles),
         else => try self.def(inst, "call {s} {s}({s})", .{ layout.doxaType(sig.ret), symbol, text.items }),
     }
+}
+
+/// One argument of a Zig call, as the bridge's parameters take it. A struct
+/// with no fields is no argument at all.
+fn zigArg(self: *FunctionEmitter, t: HIRType, v: []const u8) Error![]const u8 {
+    return switch (t) {
+        .String => blk: {
+            const s = try self.stringParts(v);
+            break :blk std.fmt.allocPrint(self.e.alloc, "ptr {s}, i64 {s}", .{ s.ptr, s.len });
+        },
+        // A tetra crosses as a Zig `bool`: true when it holds.
+        .Tetra => blk: {
+            const hi = try self.tmp("lshr i2 {s}, 1", .{v});
+            const differ = try self.tmp("xor i2 {s}, {s}", .{ hi, v });
+            break :blk std.fmt.allocPrint(self.e.alloc, "i1 {s}", .{try self.tmp("trunc i2 {s} to i1", .{differ})});
+        },
+        .Struct => |id| structLeafArgs(self, v, id),
+        else => std.fmt.allocPrint(self.e.alloc, "{s} {s}", .{ layout.doxaType(t), v }),
+    };
+}
+
+fn joinArg(self: *FunctionEmitter, text: *std.ArrayListUnmanaged(u8), arg: []const u8) Error!void {
+    if (arg.len == 0) return;
+    if (text.items.len != 0) try text.appendSlice(self.e.alloc, ", ");
+    try text.appendSlice(self.e.alloc, arg);
+}
+
+// ── Structs crossing into Zig ──
+//
+// A struct argument crosses as its leaf fields (a nested struct's fields in
+// turn, depth-first in declaration order), one bridge argument each, the
+// order `inline_zig.appendStructParam` declares them in. Each is read as a
+// field read reads it, so the struct's layout stays the emitter's alone.
+
+fn structLeafArgs(self: *FunctionEmitter, object: []const u8, id: ir.StructId) Error![]const u8 {
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    for (self.e.layout.struct_fields[id], 0..) |t, i| switch (t) {
+        .Int, .Float, .Byte, .Tetra, .String, .Enum, .Array, .Struct => {
+            try joinArg(self, &text, try zigArg(self, t, try structs.fieldValue(self, object, id, @intCast(i))));
+        },
+        else => return self.e.faultf("a {s} field cannot cross into Zig", .{@tagName(t)}),
+    };
+    return text.items;
 }
 
 // ── Structs crossing from Zig ──

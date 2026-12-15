@@ -174,6 +174,9 @@ fn arrayInfoFor(t: ast.TypeInfo) ?ArrayInfo {
         .Float => .{ .zig_type = "f64", .depth = 0, .elem_size = 8, .elem_tag = 2 },
         .Byte => .{ .zig_type = "u8", .depth = 0, .elem_size = 1, .elem_tag = 1 },
         .String => .{ .zig_type = "[]const u8", .depth = 0, .elem_size = 16, .elem_tag = 3 },
+        // A tetra is a byte in an array (tag 4) and a `bool` in Zig, converted
+        // element by element as a lone tetra crosses (`__doxa_view`).
+        .Tetra => .{ .zig_type = "bool", .depth = 0, .elem_size = 1, .elem_tag = 4 },
         // A Doxa enum is a single `i64` discriminant; tag 8 matches the runtime
         // and LLVM `arrayElementTag`/`arrayElementSize` tables. The wrapper
         // validates the name is a registered enum before using this.
@@ -339,6 +342,70 @@ fn appendStructLeaves(
     }
 }
 
+/// The bridge's handling of a struct parameter, the reverse of a result: each
+/// leaf field (a nested struct's fields in turn, depth-first in declaration
+/// order) arrives as a parameter of its own, the emitter having read it from
+/// the Doxa struct, and `literal` reassembles the mirror the user's function
+/// takes. Leaves are borrowed for the call as any parameter is: a `string`
+/// leaf is a `(ptr, len)` pair re-sliced in place, an array leaf a view
+/// through a per-call arena (`arrayParamPrelude`).
+fn appendStructParam(
+    allocator: std.mem.Allocator,
+    unit: *const module_graph.ZigUnit,
+    index: usize,
+    prefix: []const u8,
+    leaf: *usize,
+    params: *std.array_list.Managed(u8),
+    literal: *std.array_list.Managed(u8),
+    prelude: *std.array_list.Managed(u8),
+) !void {
+    try literal.appendSlice(".{");
+    for (unit.structs[index].fields, 0..) |field, f| {
+        try literal.appendSlice(if (f == 0) " .@\"" else ", .@\"");
+        try literal.appendSlice(field.name);
+        try literal.appendSlice("\" = ");
+        if (field.type_info.base == .Custom) {
+            try appendStructParam(allocator, unit, structIndex(unit, field.type_info), prefix, leaf, params, literal, prelude);
+            continue;
+        }
+        const name = try std.fmt.allocPrint(allocator, "{s}_{d}", .{ prefix, leaf.* });
+        defer allocator.free(name);
+        leaf.* += 1;
+        if (params.items.len > 0) try params.appendSlice(", ");
+        switch (field.type_info.base) {
+            .String => {
+                const decl = try std.fmt.allocPrint(allocator, "{s}: ?[*]const u8, {s}_len: u64", .{ name, name });
+                defer allocator.free(decl);
+                try params.appendSlice(decl);
+                const value = try std.fmt.allocPrint(allocator, "if ({s}) |p| p[0..@intCast({s}_len)] else \"\"", .{ name, name });
+                defer allocator.free(value);
+                try literal.appendSlice(value);
+            },
+            .Array => {
+                const info = arrayInfoFor(field.type_info).?;
+                const decl = try std.fmt.allocPrint(allocator, "{s}: ?*__DoxaArrayHeader", .{name});
+                defer allocator.free(decl);
+                try params.appendSlice(decl);
+                const key = name["a".len..];
+                const view = try arrayParamPrelude(allocator, key, name, info);
+                defer allocator.free(view);
+                try prelude.appendSlice(view);
+                try literal.appendSlice("__doxa_s");
+                try literal.appendSlice(key);
+            },
+            else => {
+                const zig_type = try mirrorFieldType(allocator, unit, field.type_info);
+                defer allocator.free(zig_type);
+                const decl = try std.fmt.allocPrint(allocator, "{s}: {s}", .{ name, zig_type });
+                defer allocator.free(decl);
+                try params.appendSlice(decl);
+                try literal.appendSlice(name);
+            },
+        }
+    }
+    try literal.appendSlice(if (unit.structs[index].fields.len == 0) "}" else " }");
+}
+
 fn errorUnionPayload(t: ast.TypeInfo) ?ast.TypeInfo {
     if (t.base != .Union) return null;
     for (t.union_type.?.types) |member| {
@@ -367,8 +434,9 @@ fn appendErrorIndexFn(buf: *std.array_list.Managed(u8), path: []const u8) !void 
 /// Generic adapters, emitted once per wrapper. `__DoxaArrayType` names the Zig
 /// slice type for `depth` nested levels; `__doxa_view` materializes a borrowed
 /// view of an incoming `ArrayHeader` (aliasing scalar buffers, copying string
-/// elements into the call arena); `__doxa_build` copies a returned slice into a
-/// fresh `ArrayHeader` in the call-site arena.
+/// elements into the call arena, and converting tetras there to `bool`s, true
+/// when they hold, as a lone tetra crosses); `__doxa_build` copies a returned
+/// slice into a fresh `ArrayHeader` in the call-site arena.
 fn appendArrayAdapters(buf: *std.array_list.Managed(u8)) !void {
     try buf.appendSlice("fn __DoxaArrayType(comptime __T: type, comptime __depth: usize) type {\n" ++
         "    if (__depth == 0) return __T;\n" ++
@@ -385,6 +453,15 @@ fn appendArrayAdapters(buf: *std.array_list.Managed(u8)) !void {
         "                var __sl: u64 = undefined;\n" ++
         "                doxa_array_get_str(__h, @intCast(__i), &__sp, &__sl);\n" ++
         "                __buf[__i] = if (__sp) |__p| __p[0..@intCast(__sl)] else \"\";\n" ++
+        "            }\n" ++
+        "            return __buf;\n" ++
+        "        }\n" ++
+        "        if (__tag == 4) {\n" ++
+        "            const __buf = __a.alloc(bool, __n) catch return &.{};\n" ++
+        "            var __i: usize = 0;\n" ++
+        "            while (__i < __n) : (__i += 1) {\n" ++
+        "                const __t = doxa_array_get_i64(__h, @intCast(__i));\n" ++
+        "                __buf[__i] = __t == 1 or __t == 2;\n" ++
         "            }\n" ++
         "            return __buf;\n" ++
         "        }\n" ++
@@ -405,6 +482,7 @@ fn appendArrayAdapters(buf: *std.array_list.Managed(u8)) !void {
         "        i64 => __v,\n" ++
         "        f64 => @bitCast(__v),\n" ++
         "        u8 => @intCast(__v),\n" ++
+        "        bool => @intFromBool(__v),\n" ++
         "        else => @compileError(\"unsupported inline-zig array element\"),\n" ++
         "    };\n" ++
         "}\n\n" ++
@@ -432,11 +510,12 @@ fn appendArrayAdapters(buf: *std.array_list.Managed(u8)) !void {
 
 /// Borrow an incoming `ArrayHeader` as a Zig slice of type
 /// `__DoxaArrayType(element, depth)`. Fresh allocations come from a per-call
-/// arena the wrapper deinitializes after the user function returns.
-fn arrayParamPrelude(allocator: std.mem.Allocator, i: usize, arg_name: []const u8, info: ArrayInfo) ![]u8 {
-    return std.fmt.allocPrint(allocator, "    var __doxa_arena{d} = __doxa_std.heap.ArenaAllocator.init(__doxa_std.heap.page_allocator);\n" ++
-        "    defer __doxa_arena{d}.deinit();\n" ++
-        "    const __doxa_s{d}: __DoxaArrayType({s}, {d}) = if ({s}) |__h| __doxa_view({s}, {d}, {d}, __h, __doxa_arena{d}.allocator()) else &.{{}};\n", .{ i, i, i, info.zig_type, info.depth, arg_name, info.zig_type, info.depth, info.elem_tag, i });
+/// arena the wrapper deinitializes after the user function returns. `key`
+/// names the view: a parameter's index, or a struct parameter's leaf.
+fn arrayParamPrelude(allocator: std.mem.Allocator, key: []const u8, arg_name: []const u8, info: ArrayInfo) ![]u8 {
+    return std.fmt.allocPrint(allocator, "    var __doxa_arena{s} = __doxa_std.heap.ArenaAllocator.init(__doxa_std.heap.page_allocator);\n" ++
+        "    defer __doxa_arena{s}.deinit();\n" ++
+        "    const __doxa_s{s}: __DoxaArrayType({s}, {d}) = if ({s}) |__h| __doxa_view({s}, {d}, {d}, __h, __doxa_arena{s}.allocator()) else &.{{}};\n", .{ key, key, key, info.zig_type, info.depth, arg_name, info.zig_type, info.depth, info.elem_tag, key });
 }
 
 /// Copy the user function's returned slice into a fresh `ArrayHeader` in the
@@ -489,8 +568,17 @@ fn generateWrapperZigFile(
     // `unexpectedErrno`) still returns `error.Unexpected` to the caller; it
     // no longer also dumps a Zig stack trace into the program's stderr.
     // TODO: Zig 0.16's `netReadWindows` maps no STATUS_LOCAL_DISCONNECT (B058).
+    // Its `panic` is a Zig panic in this object: the program's exit hooks run
+    // before Zig's own report, as the runtime root's does
+    // (`src/runtime/exit_hooks.zig`).
     try file_buf.appendSlice("const __doxa_std = @import(\"std\");\n\n" ++
         "pub const std_options: __doxa_std.Options = .{ .unexpected_error_tracing = false };\n\n" ++
+        "pub const panic = __doxa_std.debug.FullPanic(__doxa_panic);\n\n" ++
+        "extern fn doxa_run_exit_hooks() callconv(.c) void;\n\n" ++
+        "fn __doxa_panic(message: []const u8, first_trace_address: ?usize) noreturn {\n" ++
+        "    doxa_run_exit_hooks();\n" ++
+        "    __doxa_std.debug.defaultPanic(message, first_trace_address);\n" ++
+        "}\n\n" ++
         "const DoxaByte = u8;\n\n" ++
         "const __DoxaArrayHeader = opaque {};\n\n" ++
         "const __DoxaScope = opaque {};\n\n" ++
@@ -597,10 +685,7 @@ fn generateWrapperZigFile(
         try native_buf.appendSlice(native_ident);
         try native_buf.appendSlice("(");
         const takes_arena = takesArena(&sig);
-        if (takes_arena) {
-            try native_buf.appendSlice("__doxa_scope: *__DoxaScope");
-            if (sig.param_types.len > 0) try native_buf.appendSlice(", ");
-        }
+        if (takes_arena) try native_buf.appendSlice("__doxa_scope: *__DoxaScope");
 
         var native_prelude = std.array_list.Managed(u8).init(allocator);
         defer native_prelude.deinit();
@@ -610,14 +695,36 @@ fn generateWrapperZigFile(
         try native_call.appendSlice("(");
 
         for (sig.param_types, 0..) |pt, i| {
+            if (pt.base == .Custom) {
+                // A struct crosses as its leaves, reassembled into its mirror.
+                if (i > 0) try native_call.appendSlice(", ");
+                const arg_name = try std.fmt.allocPrint(allocator, "a{d}", .{i});
+                defer allocator.free(arg_name);
+                const index = structIndex(&unit, pt);
+                var leaves = std.array_list.Managed(u8).init(allocator);
+                defer leaves.deinit();
+                var literal = std.array_list.Managed(u8).init(allocator);
+                defer literal.deinit();
+                var leaf: usize = 0;
+                try appendStructParam(allocator, &unit, index, arg_name, &leaf, &leaves, &literal, &native_prelude);
+                if (leaves.items.len > 0) {
+                    if (native_buf.items[native_buf.items.len - 1] != '(') try native_buf.appendSlice(", ");
+                    try native_buf.appendSlice(leaves.items);
+                }
+                const assemble = try std.fmt.allocPrint(allocator, "    const __doxa_s{d}: __DoxaStruct_{d} = {s};\n", .{ i, index, literal.items });
+                defer allocator.free(assemble);
+                try native_prelude.appendSlice(assemble);
+                const s_name = try std.fmt.allocPrint(allocator, "__doxa_s{d}", .{i});
+                defer allocator.free(s_name);
+                try native_call.appendSlice(s_name);
+                continue;
+            }
             const pt_zig = nativeParamType(pt) orelse {
                 reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported param type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
                 return error.NotImplemented;
             };
-            if (i > 0) {
-                try native_buf.appendSlice(", ");
-                try native_call.appendSlice(", ");
-            }
+            if (i > 0) try native_call.appendSlice(", ");
+            if (native_buf.items[native_buf.items.len - 1] != '(') try native_buf.appendSlice(", ");
             const arg_name = try std.fmt.allocPrint(allocator, "a{}", .{i});
             defer allocator.free(arg_name);
             try native_buf.appendSlice(arg_name);
@@ -645,7 +752,9 @@ fn generateWrapperZigFile(
                 };
                 const s_name = try std.fmt.allocPrint(allocator, "__doxa_s{}", .{i});
                 defer allocator.free(s_name);
-                const prelude = try arrayParamPrelude(allocator, i, arg_name, elem);
+                const key = try std.fmt.allocPrint(allocator, "{d}", .{i});
+                defer allocator.free(key);
+                const prelude = try arrayParamPrelude(allocator, key, arg_name, elem);
                 defer allocator.free(prelude);
                 try native_prelude.appendSlice(prelude);
                 try native_call.appendSlice(s_name);
@@ -654,7 +763,9 @@ fn generateWrapperZigFile(
             }
         }
 
-        const has_params = sig.param_types.len > 0 or takes_arena;
+        // A struct parameter with no fields declares nothing, so whether any
+        // parameter precedes the out-parameters is read off the text.
+        const has_params = native_buf.items[native_buf.items.len - 1] != '(';
         if (sig.return_type.base == .String) {
             if (has_params) try native_buf.appendSlice(", ");
             try native_buf.appendSlice("out_ptr: *?[*]u8, out_len: *u64");

@@ -1,0 +1,40 @@
+var source is [1, 2, 3]
+var fixed :: int[3] is source
+const snapshot is fixed
+source[0] is 7
+fixed[1] is 8
+@print("{source} {fixed} {snapshot}\n")
+
+function words() returns string[2] {
+    var items is ["a", "b"]
+    @push(items[1], "c")
+    return items
+}
+
+var grid is [[1, 2], [3, 4]]
+const height is 2
+var matrix :: int[height][2] is grid
+grid[1][1] is 9
+@print("{words()} {matrix[1][1]}\n")
+
+struct Point {
+    public x :: int,
+    public y :: int,
+}
+var points is [$Point { x is 5, y is 10 }, $Point { x is 1, y is 2 }]
+var pair :: Point[2] is points
+points[0].x is 999
+@print("{pair[0].x} {pair[1].y}\n")
+
+function edit(^rows :: int[][]) {
+    rows[0][1] is 42
+}
+
+var flexible :: int[2][] is matrix
+var restored :: int[2][2] is flexible
+edit(^restored)
+@print("{matrix[0][1]} {flexible[0][1]} {restored[0][1]}\n")
+
+var tagged :: int[] | string is fixed
+fixed[0] is 9
+@print("{tagged}\n")

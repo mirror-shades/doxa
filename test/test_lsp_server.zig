@@ -9,6 +9,7 @@ const lsp_completion = @import("../src/lsp/completion.zig");
 const lsp_hover = @import("../src/lsp/hover.zig");
 const lsp_signature = @import("../src/lsp/signature.zig");
 const lsp_symbols = @import("../src/lsp/symbols.zig");
+const render_mod = @import("../src/lsp/render.zig");
 
 const Reporter = reporting.Reporter;
 const CaptureSink = transport.CaptureSink;
@@ -288,6 +289,30 @@ test "AST collection captures user function and method signatures" {
     try std.testing.expectEqualStrings("level", kind.params[0].name);
     try std.testing.expectEqualStrings("int", kind.params[0].type_text);
     try std.testing.expectEqualStrings("string", kind.return_type);
+}
+
+test "a signature spells array types with their dimensions (B083)" {
+    var reporter = Reporter.init(std.testing.io, std.testing.allocator, .{ .log_to_stderr = false }, null);
+    defer reporter.deinit();
+    var sink = CaptureSink.init(std.testing.allocator);
+    defer sink.deinit();
+    var server = server_mod.Server.init(std.testing.allocator, &reporter, test_std_dir, sink.asResponseSink(), false);
+    defer server.deinit();
+
+    try analyzeInto(&server,
+        \\function corner(m :: int[3][2], ^rows :: int[2][]) returns int[2] {
+        \\    return m[0]
+        \\}
+        \\
+    );
+
+    const corner = server.symbol_index.findCallable("corner") orelse return error.MissingCallable;
+    try std.testing.expectEqualStrings("int[3][2]", corner.params[0].type_text);
+    try std.testing.expectEqualStrings("int[2][]", corner.params[1].type_text);
+    try std.testing.expectEqualStrings("int[2]", corner.return_type);
+    const signature = try render_mod.callableSignature(std.testing.allocator, corner);
+    defer std.testing.allocator.free(signature);
+    try std.testing.expectEqualStrings("corner(m: int[3][2], ^rows: int[2][]) -> int[2]", signature);
 }
 
 test "word completion snippets user functions" {

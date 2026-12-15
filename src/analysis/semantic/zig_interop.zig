@@ -33,14 +33,10 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
     // wrapper declares for its mirror.
     var structs: std.ArrayListUnmanaged(graph_mod.ZigStruct) = .empty;
     for (unit.sigs) |*sig| {
-        const struct_path: ?[]const u8 = blk: {
-            const result = resultOf(&sig.return_type) orelse break :blk null;
-            if (result.base != .Custom) break :blk null;
-            break :blk switch (result.custom_type.?) {
-                .written => |written| written,
-                .ref => null,
-            };
-        };
+        const struct_path: ?[]const u8 = if (resultOf(&sig.return_type)) |result| structSpelling(result) else null;
+        const param_paths = try self.allocator.alloc(?[]const u8, sig.param_types.len);
+        defer self.allocator.free(param_paths);
+        for (sig.param_types, param_paths) |*param, *path| path.* = structSpelling(param);
 
         const error_path: ?[]const u8 = blk: {
             if (sig.return_type.base != .Union) break :blk null;
@@ -56,7 +52,7 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
 
         for (sig.param_types) |*param| try resolveZigType(self, record, param);
         try resolveZigType(self, record, &sig.return_type);
-        try checkZigStructs(self, record, sig, struct_path, &structs);
+        try checkZigStructs(self, record, sig, param_paths, struct_path, &structs);
 
         if (error_path) |path| {
             const resolved = try zigErrorSetVariants(self, sig.return_type);
@@ -71,6 +67,8 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
         return_type.* = sig.return_type;
         const function_type = try self.allocator.create(ast.FunctionType);
         function_type.* = .{ .params = sig.param_types, .return_type = return_type };
+        // A Zig body reaches no Doxa global (`effects.call`).
+        try self.effects.zig.put(self.allocator, function_type, {});
         const type_info = try ast.TypeInfo.createDefault(self.allocator);
         type_info.* = .{ .base = .Function, .function_type = function_type, .is_mutable = false };
         const variable = try scope.createValueBinding(sig.name, type_info, true);
@@ -114,30 +112,34 @@ pub fn zigErrorSetVariants(self: *SemanticAnalyzer, return_type: ast.TypeInfo) E
     return .{ .ref = ref, .variants = variant_names };
 }
 
+/// The `DoxaStruct_<path>` spelling a type was written with, before
+/// resolution replaces it with the resolved ref.
+fn structSpelling(type_info: *const ast.TypeInfo) ?[]const u8 {
+    if (type_info.base != .Custom) return null;
+    return switch (type_info.custom_type.?) {
+        .written => |written| written,
+        .ref => null,
+    };
+}
+
 /// The struct rules of an inline-Zig signature (`plan/inline-zig-structs.md`):
-/// a `DoxaStruct_<path>` crosses only as a result, names a struct, and that
-/// struct is plain data the wrapper can fill.
-fn checkZigStructs(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.ZigFnSig, spelling: ?[]const u8, structs: *std.ArrayListUnmanaged(graph_mod.ZigStruct)) ErrorList!void {
+/// a `DoxaStruct_<path>`, as a parameter or a result, names a struct, and
+/// that struct is plain data the wrapper can read or fill.
+fn checkZigStructs(
+    self: *SemanticAnalyzer,
+    record: *ModuleRecord,
+    sig: *const ast.ZigFnSig,
+    param_spellings: []const ?[]const u8,
+    result_spelling: ?[]const u8,
+    structs: *std.ArrayListUnmanaged(graph_mod.ZigStruct),
+) ErrorList!void {
     var check: StructCheck = .{ .self = self, .record = record, .sig = sig, .structs = structs };
     defer check.path.deinit(self.allocator);
-    for (sig.param_types) |*param| {
-        if (refOf(param) != null and param.base == .Custom) return check.refuse("a struct parameter is not supported yet; pass its fields", .{});
+    for (sig.param_types, param_spellings) |*param, spelling| {
+        if (param.base == .Custom) try check.signatureStruct(refOf(param).?, spelling);
     }
     const result = resultOf(&sig.return_type) orelse return;
-    if (result.base != .Custom) return;
-    const ref = refOf(result).?;
-    try check.crossing(ref);
-    const entry = for (structs.items) |*s| {
-        if (s.ref.eql(ref)) break s;
-    } else unreachable;
-    const alias = spelling orelse return;
-    for (entry.aliases) |known| {
-        if (std.mem.eql(u8, known, alias)) return;
-    }
-    const aliases = try self.allocator.alloc([]const u8, entry.aliases.len + 1);
-    @memcpy(aliases[0..entry.aliases.len], entry.aliases);
-    aliases[entry.aliases.len] = alias;
-    entry.aliases = aliases;
+    if (result.base == .Custom) try check.signatureStruct(refOf(result).?, result_spelling);
 }
 
 /// The type a resolved named type refers to.
@@ -160,6 +162,23 @@ const StructCheck = struct {
     /// without a second report.
     path: std.ArrayListUnmanaged(TypeRef) = .empty,
 
+    /// A struct a parameter or result names: checked and recorded, with the
+    /// spelling the signature wrote as an alias for its mirror.
+    fn signatureStruct(check: *StructCheck, ref: TypeRef, spelling: ?[]const u8) ErrorList!void {
+        try check.crossing(ref);
+        const entry = for (check.structs.items) |*s| {
+            if (s.ref.eql(ref)) break s;
+        } else unreachable;
+        const alias = spelling orelse return;
+        for (entry.aliases) |known| {
+            if (std.mem.eql(u8, known, alias)) return;
+        }
+        const aliases = try check.self.allocator.alloc([]const u8, entry.aliases.len + 1);
+        @memcpy(aliases[0..entry.aliases.len], entry.aliases);
+        aliases[entry.aliases.len] = alias;
+        entry.aliases = aliases;
+    }
+
     /// `ref` is a struct whose every field the wrapper can fill. Recorded
     /// after the structs it holds, so the wrapper declares them first.
     fn crossing(check: *StructCheck, ref: TypeRef) ErrorList!void {
@@ -175,14 +194,15 @@ const StructCheck = struct {
         }
         try check.path.append(check.self.allocator, ref);
         defer _ = check.path.pop();
-        // The wrapper fills the struct on behalf of the file declaring the
-        // block, so a private field is set only in a struct that file declares.
+        // The wrapper reads and fills the struct on behalf of the file
+        // declaring the block, so a private field crosses only in a struct
+        // that file declares.
         const own = ref.module == check.record.owner.?;
         const declared = info.struct_fields orelse &.{};
         const fields = try check.self.allocator.alloc(graph_mod.ZigStructField, declared.len);
         for (declared, fields) |field, *out| {
             if (!field.is_public and !own) {
-                return check.refuse("field '{s}' of struct '{s}' is private to another file, so the wrapper cannot set it", .{ field.name, ref.name });
+                return check.refuse("field '{s}' of struct '{s}' is private to another file, so it cannot cross the boundary", .{ field.name, ref.name });
             }
             const crosses = try check.fieldType(field.field_type_info) orelse {
                 return check.refuse("field '{s}' of struct '{s}' has a type that cannot cross the boundary", .{ field.name, ref.name });
@@ -220,7 +240,7 @@ const StructCheck = struct {
     fn arrayType(check: *StructCheck, array: *const ast.TypeInfo) ErrorList!?ast.TypeInfo {
         const element = array.array_type.?;
         const crossed: ast.TypeInfo = switch (element.base) {
-            .Int, .Float, .Byte, .String, .Enum => element.*,
+            .Int, .Float, .Byte, .Tetra, .String, .Enum => element.*,
             .Array => try check.arrayType(element) orelse return null,
             .Custom => blk: {
                 const ref = refOf(element) orelse return null;

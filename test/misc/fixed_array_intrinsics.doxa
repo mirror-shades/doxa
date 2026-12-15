@@ -1,0 +1,8 @@
+# Runtime helpers must never read an array header out of inline data.
+var nums :: int[3] is [11, 22, 33]
+var names :: string[2] is ["red", "blue"]
+var bytes :: byte[3] is [65, 66, 67]
+const packed is @pack(bytes)
+bytes[0] is 90
+@print("{@find(nums, 22)} {@find(nums, 44)} {@find(names, "blue")}\n")
+@print("{packed} {@pack(bytes)}\n")

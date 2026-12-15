@@ -57,6 +57,9 @@ pub fn statement(l: *Lowering, stmt: ast.Stmt) Error!bool {
     // step stop or line count is left pending for the code after them.
     switch (stmt.data) {
         .FunctionDecl, .ZigDecl, .EnumDecl, .GroupDecl, .Import => return true,
+        // A `const` bound to a function is another name for it, which a
+        // call through it resolves to: nothing is stored.
+        .VarDecl => if (l.g.semantic.isFunctionAlias(stmt.base.id)) return true,
         else => {},
     }
     const saved = try l.enter(stmt.base.location());

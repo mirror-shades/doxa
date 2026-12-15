@@ -226,7 +226,9 @@ pub fn ensureDynamicArrayStorage(self: *SemanticAnalyzer, array_type: *const ast
 /// reader of the syntax sees the resolved type.
 pub fn typeExprToTypeInfo(self: *SemanticAnalyzer, type_expr: *ast.TypeExpr) ErrorList!*ast.TypeInfo {
     try names.resolveTypeExpr(self, type_expr, self.current_module);
-    return ast.typeInfoFromExpr(self.allocator, type_expr);
+    const info = try ast.typeInfoFromExpr(self.allocator, type_expr);
+    try helpers.checkArrayStorage(self, info, getLocationFromBase(type_expr.base));
+    return info;
 }
 
 /// The value of a `const` initializer that is a constant expression;

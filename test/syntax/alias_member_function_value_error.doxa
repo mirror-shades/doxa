@@ -1,12 +1,13 @@
-# A loan through a function value cannot be checked against the callee's body,
-# so a member-typed variable may not be lent through one.
+# A `var` may hold another function by the time of a call, so a call through
+# one is not a call of one known function: it is rejected, `^` arguments and
+# all (B081). A `const` bound to the function is another name for it.
 function exclaim(^x :: int | string) {
     match x {
         string then x is x + "!",
         int then x is x + 1,
     }
 }
-const f is exclaim
+var f is exclaim
 var s :: string is "hi"
 f(^s)
 s?

@@ -1,0 +1,45 @@
+# Crafted input through a headless session, each event printed after
+# `leave`: keys with and without modifiers, a paste, mouse reports, a reply
+# among the keys that is not one, and a lone ESC the end of input makes the
+# Escape key.
+import tui from @std()
+
+function modifiers(shift :: tetra, ctrl :: tetra, alt :: tetra) returns string {
+    var named is ""
+    if shift then named is named + " shift"
+    if ctrl then named is named + " ctrl"
+    if alt then named is named + " alt"
+    return named
+}
+
+function describe(event :: tui.Event) returns string {
+    return match event {
+        tui.Key then "key {event.code} '{event.text}'{modifiers(event.shift, event.ctrl, event.alt)}",
+        tui.Paste then "paste '{event.text}'",
+        tui.Mouse then "mouse {event.button} {event.action} {event.x},{event.y}{modifiers(event.shift, event.ctrl, event.alt)}",
+        tui.Resize then "resize {event.width}x{event.height}",
+    }
+}
+
+entry function main() {
+    tui.enter()
+    tui.mouse(true)
+    var lines :: string[]
+    var reading is true
+    while reading {
+        const events is tui.poll(-1) as tui.Event[] else {
+            reading is false
+            break
+        }
+        each event in events {
+            @push(lines, describe(event))
+        }
+    }
+    const again is tui.poll(0)
+    tui.leave()
+    @print("\n")
+    each line in lines {
+        @print("{line}\n")
+    }
+    again as nothing then @print("the end of input, again\n") else {}
+}

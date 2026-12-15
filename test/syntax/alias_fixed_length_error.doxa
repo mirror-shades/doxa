@@ -1,0 +1,6 @@
+# B082: two fixed lengths that differ are known at compile time.
+function zero(^m :: int[3][2]) {
+    m[0][0] is 0
+}
+var g :: int[2][2] is [[1, 2], [3, 4]]
+zero(^g)

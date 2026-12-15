@@ -1,0 +1,27 @@
+struct Row {
+    public label :: string,
+}
+
+var calls is 0
+function next() returns int {
+    calls += 1
+    return calls - 1
+}
+
+var words is ["ac", "old"]
+const before is words[0]
+@insert(words[next()], 1, "b")
+@push(words[0], "d")
+const last is @pop(words[0])
+const middle is @remove(words[0], 1)
+@clear(words[1])
+@print("{before} {words} {last} {middle} {calls}\n")
+
+calls is 0
+var rows is [$Row { label is "left" }, $Row { label is "right" }]
+@push(rows[next()].label, "!")
+@print("{rows[0].label} {rows[1].label} {calls}\n")
+
+var fixed :: string[2] is ["yes", "no"]
+@push((fixed[1]), "?")
+@print("{fixed}\n")

@@ -212,23 +212,21 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                 if (decl.type_info.base != .Nothing) {
                     // The annotation is resolved where it lives, so codegen
                     // reads the declared type's identity off the AST.
-                    try names.resolveTypeInfo(self, &statements[i].data.VarDecl.type_info, self.current_module, location);
-                    if (decl.type_expr) |type_expr| try names.resolveTypeExpr(self, type_expr, self.current_module);
-                    const declared = statements[i].data.VarDecl.type_info;
+                    const declared = &statements[i].data.VarDecl.type_info;
+                    if (decl.type_expr) |type_expr| {
+                        try names.resolveTypeExpr(self, type_expr, self.current_module);
+                        // Resolve named lengths before checking the layout:
+                        // int[N][2] has a fixed outer dimension too.
+                        try type_ops.resolveArraySizes(self, declared, type_expr);
+                    }
+                    try names.resolveTypeInfo(self, declared, self.current_module, location);
 
                     // An incomplete array annotation (no element type) is
                     // completed from the initializer when there is one.
                     if (declared.base == .Array and declared.array_type == null and decl.initializer != null) {
                         type_info.* = (try infer_type.inferTypeFromExpr(self, decl.initializer.?)).*;
                     } else {
-                        type_info.* = declared;
-                        if (decl.type_expr) |type_expr| {
-                            try type_ops.resolveArraySizes(self, type_info, type_expr);
-                            if (type_info.base == .Array) {
-                                statements[i].data.VarDecl.type_info.array_size = type_info.array_size;
-                                statements[i].data.VarDecl.type_info.array_storage = type_info.array_storage;
-                            }
-                        }
+                        type_info.* = declared.*;
                     }
                     // Preserve mutability from the variable declaration (var vs const)
                     type_info.is_mutable = decl.type_info.is_mutable;
@@ -290,6 +288,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                 if (binding) |declared| {
                     declared.recordDeclLocation(decl.name);
                     self.memory.scope_manager.value_storage.get(declared.storage_id).?.comptime_value = comptime_value;
+                    try names.recordFunctionAlias(self, declared.storage_id, decl.initializer, !type_info.is_mutable);
                 } else |err| {
                     if (err != error.DuplicateVariableName) return err;
                     self.reporter.reportCompileError(location, ErrorCode.DUPLICATE_VARIABLE, "Duplicate variable name '{s}' in current scope", .{decl.name.lexeme});
@@ -369,7 +368,7 @@ pub fn checkAliasParameterType(self: *SemanticAnalyzer, param: ast.FunctionParam
             location,
             ErrorCode.INVALID_ALIAS_PARAMETER,
             "Alias parameter '{s}' cannot have type {s}; use a named custom type (e.g., Person) or a primitive",
-            .{ param.name.lexeme, @tagName(param_type.base) },
+            .{ param.name.lexeme, try helpers.typeSpelling(self, &param_type) },
         );
         self.fatal_error = true;
     } else if (param_type.base == .Custom and param_type.custom_type == null) {

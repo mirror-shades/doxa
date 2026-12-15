@@ -103,24 +103,28 @@ pub fn storeField(self: *FunctionEmitter, object: []const u8, scope: []const u8,
 }
 
 pub fn fieldGet(self: *FunctionEmitter, inst: *const ir.Inst, object: ValueId, index: u32) Error!void {
-    const id = self.doxaOf(object).Struct;
+    self.names[@intFromEnum(inst.result.?)] = try fieldValue(self, self.name(object), self.doxaOf(object).Struct, index);
+}
+
+/// The value of field `index` of `object`, a struct of `id`: what a field
+/// read and a struct crossing into Zig (`calls.structLeafArgs`) both load.
+pub fn fieldValue(self: *FunctionEmitter, object: []const u8, id: ir.StructId, index: u32) Error![]const u8 {
     const t = self.e.layout.struct_fields[id][index];
     const word = layout.fieldOffset(self.e.layout.struct_fields[id], index);
-    const o = self.name(object);
     switch (t) {
         .String => {
-            const p = try self.tmp("load ptr, ptr {s}", .{try fieldPtr(self, o, id, word)});
-            const l = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, o, id, word + 1)});
-            self.names[@intFromEnum(inst.result.?)] = try self.makeString(p, l);
+            const p = try self.tmp("load ptr, ptr {s}", .{try fieldPtr(self, object, id, word)});
+            const l = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, object, id, word + 1)});
+            return self.makeString(p, l);
         },
         .Union, .Group => {
-            const bits = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, o, id, word)});
+            const bits = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, object, id, word)});
             const cell = try self.tmp("inttoptr i64 {s} to ptr", .{bits});
-            try self.def(inst, "load %DoxaValue, ptr {s}", .{cell});
+            return self.tmp("load %DoxaValue, ptr {s}", .{cell});
         },
         else => {
-            const bits = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, o, id, word)});
-            self.names[@intFromEnum(inst.result.?)] = try boxes.fromBits(self, bits, t);
+            const bits = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, object, id, word)});
+            return boxes.fromBits(self, bits, t);
         },
     }
 }

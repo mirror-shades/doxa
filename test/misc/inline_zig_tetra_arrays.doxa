@@ -1,0 +1,84 @@
+# `tetra[]` crosses the inline-Zig boundary as `[]const bool`, at any depth:
+# as a parameter, a result, a struct field and a fallible result. Each element
+# converts as one `tetra` does, `true` and `both` holding and `false` and
+# `neither` not, and a `bool` comes back as `true` or `false`.
+enum Problem {
+    Empty,
+}
+
+struct Flags {
+    public on :: tetra[],
+    public count :: int,
+}
+
+zig Truth {
+    pub fn mask(xs: []const bool) i64 {
+        var bits: i64 = 0;
+        for (xs, 0..) |x, i| {
+            if (x) bits |= @as(i64, 1) << @intCast(i);
+        }
+        return bits;
+    }
+
+    pub fn alternate(n: i64) []const bool {
+        return (&[_]bool{ true, false, true, false, true, false })[0..@intCast(n)];
+    }
+
+    pub fn held(grid: []const []const bool) i64 {
+        var count: i64 = 0;
+        for (grid) |row| {
+            for (row) |x| count += @intFromBool(x);
+        }
+        return count;
+    }
+
+    pub fn diagonal() []const []const bool {
+        return &[_][]const bool{
+            &[_]bool{ true, false },
+            &[_]bool{ false, true },
+        };
+    }
+
+    pub fn flags() DoxaStruct_Flags {
+        return .{ .on = &[_]bool{ false, true }, .count = 2 };
+    }
+
+    pub fn nonEmpty(xs: []const bool) DoxaError_Problem![]const bool {
+        if (xs.len == 0) return error.Empty;
+        return xs;
+    }
+}
+
+entry function main() {
+    const four :: tetra[] is [true, false, both, neither]
+    @print("mask {Truth.mask(four)}\n")
+    var empty :: tetra[]
+    @print("mask of empty {Truth.mask(empty)}\n")
+    var fixed :: tetra[3]
+    fixed[1] is both
+    fixed[2] is neither
+    @print("mask of fixed {Truth.mask(fixed)}\n")
+
+    var line is ""
+    each x in Truth.alternate(3) {
+        line is line + " {x}"
+    }
+    @print("alternate{line}\n")
+    @print("alternate(0) has {@length(Truth.alternate(0))}\n")
+
+    const grid is Truth.diagonal()
+    @print("diagonal {grid[0][0]} {grid[0][1]} {grid[1][0]} {grid[1][1]}\n")
+    const mixed :: tetra[][] is [[both, neither], [true]]
+    @print("held {Truth.held(mixed)}\n")
+
+    const flags is Truth.flags()
+    @print("flags {flags.on[0]} {flags.on[1]} of {flags.count}\n")
+
+    const kept is Truth.nonEmpty(four) as tetra[] else {
+        @print("nonEmpty refused\n")
+        return
+    }
+    @print("nonEmpty {kept[0]} {kept[1]} {kept[2]} {kept[3]}\n")
+    const refused is Truth.nonEmpty(empty)
+    refused as Problem then @print("nonEmpty of empty {refused}\n") else {}
+}

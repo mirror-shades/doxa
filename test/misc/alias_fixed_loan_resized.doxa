@@ -1,0 +1,6 @@
+function grow(^xs :: int[]) {
+    @push(xs, 4)
+}
+var f :: int[3] is [1, 2, 3]
+grow(^f)
+@print("{f}\n")

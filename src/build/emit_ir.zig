@@ -30,7 +30,10 @@ pub fn write(build: *const Build, module: *const hir.Module) !void {
         .format = if (build.target.isWindows()) .codeview else .dwarf,
         .optimized = build.config.opt.level != .o0,
     } else null;
-    var emitter = try llvm_emit.Emitter.init(emit_alloc, module, debug_options, build.config.instrument, build.target.isDarwin());
+    var emitter = try llvm_emit.Emitter.init(emit_alloc, module, debug_options, build.config.instrument, .{
+        .frame_pointers = build.target.isDarwin(),
+        .return_addresses = !build.target.isWasm(),
+    });
     var ll = std.Io.Writer.Allocating.init(emit_alloc);
     emitter.emit(&ll.writer) catch |err| {
         if (err == error.EmitFault) build.reporter.reportInternal("the emitter rejected the register HIR: {s}. This is a compiler bug, not an error in the program", .{emitter.fault.?}, @src());

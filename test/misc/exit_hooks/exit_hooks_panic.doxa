@@ -1,0 +1,13 @@
+# A fault runs the exit hooks before its line prints.
+zig Hooks {
+    const hooks = @import("hooks.zig");
+
+    pub fn watch() void {
+        hooks.watch();
+    }
+}
+
+entry function main() {
+    Hooks.watch()
+    @panic("boom")
+}

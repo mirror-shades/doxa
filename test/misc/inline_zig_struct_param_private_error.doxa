@@ -1,0 +1,10 @@
+# Rejected: the wrapper reads a struct parameter on behalf of the file
+# declaring the `zig` block, so a private field of a struct another file
+# declares is out of its reach, as it is for a result.
+import Sealed from "./moddata/zig_private_struct.doxa"
+
+zig Z {
+    pub fn peek(s: DoxaStruct_Sealed) i64 {
+        return s.hidden;
+    }
+}

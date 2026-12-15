@@ -34,9 +34,11 @@ fn uninferredElement(self: *SemanticAnalyzer, subject: *ast.Expr, type_info: *as
 /// refused, as `x is …` is (E1015). An array whose storage forbids the change
 /// is `ensureDynamicArrayStorage`'s to report.
 fn ensureMutableSubject(self: *SemanticAnalyzer, subject: *const ast.Expr, subject_type: *const ast.TypeInfo, usage: []const u8) SemanticError!bool {
-    if (subject.data != .Variable) return true;
+    var binding = subject;
+    while (binding.data == .Grouping) binding = binding.data.Grouping orelse return true;
+    if (binding.data != .Variable) return true;
     if (subject_type.base == .Array and subject_type.array_storage != .dynamic) return true;
-    const name = subject.data.Variable.lexeme;
+    const name = binding.data.Variable.lexeme;
     const storage_id = (try names.storageBeneath(self, name)) orelse return true;
     const storage = self.memory.scope_manager.value_storage.get(storage_id) orelse return true;
     if (!storage.constant) return true;
@@ -178,7 +180,7 @@ pub fn inferBuiltinCallInner(
                 getLocationFromBase(args[0].base),
                 ErrorCode.INVALID_ARRAY_TYPE,
                 "@length requires array or string, got {s}",
-                .{@tagName(t0.base)},
+                .{try helpers.typeSpelling(self, t0)},
             );
             self.fatal_error = true;
             return type_info;
@@ -216,12 +218,12 @@ pub fn inferBuiltinCallInner(
                     getLocationFromBase(args[1].base),
                     ErrorCode.TYPE_MISMATCH,
                     "@push on string requires string value, got {s}",
-                    .{@tagName(val_t.base)},
+                    .{try helpers.typeSpelling(self, val_t)},
                 );
                 self.fatal_error = true;
             }
         } else {
-            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@push requires array or string, got {s}", .{@tagName(coll_t.base)});
+            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@push requires array or string, got {s}", .{try helpers.typeSpelling(self, coll_t)});
             self.fatal_error = true;
         }
         return type_info;
@@ -238,7 +240,7 @@ pub fn inferBuiltinCallInner(
             type_info.* = .{ .base = .String };
             return type_info;
         } else {
-            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@pop requires array or string, got {s}", .{@tagName(coll_t.base)});
+            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@pop requires array or string, got {s}", .{try helpers.typeSpelling(self, coll_t)});
             self.fatal_error = true;
             return type_info;
         }
@@ -250,7 +252,7 @@ pub fn inferBuiltinCallInner(
         const idx_t = try infer_type.inferTypeFromExpr(self, args[1]);
         if (idx_t.base == .Error) return type_info;
         if (idx_t.base != .Int) {
-            self.reporter.reportCompileError(getLocationFromBase(args[1].base), ErrorCode.INVALID_ARRAY_INDEX_TYPE, "@insert index must be int, got {s}", .{@tagName(idx_t.base)});
+            self.reporter.reportCompileError(getLocationFromBase(args[1].base), ErrorCode.INVALID_ARRAY_INDEX_TYPE, "@insert index must be int, got {s}", .{try helpers.typeSpelling(self, idx_t)});
             self.fatal_error = true;
             return type_info;
         }
@@ -271,12 +273,12 @@ pub fn inferBuiltinCallInner(
                     getLocationFromBase(args[2].base),
                     ErrorCode.TYPE_MISMATCH,
                     "@insert on string requires string value, got {s}",
-                    .{@tagName(val_t.base)},
+                    .{try helpers.typeSpelling(self, val_t)},
                 );
                 self.fatal_error = true;
             }
         } else {
-            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@insert requires array or string, got {s}", .{@tagName(coll_t.base)});
+            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@insert requires array or string, got {s}", .{try helpers.typeSpelling(self, coll_t)});
             self.fatal_error = true;
             return type_info;
         }
@@ -289,7 +291,7 @@ pub fn inferBuiltinCallInner(
         const idx_t = try infer_type.inferTypeFromExpr(self, args[1]);
         if (idx_t.base == .Error) return type_info;
         if (idx_t.base != .Int) {
-            self.reporter.reportCompileError(getLocationFromBase(args[1].base), ErrorCode.INVALID_ARRAY_INDEX_TYPE, "@remove index must be int, got {s}", .{@tagName(idx_t.base)});
+            self.reporter.reportCompileError(getLocationFromBase(args[1].base), ErrorCode.INVALID_ARRAY_INDEX_TYPE, "@remove index must be int, got {s}", .{try helpers.typeSpelling(self, idx_t)});
             self.fatal_error = true;
             return type_info;
         }
@@ -302,7 +304,7 @@ pub fn inferBuiltinCallInner(
             type_info.* = .{ .base = .String };
             return type_info;
         }
-        self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@remove requires array or string, got {s}", .{@tagName(coll_t.base)});
+        self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARRAY_TYPE, "@remove requires array or string, got {s}", .{try helpers.typeSpelling(self, coll_t)});
         self.fatal_error = true;
         return type_info;
     } else if (std.mem.eql(u8, fname, "slice")) {
@@ -327,7 +329,7 @@ pub fn inferBuiltinCallInner(
             new_elem.* = elem.*;
             type_info.* = .{ .base = .Array, .array_type = new_elem };
         } else {
-            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARGUMENT_TYPE, "@slice requires array or string, got {s}", .{@tagName(coll_t.base)});
+            self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.INVALID_ARGUMENT_TYPE, "@slice requires array or string, got {s}", .{try helpers.typeSpelling(self, coll_t)});
             self.fatal_error = true;
         }
         return type_info;
@@ -360,7 +362,7 @@ pub fn inferBuiltinCallInner(
                         getLocationFromBase(args[0].base),
                         ErrorCode.TYPE_MISMATCH,
                         "@pack requires a byte[] argument, got {s}",
-                        .{@tagName(operand_type.base)},
+                        .{try helpers.typeSpelling(self, operand_type)},
                     );
                     self.fatal_error = true;
                     return type_info;
@@ -430,7 +432,7 @@ pub fn inferBuiltinCallInner(
                 getLocationFromBase(args[0].base),
                 ErrorCode.INVALID_ARRAY_TYPE,
                 "@clear requires array or string, got {s}",
-                .{@tagName(coll_t.base)},
+                .{try helpers.typeSpelling(self, coll_t)},
             );
             self.fatal_error = true;
             return type_info;
@@ -448,7 +450,7 @@ pub fn inferBuiltinCallInner(
                 getLocationFromBase(args[0].base),
                 ErrorCode.INVALID_ARRAY_TYPE,
                 "@find requires array or string, got {s}",
-                .{@tagName(coll_t.base)},
+                .{try helpers.typeSpelling(self, coll_t)},
             );
             self.fatal_error = true;
             return type_info;
@@ -491,7 +493,7 @@ pub fn inferBuiltinCallInner(
                 getLocationFromBase(args[0].base),
                 ErrorCode.INVALID_ARGUMENT_TYPE,
                 "@print requires string, got {s}; write \"{{expr}}\" to render a value",
-                .{@tagName(t0.base)},
+                .{try helpers.typeSpelling(self, t0)},
             );
             self.fatal_error = true;
             return type_info;

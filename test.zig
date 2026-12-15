@@ -21,7 +21,12 @@ test {
     _ = @import("test/test_lsp_server.zig");
     _ = @import("src/analysis/consteval.zig");
     _ = @import("src/analysis/semantic/helpers.zig");
+    _ = @import("src/common/type_spelling.zig");
     _ = @import("src/runtime/scope_arena.zig");
     _ = @import("src/build/paths.zig");
     _ = @import("src/instrument/report.zig");
+    _ = @import("std/tui/input.zig");
+    _ = @import("std/tui/screen.zig");
+    _ = @import("std/tui/text.zig");
+    _ = @import("std/tui/tui.zig");
 }

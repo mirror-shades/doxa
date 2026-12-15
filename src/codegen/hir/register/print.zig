@@ -196,7 +196,7 @@ fn opName(op: ir.Op) []const u8 {
         .array_slice => "array.slice",
         .array_concat => "array.concat",
         .array_find => "array.find",
-        .array_copy_to_fixed => "array.copy_to_fixed",
+        .array_copy_to_fixed => |c| if (c.mode == .exact) "array.copy_to_fixed.exact" else "array.copy_to_fixed.write_back",
         .struct_new => "struct.new",
         .field_get => "field.get",
         .field_set => "field.set",
@@ -308,9 +308,16 @@ pub fn writeHIRType(w: *Writer, program: *const ir.Program, t: ir.HIRType) Write
         .Nothing => try w.writeAll("nothing"),
         .Unknown => try w.writeAll("?unknown"),
         .Poison => try w.writeAll("?poison"),
-        .Array => |array| {
-            try writeHIRType(w, program, array.element.*);
-            if (array.size) |size| try w.print("[{d}]", .{size}) else try w.writeAll("[]");
+        .Array => {
+            // As a program spells it: the base element, then each dimension
+            // from the outer array inward. `int[3][2]` is three rows of two.
+            var base = t;
+            while (base == .Array) base = base.Array.element.*;
+            try writeHIRType(w, program, base);
+            var level = t;
+            while (level == .Array) : (level = level.Array.element.*) {
+                if (level.Array.size) |size| try w.print("[{d}]", .{size}) else try w.writeAll("[]");
+            }
         },
         .Struct => |id| try writeNamed(w, program.struct_names, "S", id),
         .Enum => |id| try writeNamed(w, program.enum_names, "E", id),

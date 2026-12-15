@@ -159,15 +159,6 @@ pub const ArenaKind = union(enum) {
     opened: ValueId,
 };
 
-/// Whether a fixed array's elements of `from` become `to` when
-/// `array.from_fixed` copies them: equal, or a nested fixed array the copy
-/// turns dynamic.
-fn fixedConverts(from: HIRType, to: HIRType) bool {
-    if (from.eql(to)) return true;
-    if (from != .Array or to != .Array or from.Array.size == null or to.Array.size != null) return false;
-    return fixedConverts(from.Array.element.*, to.Array.element.*);
-}
-
 const Verifier = struct {
     alloc: std.mem.Allocator,
     program: *const ir.Program,
@@ -459,11 +450,11 @@ const Verifier = struct {
         return @field(t, @tagName(tag));
     }
 
-    /// The element type of a dynamic array: the only kind whose length an
-    /// instruction may change.
+    /// Runtime helpers that take an ArrayHeader require a dynamic array,
+    /// even when the operation only reads it.
     fn expectDynamicArray(self: *Verifier, v: ValueId) Error!HIRType {
         const array = try self.expectTag(v, .Array);
-        if (array.size) |size| return self.fail("%{d} is a fixed array of {d}; its length cannot change", .{ @intFromEnum(v), size });
+        if (array.size) |size| return self.fail("%{d} is a fixed array of {d}; expected a dynamic array", .{ @intFromEnum(v), size });
         return array.element.*;
     }
 
@@ -498,6 +489,7 @@ const Verifier = struct {
     }
 
     fn isMember(self: *Verifier, boxed: HIRType, t: HIRType) Error!bool {
+        if (t == .Array and t.Array.size != null) return self.fail("a boxed array needs a dynamic array header", .{});
         for (try self.members(boxed)) |m| if (m.eql(t)) return true;
         return false;
     }
@@ -675,13 +667,11 @@ const Verifier = struct {
             },
             .str_pack => |s| {
                 try self.expectArena(s.arena);
-                const bytes = try self.expectTag(s.bytes, .Array);
-                if (bytes.element.* != .Byte) return self.fail("packs an array that is not a byte[]", .{});
+                if (try self.expectDynamicArray(s.bytes) != .Byte) return self.fail("packs an array that is not a byte[]", .{});
                 try self.resultIs(inst, .{ .doxa = .String });
             },
             .str_pack_move => |s| {
-                const bytes = try self.expectTag(s.bytes, .Array);
-                if (bytes.size != null or bytes.element.* != .Byte) return self.fail("moves the bytes of an array that is not a dynamic byte[]", .{});
+                if (try self.expectDynamicArray(s.bytes) != .Byte) return self.fail("moves the bytes of an array that is not a dynamic byte[]", .{});
                 try self.resultIs(inst, .{ .doxa = .String });
             },
             .str_unpack => |s| {
@@ -706,11 +696,8 @@ const Verifier = struct {
             },
             .array_from_fixed => |a| {
                 try self.expectArena(a.arena);
-                const from = try self.expectTag(a.operand, .Array);
-                if (from.size == null) return self.fail("array.from_fixed of a dynamic array", .{});
-                const to = try self.resultDoxa(inst);
-                if (to != .Array or to.Array.size != null) return self.fail("array.from_fixed yields something other than a dynamic array", .{});
-                if (!fixedConverts(from.element.*, to.Array.element.*)) return self.fail("array.from_fixed changes the element type", .{});
+                const from = try self.doxa(a.operand);
+                if (!from.hasDynamicForm(try self.resultDoxa(inst))) return self.fail("array.from_fixed requires the dynamic form of a fixed array", .{});
             },
             .array_range => |a| {
                 try self.expectArena(a.arena);
@@ -761,10 +748,10 @@ const Verifier = struct {
             .array_slice => |a| {
                 try self.expectArena(a.arena);
                 const t = try self.doxa(a.array);
-                if (t != .Array) return self.fail("slices a {s}", .{@tagName(t)});
+                _ = try self.expectDynamicArray(a.array);
                 try self.expectDoxa(a.start, .Int);
                 try self.expectDoxa(a.length, .Int);
-                try self.resultIs(inst, .{ .doxa = .{ .Array = .{ .element = t.Array.element } } });
+                try self.resultIs(inst, .{ .doxa = t });
             },
             .array_concat => |a| {
                 try self.expectArena(a.arena);
@@ -774,8 +761,7 @@ const Verifier = struct {
                 try self.resultIs(inst, .{ .doxa = t });
             },
             .array_find => |a| {
-                const array = try self.expectTag(a.array, .Array);
-                try self.expectDoxa(a.value, array.element.*);
+                try self.expectDoxa(a.value, try self.expectDynamicArray(a.array));
                 try self.resultIs(inst, .{ .doxa = .Int });
             },
             .struct_new => |s| {
@@ -810,9 +796,8 @@ const Verifier = struct {
             },
             .array_copy_to_fixed => |c| {
                 try self.expectArena(c.arena);
-                const fixed = try self.expectTag(c.fixed, .Array);
-                const array = try self.expectTag(c.array, .Array);
-                if (fixed.size == null or array.size != null or !fixedConverts(fixed.element.*, array.element.*)) {
+                const fixed = try self.doxa(c.fixed);
+                if (!fixed.hasDynamicForm(try self.doxa(c.array))) {
                     return self.fail("copies a dynamic array into an array that is not its fixed form", .{});
                 }
                 try self.noResult(inst);

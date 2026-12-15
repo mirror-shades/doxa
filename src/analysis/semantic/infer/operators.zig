@@ -91,7 +91,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
                 getLocationFromBase(expr.base),
                 ErrorCode.DIVISION_REQUIRES_NUMERIC_OPERANDS,
                 "Division requires numeric operands, got {s}",
-                .{@tagName(left_type.base)},
+                .{try helpers.typeSpelling(self, left_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -102,7 +102,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
                 getLocationFromBase(expr.base),
                 ErrorCode.DIVISION_REQUIRES_NUMERIC_OPERANDS,
                 "Division requires numeric operands, got {s}",
-                .{@tagName(right_type.base)},
+                .{try helpers.typeSpelling(self, right_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -203,7 +203,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
                 getLocationFromBase(expr.base),
                 ErrorCode.TYPE_MISMATCH,
                 "Cannot use + operator between {s} and {s}. Both operands must be the same type.",
-                .{ @tagName(left_type.base), @tagName(right_type.base) },
+                .{ try helpers.typeSpelling(self, left_type), try helpers.typeSpelling(self, right_type) },
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -376,7 +376,7 @@ fn unaryOperandError(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.T
         getLocationFromBase(expr.base),
         code,
         fmt,
-        .{@tagName(operand_type.base)},
+        .{helpers.typeName(self, operand_type)},
     );
     self.fatal_error = true;
     type_info.* = .{ .base = .Nothing };

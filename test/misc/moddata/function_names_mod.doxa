@@ -1,0 +1,5 @@
+public function twice(n :: int) returns int {
+    return n * 2
+}
+
+public const double is twice

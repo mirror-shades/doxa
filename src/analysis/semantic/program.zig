@@ -181,8 +181,10 @@ pub fn reportIncompleteTypes(self: *SemanticAnalyzer, start: usize) void {
     if (self.reporter.firstErrorSince(start) != null) return;
     for (self.incomplete.items) |expr| {
         const location = helpers.getLocationFromBase(expr.base);
-        switch (helpers.incompleteness(self.type_cache.get(expr.base.id).?)) {
+        const issue = helpers.incompleteness(self.type_cache.get(expr.base.id).?);
+        switch (issue) {
             .complete => continue,
+            .fixed_row, .fixed_member => self.reporter.reportCompileError(location, ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{issue.storageError().?}),
             .array_element => self.reporter.reportCompileError(
                 location,
                 ErrorCode.CANNOT_INFER_ARRAY_ELEMENT_TYPE,

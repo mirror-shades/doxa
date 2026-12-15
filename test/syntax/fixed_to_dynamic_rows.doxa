@@ -1,0 +1,2 @@
+var matrix :: int[2][2] is [[1, 2], [3, 4]]
+var rows :: int[][2] is matrix

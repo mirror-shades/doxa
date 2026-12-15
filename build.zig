@@ -1,71 +1,82 @@
 const std = @import("std");
 
-const targets: []const std.Target.Query = &.{
-    .{ .cpu_arch = .x86_64, .os_tag = .macos },
-    .{ .cpu_arch = .aarch64, .os_tag = .macos },
-    .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu },
-    .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu },
-    .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu },
+const manifest = @import("build.zig.zon");
+
+const Platform = struct {
+    name: []const u8,
+    query: std.Target.Query,
+
+    fn zigArchive(self: Platform, b: *std.Build) std.Build.LazyPath {
+        const os = self.query.os_tag.?;
+        return b.path(b.fmt("external/zig-{s}-{s}-{s}.{s}", .{
+            @tagName(self.query.cpu_arch.?),
+            @tagName(os),
+            manifest.minimum_zig_version,
+            if (os == .windows) "zip" else "tar.xz",
+        }));
+    }
 };
 
-const target_names = [_][]const u8{
-    "macos-x64",
-    "macos-arm64",
-    "linux-x64",
-    "linux-arm64",
-    "windows-x64",
+const platforms = [_]Platform{
+    .{ .name = "macos-x64", .query = .{ .cpu_arch = .x86_64, .os_tag = .macos } },
+    .{ .name = "macos-arm64", .query = .{ .cpu_arch = .aarch64, .os_tag = .macos } },
+    .{ .name = "linux-x64", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu } },
+    .{ .name = "linux-arm64", .query = .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu } },
+    .{ .name = "windows-x64", .query = .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu } },
 };
 
-const ZigDependency = struct {
-    folder_name: []const u8,
-    archive_ext: []const u8,
-};
-
-fn getZigDependencyForTarget(target: std.Target) ?ZigDependency {
-    const archive_ext: []const u8 = if (target.os.tag == .windows) ".zip" else ".tar.xz";
-
-    const folder_name = switch (target.os.tag) {
-        .windows => switch (target.cpu.arch) {
-            .x86_64 => "zig-x86_64-windows-0.16.0",
-            else => return null,
-        },
-        .macos => switch (target.cpu.arch) {
-            .x86_64 => "zig-x86_64-macos-0.16.0",
-            .aarch64 => "zig-aarch64-macos-0.16.0",
-            else => return null,
-        },
-        .linux => switch (target.cpu.arch) {
-            .x86_64 => "zig-x86_64-linux-0.16.0",
-            .aarch64 => "zig-aarch64-linux-0.16.0",
-            else => return null,
-        },
-        else => return null,
-    };
-
-    return .{
-        .folder_name = folder_name,
-        .archive_ext = archive_ext,
-    };
-}
-
-fn addUnpackZigDependencyStep(
+/// Both local installs and release trees must match src/install.zig. Return
+/// the extraction step so the zerr tools can depend on just the bundled Zig.
+fn installDoxa(
     b: *std.Build,
+    step: *std.Build.Step,
+    exe: *std.Build.Step.Compile,
     archive_tool: *std.Build.Step.Compile,
-    archive_path: []const u8,
-    destination_lib_dir: []const u8,
-) *std.Build.Step.Run {
-    const cmd = b.addRunArtifact(archive_tool);
-    cmd.addArg("unpack-zig-dep");
-    cmd.addArgs(&[_][]const u8{
-        archive_path,
-        destination_lib_dir,
+    subdir: []const u8,
+) ?*std.Build.Step {
+    const prefix: std.Build.InstallDir = if (subdir.len == 0) .prefix else .{ .custom = subdir };
+    const bin: std.Build.InstallDir = if (subdir.len == 0) .bin else .{ .custom = b.pathJoin(&.{ subdir, "bin" }) };
+    const binary = b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = bin } });
+    step.dependOn(&binary.step);
+    const lib = b.addInstallDirectory(.{
+        .source_dir = b.path("std"),
+        .install_dir = prefix,
+        .install_subdir = "lib/std",
     });
-    return cmd;
+    step.dependOn(&lib.step);
+    const runtime = b.addInstallDirectory(.{
+        .source_dir = b.path("src/runtime"),
+        .install_dir = prefix,
+        .install_subdir = "lib/runtime",
+    });
+    step.dependOn(&runtime.step);
+    const license = b.addInstallFileWithDir(b.path("LICENSE"), prefix, "LICENSE");
+    step.dependOn(&license.step);
+
+    const target = exe.rootModuleTarget();
+    for (platforms) |platform| {
+        if (platform.query.os_tag != target.os.tag or platform.query.cpu_arch != target.cpu.arch) continue;
+        const unpack = b.addRunArtifact(archive_tool);
+        unpack.addArg("unpack-zig-dep");
+        unpack.addFileArg(platform.zigArchive(b));
+        unpack.addArg(b.getInstallPath(prefix, "lib"));
+        step.dependOn(&unpack.step);
+        return &unpack.step;
+    }
+    return null;
 }
 
 pub fn build(b: *std.Build) void {
     const output_dir = b.option([]const u8, "output-dir", "Install output directory (default: doxa)") orelse "doxa";
     b.resolveInstallPrefix(output_dir, .{});
+
+    const version = b.option([]const u8, "version", "Doxa semantic version (without the v prefix)") orelse manifest.version;
+    _ = std.SemanticVersion.parse(version) catch {
+        std.log.err("invalid Doxa version: {s}", .{version});
+        std.process.exit(1);
+    };
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", version);
 
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -94,37 +105,9 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
-    b.installArtifact(exe);
-    const install_std = b.addInstallDirectory(.{
-        .source_dir = b.path("std"),
-        .install_dir = .prefix,
-        .install_subdir = "lib/std",
-    });
-    b.getInstallStep().dependOn(&install_std.step);
-
-    // Ship the Doxa runtime sources so `doxa compile` can stage and compile them
-    // from any working directory (resolved relative to the executable).
-    const install_runtime = b.addInstallDirectory(.{
-        .source_dir = b.path("src/runtime"),
-        .install_dir = .prefix,
-        .install_subdir = "lib/runtime",
-    });
-    b.getInstallStep().dependOn(&install_runtime.step);
-
-    var host_unpack: ?*std.Build.Step = null;
+    exe.root_module.addOptions("build_options", options);
+    const host_unpack = installDoxa(b, b.getInstallStep(), exe, archive_tool, "");
     var check_zerr_step: ?*std.Build.Step = null;
-    if (getZigDependencyForTarget(target.result)) |zig_dep| {
-        const archive_path = b.pathJoin(&.{ "external", b.fmt("{s}{s}", .{ zig_dep.folder_name, zig_dep.archive_ext }) });
-        const destination_lib_dir = b.getInstallPath(.prefix, "lib");
-        const unpack_zig_dep = addUnpackZigDependencyStep(
-            b,
-            archive_tool,
-            archive_path,
-            destination_lib_dir,
-        );
-        b.getInstallStep().dependOn(&unpack_zig_dep.step);
-        host_unpack = &unpack_zig_dep.step;
-    }
 
     const run_exe_name = if (target.result.os.tag == .windows) "doxa.exe" else "doxa";
     const run_doxa_path = b.getInstallPath(.bin, run_exe_name);
@@ -138,10 +121,17 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run the application");
     run_step.dependOn(&run_exe.step);
 
-    const release_step = b.step("release", "Build release binaries for all platforms");
+    const release_step = b.step("release", "Build complete release trees for all platforms");
+    const compress_step = b.step("compress", "Build and archive all release trees");
+    const python = if (host_target.result.os.tag == .windows) "python" else "python3";
+    const compress_cmd = b.addSystemCommand(&.{python});
+    compress_cmd.addFileArg(b.path("scripts/release.py"));
+    compress_cmd.addArg(b.getInstallPath(.prefix, ""));
+    compress_cmd.step.dependOn(release_step);
+    compress_step.dependOn(&compress_cmd.step);
 
-    for (targets, 0..) |t, i| {
-        const release_target = b.resolveTargetQuery(t);
+    for (platforms) |platform| {
+        const release_target = b.resolveTargetQuery(platform.query);
         const release_exe = b.addExecutable(.{
             .name = "doxa",
             .root_module = b.createModule(.{
@@ -152,46 +142,11 @@ pub fn build(b: *std.Build) void {
                 .link_libc = release_target.result.os.tag == .linux,
             }),
         });
-        const target_output = b.addInstallArtifact(release_exe, .{
-            .dest_dir = .{
-                .override = .{
-                    .custom = target_names[i],
-                },
-            },
-        });
-        const target_std = b.addInstallDirectory(.{
-            .source_dir = b.path("std"),
-            .install_dir = .prefix,
-            .install_subdir = b.fmt("{s}/lib/std", .{target_names[i]}),
-        });
-
-        if (getZigDependencyForTarget(release_target.result)) |zig_dep| {
-            const archive_path = b.pathJoin(&.{ "external", b.fmt("{s}{s}", .{ zig_dep.folder_name, zig_dep.archive_ext }) });
-            const destination_lib_dir = b.getInstallPath(.prefix, b.fmt("{s}/lib", .{target_names[i]}));
-            const unpack_zig_dep = addUnpackZigDependencyStep(
-                b,
-                archive_tool,
-                archive_path,
-                destination_lib_dir,
-            );
-            release_step.dependOn(&unpack_zig_dep.step);
-        }
-
-        release_step.dependOn(&target_output.step);
-        release_step.dependOn(&target_std.step);
-    }
-
-    const compress_step = b.step("compress", "Create zip archives of release binaries");
-    const compress_cmd = b.addRunArtifact(archive_tool);
-    compress_cmd.addArgs(&[_][]const u8{
-        "compress-releases",
-        "--cwd",
-        b.getInstallPath(.prefix, ""),
-    });
-    inline for (target_names) |name| {
+        release_exe.root_module.addOptions("build_options", options);
+        const name = b.fmt("doxa-{s}-{s}", .{ version, platform.name });
+        _ = installDoxa(b, release_step, release_exe, archive_tool, name) orelse unreachable;
         compress_cmd.addArg(name);
     }
-    compress_step.dependOn(&compress_cmd.step);
 
     // Regenerate the standard-library API reference from `std/`. Kept as its
     // own step so it never runs implicitly; the generated page is committed.
@@ -386,9 +341,10 @@ pub fn build(b: *std.Build) void {
 /// never its tests. So this walks `@import`s from the test roots and requires:
 ///
 /// - every `test/*.zig` is reached by some root, through any import;
-/// - every file declaring a `test`, among `test/*.zig` and `src/**`, is a root
-///   or is named in a `test` block of a file whose tests run, within the same
-///   module (a named module's tests never run from another module's root);
+/// - every file declaring a `test`, among `test/*.zig`, `src/**` and `std/**`,
+///   is a root or is named in a `test` block of a file whose tests run, within
+///   the same module (a named module's tests never run from another module's
+///   root);
 /// - no cached root reaches `test/process.zig`, the suites' only spawner: a
 ///   cached root's result is a function of its own executable, which knows
 ///   nothing of the binary under test.
@@ -472,15 +428,17 @@ const TestWiring = struct {
                 try step.addError("{s} is not imported by any test root", .{path});
             }
         }
-        var src_dir = try b.build_root.handle.openDir(io, "src", .{ .iterate = true });
-        defer src_dir.close(io);
-        var src_walker = try src_dir.walk(arena);
-        defer src_walker.deinit();
-        while (try src_walker.next(io)) |entry| {
-            if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
-            const path = try std.fmt.allocPrint(arena, "src/{s}", .{entry.path});
-            std.mem.replaceScalar(u8, path, '\\', '/');
-            try candidates.append(arena, path);
+        for ([_][]const u8{ "src", "std" }) |tree| {
+            var dir = try b.build_root.handle.openDir(io, tree, .{ .iterate = true });
+            defer dir.close(io);
+            var walker = try dir.walk(arena);
+            defer walker.deinit();
+            while (try walker.next(io)) |entry| {
+                if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
+                const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ tree, entry.path });
+                std.mem.replaceScalar(u8, path, '\\', '/');
+                try candidates.append(arena, path);
+            }
         }
         for (candidates.items) |path| {
             if (tested.contains(path)) continue;
@@ -773,10 +731,13 @@ const ArenaBytes = struct {
 /// `plan/std-errors.md`: no std function returns a result through state a
 /// later call reads. A second result is a struct field and an error is the
 /// returned union, so no `std/` file may name a "last error" or status slot.
+/// Win32's own `GetLastError`, which a Windows backend reads right after the
+/// call that failed, is the system's slot, not a std result.
 const StdResults = struct {
     step: std.Build.Step,
 
     const banned = [_][]const u8{ "LastError", "takeStatusCode" };
+    const system_slot = "GetLastError";
 
     fn create(b: *std.Build) *StdResults {
         const check = b.allocator.create(StdResults) catch @panic("OOM");
@@ -801,10 +762,21 @@ const StdResults = struct {
             std.mem.replaceScalar(u8, path, '\\', '/');
             const source = try b.build_root.handle.readFileAlloc(io, path, arena, .unlimited);
             for (banned) |name| {
-                if (std.mem.indexOf(u8, source, name) == null) continue;
-                try step.addError("{s}: names `{s}`; return a second result as a struct field and an error as the returned union (`plan/std-errors.md`)", .{ path, name });
+                var from: usize = 0;
+                while (std.mem.indexOfPos(u8, source, from, name)) |at| : (from = at + name.len) {
+                    if (inSystemSlot(source, at, name)) continue;
+                    try step.addError("{s}: names `{s}`; return a second result as a struct field and an error as the returned union (`plan/std-errors.md`)", .{ path, name });
+                    break;
+                }
             }
         }
         if (step.result_error_msgs.items.len != 0) return error.MakeFailed;
+    }
+
+    /// Whether the `name` found at `at` is the end of `GetLastError`.
+    fn inSystemSlot(source: []const u8, at: usize, name: []const u8) bool {
+        if (!std.mem.endsWith(u8, system_slot, name)) return false;
+        const lead = system_slot.len - name.len;
+        return at >= lead and std.mem.startsWith(u8, source[at - lead ..], system_slot);
     }
 };

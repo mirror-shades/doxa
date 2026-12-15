@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to rehearse (never publishes)
+        type: string
+        default: v0.0.0-dev
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ inputs.tag || github.ref_name }}
+
+  smoke:
+    name: Test archive (${{ matrix.target }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64,   runner: ubuntu-latest }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: macos-x64,   runner: macos-15-intel }
+          - { target: macos-arm64, runner: macos-15 }
+          - { target: windows-x64, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      # No checkout or Zig setup. Only the archive supplies compiler inputs.
+      - uses: actions/download-artifact@v8
+        with:
+          name: doxa-release
+      - name: Extract and compile from outside the install
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          root="doxa-${TAG#v}-$TARGET"
+          exe=""
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 --check SHA256SUMS
+          else
+            sha256sum --check SHA256SUMS
+          fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            exe=".exe"
+            python -m zipfile -e "$root.zip" .
+          else
+            tar -xzf "$root.tar.gz"
+          fi
+          expect_output() {
+            local expected="$1" actual
+            shift
+            actual=$("$@" | tr -d '\r')
+            if [[ "$actual" != "$expected" ]]; then
+              printf 'Expected "%s", got "%s"\n' "$expected" "$actual" >&2
+              exit 1
+            fi
+          }
+          expect_output 0.16.0 "$root/lib/zig/zig$exe" version
+          doxa="$PWD/$root/bin/doxa$exe"
+          expect_output "${TAG#v}" "$doxa" --version
+          "$doxa" init example
+          cd example
+          expect_output 'Hello, World!' "$doxa" run src/main.doxa
+          "$doxa" compile src/main.doxa -o hello
+          expect_output 'Hello, World!' "./hello$exe"
+
+  publish:
+    needs: smoke
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify the tag and publish the tested archives
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh run download "$GITHUB_RUN_ID" --name doxa-release
+          sha256sum --strict --check SHA256SUMS
+          flags=()
+          if [[ "$tag" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$tag" --verify-tag --title "Doxa $tag" \
+            --generate-notes "${flags[@]}" \
+            --notes 'Extract the entire archive and add its bin directory to PATH. Zig is included. Verify downloads with SHA256SUMS.' \
+            SHA256SUMS doxa-*.tar.gz doxa-*.zip

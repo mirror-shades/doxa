@@ -1,0 +1,18 @@
+# A stack overflow runs the exit hooks before its line prints: on Windows
+# from the thread that reports it, elsewhere on the signal stack.
+zig Hooks {
+    const hooks = @import("hooks.zig");
+
+    pub fn watch() void {
+        hooks.watch();
+    }
+}
+
+function down(n :: int) returns int {
+    return down(n + 1) + 1
+}
+
+entry function main() {
+    Hooks.watch()
+    @print("{down(0)}\n")
+}

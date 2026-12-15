@@ -1,0 +1,10 @@
+# A fault inside a session ends the program with status 1 and its line, after
+# the exit hooks have restored what `enter` changed.
+import tui from @std()
+
+entry function main() {
+    tui.enter()
+    var xs :: int[] is [1, 2, 3]
+    var i is 5
+    @print("{xs[i]}\n")
+}

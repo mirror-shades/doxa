@@ -1,0 +1,15 @@
+# A fault the runtime raises runs the exit hooks before its line prints.
+zig Hooks {
+    const hooks = @import("hooks.zig");
+
+    pub fn watch() void {
+        hooks.watch();
+    }
+}
+
+entry function main() {
+    Hooks.watch()
+    var xs :: int[] is [1, 2, 3]
+    var i is 5
+    @print("{xs[i]}\n")
+}

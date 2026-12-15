@@ -59,35 +59,26 @@ pub fn arrayFromFixed(self: *FunctionEmitter, inst: *const ir.Inst, arena: Value
     });
 }
 
-/// Copy `array`'s elements back into the fixed array `fixed`, as many as
-/// both hold: the inverse of `array.from_fixed`.
-pub fn arrayCopyToFixed(self: *FunctionEmitter, fixed: ValueId, array: ValueId, arena: ValueId) Error!void {
-    try copyBackElements(self, fixed, array);
-    // The elements arrive as the callee left them, wherever it placed
-    // them: each heap one is then copied into the fixed array's arena.
-    const t = self.doxaOf(fixed);
-    if (copies.holdsHeap(&self.e.layout, t)) try copies.deepenFixed(self, self.name(fixed), t, self.name(arena));
-}
-
-pub fn copyBackElements(self: *FunctionEmitter, fixed: ValueId, array: ValueId) Error!void {
+/// Copy into fixed storage, checking each dimension's length: a conversion
+/// faults as a length mismatch, a loan's write-back as a length the callee
+/// changed.
+pub fn arrayCopyToFixed(self: *FunctionEmitter, fixed: ValueId, array: ValueId, arena: ValueId, exact: bool) Error!void {
     const t = self.doxaOf(fixed);
     var sizes: std.ArrayListUnmanaged(u64) = .empty;
-    var cursor = t;
-    while (cursor == .Array and cursor.Array.size != null) : (cursor = cursor.Array.element.*) {
-        try sizes.append(self.e.alloc, cursor.Array.size.?);
-    }
-    const element = cursor;
-    if (element == .Struct and self.e.layout.isFlat(element.Struct)) {
-        if (sizes.items.len != 1) return self.e.faultf("copies into a nested fixed array of flat structs", .{});
-        try self.line("call void @doxa_array_copy_to_fixed_structs(ptr {s}, ptr {s}, i64 {d}, i64 {d})", .{ self.name(array), self.name(fixed), sizes.items[0], self.e.layout.structWordsOf(element.Struct) });
-        return;
+    var element = t;
+    while (element == .Array and element.Array.size != null) : (element = element.Array.element.*) {
+        try sizes.append(self.e.alloc, element.Array.size.?);
     }
     const dims = try self.alloca(try std.fmt.allocPrint(self.e.alloc, "[{d} x i64]", .{sizes.items.len}));
     for (sizes.items, 0..) |n, i| {
         const at = try self.tmp("getelementptr inbounds [{d} x i64], ptr {s}, i64 0, i64 {d}", .{ sizes.items.len, dims, i });
         try self.line("store i64 {d}, ptr {s}", .{ n, at });
     }
-    try self.line("call void @doxa_array_copy_to_fixed(ptr {s}, ptr {s}, ptr {s}, i64 {d}, i64 {d})", .{ self.name(array), self.name(fixed), dims, sizes.items.len, layout.elementSize(element) });
+    const site = try self.e.faultSite(if (exact) .array_length_mismatch else .loan_length_changed, self.span);
+    try self.line("call void @doxa_array_copy_to_fixed(ptr {s}, ptr {s}, ptr {s}, i64 {d}, i64 {d}, i64 {d}, ptr {s})", .{
+        self.name(array), self.name(fixed), dims, sizes.items.len, layout.fixedElementBytes(&self.e.layout, element), self.e.layout.skippedWords(element), site,
+    });
+    if (copies.holdsHeap(&self.e.layout, t)) try copies.deepenFixed(self, self.name(fixed), t, self.name(arena));
 }
 
 /// The address of element `index` of `array`.

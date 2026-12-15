@@ -79,18 +79,18 @@ fn descends(facts: *const verify.Facts, arena: ValueId, body: ValueId) bool {
     return false;
 }
 
-/// What the allocating instruction `inst` makes: its result, or, for an
-/// append, which grows a buffer and defines nothing, a string.
+/// An allocation makes a result or fills existing storage. An append
+/// grows a buffer and a fixed-array copy may place heap elements.
 pub fn allocType(f: *const ir.Function, inst: ir.Inst) ir.HIRType {
     if (inst.result) |r| return f.typeOf(r).doxa;
     return switch (inst.op) {
         .str_append => .String,
+        .array_copy_to_fixed => |c| f.typeOf(c.fixed).doxa,
         else => unreachable, // every other allocation defines its value
     };
 }
 
-/// The arena `op` allocates in, if it allocates: its result, or, for an
-/// append, the buffer's bytes.
+/// The arena `op` allocates in, if it allocates.
 pub fn allocArena(op: ir.Op) ?ValueId {
     return switch (op) {
         // These name an arena to close or reset, not to allocate in.

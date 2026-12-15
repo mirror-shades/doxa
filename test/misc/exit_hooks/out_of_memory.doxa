@@ -1,0 +1,19 @@
+# `doxa_out_of_memory` is the out-of-memory fault: the exit hooks run, then
+# its line prints, and the status is 1.
+zig Memory {
+    const hooks = @import("hooks.zig");
+
+    pub fn watch() void {
+        hooks.watch();
+    }
+
+    pub fn exhaust() void {
+        hooks.outOfMemory();
+    }
+}
+
+entry function main() {
+    Memory.watch()
+    Memory.exhaust()
+    @print("not reached\n")
+}

@@ -1,0 +1,14 @@
+# The entry's return runs every exit hook, newest first, each once however
+# often it was registered.
+zig Hooks {
+    const hooks = @import("hooks.zig");
+
+    pub fn pair() void {
+        hooks.pair();
+    }
+}
+
+entry function main() {
+    Hooks.pair()
+    @print("main returns\n")
+}

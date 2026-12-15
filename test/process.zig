@@ -8,6 +8,10 @@
 //!   itself is locked: a child's inheritable ends exist only inside it.
 //! - **The suite's own standard handles are sealed** before its first spawn, so
 //!   no descendant inherits, and holds open, the pipe the suite's caller reads.
+//! - **No descendant waits on a dialog.** Before its first spawn the suite
+//!   takes the error mode every descendant inherits, so a crash a test causes
+//!   on purpose ends its process instead of holding it open behind Windows
+//!   Error Reporting's dialog until the deadline.
 //! - **A child's process tree is one unit.** On Windows the child starts
 //!   suspended inside a kill-on-close job object, so every descendant belongs
 //!   to the job from its first instruction and none outlives the run. On POSIX
@@ -139,7 +143,9 @@ pub fn run(gpa: Allocator, io: Io, options: Options) !Capture {
 }
 
 var spawn_lock: Io.Mutex = .init;
-var sealed = false;
+/// Set once the first spawn has sealed the standard handles and taken the
+/// error mode.
+var prepared = false;
 
 /// Spawns under the lock. The child comes back not yet running anything of its
 /// own on Windows (suspended) and leading a fresh group on POSIX, ready for
@@ -148,9 +154,10 @@ fn spawn(io: Io, options: Options) !Child {
     spawn_lock.lockUncancelable(io);
     defer spawn_lock.unlock(io);
 
-    if (!sealed) {
+    if (!prepared) {
         sealStdHandles();
-        sealed = true;
+        silenceErrorDialogs();
+        prepared = true;
     }
 
     return std.process.spawn(io, .{
@@ -286,12 +293,25 @@ fn sealStdHandles() void {
     }
 }
 
+/// Add `SEM_NOGPFAULTERRORBOX` and `SEM_FAILCRITICALERRORS` to this process's
+/// error mode, which every descendant inherits: through `doxa run` to the
+/// program it starts. A crash then goes past the runtime's report to the
+/// system's ending with no Windows Error Reporting dialog, and a missing DLL
+/// or drive fails its call instead of asking. A no-op off Windows, which has
+/// no such dialogs.
+fn silenceErrorDialogs() void {
+    if (native_os != .windows) return;
+    _ = SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+}
+
 const windows = std.os.windows;
 
 const STD_INPUT_HANDLE: windows.DWORD = @bitCast(@as(i32, -10));
 const STD_OUTPUT_HANDLE: windows.DWORD = @bitCast(@as(i32, -11));
 const STD_ERROR_HANDLE: windows.DWORD = @bitCast(@as(i32, -12));
 const HANDLE_FLAG_INHERIT: windows.DWORD = 0x00000001;
+const SEM_FAILCRITICALERRORS: windows.UINT = 0x0001;
+const SEM_NOGPFAULTERRORBOX: windows.UINT = 0x0002;
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: windows.DWORD = 0x00002000;
 const JobObjectExtendedLimitInformation: c_int = 9;
 const JobObjectBasicProcessIdList: c_int = 3;
@@ -335,6 +355,8 @@ const JOBOBJECT_EXTENDED_LIMIT_INFORMATION = extern struct {
 };
 
 extern "kernel32" fn GetStdHandle(n_std_handle: windows.DWORD) callconv(.winapi) ?windows.HANDLE;
+extern "kernel32" fn GetErrorMode() callconv(.winapi) windows.UINT;
+extern "kernel32" fn SetErrorMode(mode: windows.UINT) callconv(.winapi) windows.UINT;
 extern "kernel32" fn SetHandleInformation(h_object: windows.HANDLE, mask: windows.DWORD, flags: windows.DWORD) callconv(.winapi) windows.BOOL;
 extern "kernel32" fn CreateJobObjectW(attributes: ?*anyopaque, name: ?[*:0]const u16) callconv(.winapi) ?windows.HANDLE;
 extern "kernel32" fn SetInformationJobObject(job: windows.HANDLE, class: c_int, info: *const anyopaque, length: windows.DWORD) callconv(.winapi) windows.BOOL;

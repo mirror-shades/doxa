@@ -48,7 +48,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
                 getLocationFromBase(expr.base),
                 ErrorCode.INVALID_OPERAND_TYPE,
                 "Type casting 'as' can only be used with union types, got {s}",
-                .{@tagName(value_type.base)},
+                .{try helpers.typeSpelling(self, value_type)},
             );
         }
         self.fatal_error = true;
@@ -140,28 +140,13 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     const result_type = then_type orelse target_type_info;
 
     if (else_type) |et| {
-        const label = struct {
-            fn run(t: *ast.TypeInfo) []const u8 {
-                if (t.custom_type) |ct| return ct.displayName();
-                return switch (t.base) {
-                    .Int => "int",
-                    .Byte => "byte",
-                    .Float => "float",
-                    .String => "string",
-                    .Tetra => "tetra",
-                    .Nothing => "nothing",
-                    else => @tagName(t.base),
-                };
-            }
-        }.run;
-
         const fallback_matches = !self.block_value_expected or (et.base == .Nothing and else_diverges) or helpers.typesEqual(self, result_type, et);
         if (!fallback_matches) {
             self.reporter.reportCompileError(
                 getLocationFromBase(expr.base),
                 ErrorCode.TYPE_MISMATCH,
                 "Fallback for 'as' must produce type {s}, got {s}",
-                .{ label(result_type), label(et) },
+                .{ try helpers.typeSpelling(self, result_type), try helpers.typeSpelling(self, et) },
             );
             self.fatal_error = true;
             type_info.base = .Nothing;

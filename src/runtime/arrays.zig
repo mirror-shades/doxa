@@ -8,6 +8,7 @@ const scope_arena = @import("scope_arena.zig");
 const abi = @import("abi.zig");
 const strings = @import("strings.zig");
 const structs = @import("structs.zig");
+const fault = @import("fault.zig");
 
 const Scope = scope_arena.Scope;
 const ArrayHeader = abi.ArrayHeader;
@@ -243,19 +244,36 @@ fn fixedArrayToNested(
     return outer;
 }
 
-/// Copy `src`'s elements back into the fixed (flat, row-major) array `dst`,
-/// as many as both hold: the inverse of `doxa_array_from_fixed`, for a fixed
-/// array lent to a dynamic `^` parameter.
-pub export fn doxa_array_copy_to_fixed(src: *ArrayHeader, dst: [*]u8, sizes: [*]const u64, depth: u64, inner_elem_size: u64) callconv(.c) void {
-    copyToFixed(src, dst, sizes, depth, inner_elem_size);
-}
-
-fn copyToFixed(src: *ArrayHeader, dst: [*]u8, sizes: [*]const u64, depth: u64, inner_elem_size: u64) void {
+/// Copy a dynamic array into row-major fixed storage, faulting at `site`
+/// when a dimension's length differs: a conversion's, or the write-back of a
+/// fixed array lent to a dynamic `^` parameter whose callee changed a length.
+pub export fn doxa_array_copy_to_fixed(
+    src: *ArrayHeader,
+    dst: [*]u8,
+    sizes: [*]const u64,
+    depth: u64,
+    inner_elem_size: u64,
+    struct_words: u64,
+    site: ?*const fault.DoxaFaultSite,
+) callconv(.c) void {
+    if (site) |at| {
+        if (src.len != sizes[0]) fault.doxa_fault(at, null, 0, @intCast(sizes[0]), @intCast(src.len));
+    }
     const n = @min(src.len, sizes[0]);
     const data = src.data orelse return;
-    if (depth <= 1) {
-        const bytes: usize = @intCast(n * inner_elem_size);
-        @memcpy(dst[0..bytes], @as([*]const u8, @ptrCast(data))[0..bytes]);
+    if (depth == 1) {
+        if (struct_words != 0) {
+            // A dynamic array holds pointers, a fixed array inline words.
+            const slots: [*]const ?*anyopaque = @ptrCast(@alignCast(data));
+            const bytes: usize = @intCast(struct_words * @sizeOf(i64));
+            for (0..@intCast(n)) |i| {
+                const element = slots[i] orelse continue;
+                @memcpy(dst[i * bytes ..][0..bytes], @as([*]const u8, @ptrCast(element))[0..bytes]);
+            }
+        } else {
+            const bytes: usize = @intCast(n * inner_elem_size);
+            @memcpy(dst[0..bytes], @as([*]const u8, @ptrCast(data))[0..bytes]);
+        }
         return;
     }
     var stride: u64 = inner_elem_size;
@@ -264,20 +282,7 @@ fn copyToFixed(src: *ArrayHeader, dst: [*]u8, sizes: [*]const u64, depth: u64, i
     const rows: [*]const ?*ArrayHeader = @ptrCast(@alignCast(data));
     for (0..@intCast(n)) |i| {
         const row = rows[i] orelse continue;
-        copyToFixed(row, dst + @as(usize, @intCast(i * stride)), sizes + 1, depth - 1, inner_elem_size);
-    }
-}
-
-/// `doxa_array_copy_to_fixed` for a fixed array of flat structs: each
-/// element's words are copied back into its inline slot.
-pub export fn doxa_array_copy_to_fixed_structs(src: *ArrayHeader, dst: [*]i64, count: u64, struct_words: u64) callconv(.c) void {
-    const n = @min(src.len, count);
-    const data = src.data orelse return;
-    const slots: [*]const ?*anyopaque = @ptrCast(@alignCast(data));
-    const words: usize = @intCast(struct_words);
-    for (0..@intCast(n)) |i| {
-        const element = slots[i] orelse continue;
-        @memcpy(dst[i * words ..][0..words], @as([*]const i64, @ptrCast(@alignCast(element)))[0..words]);
+        doxa_array_copy_to_fixed(row, dst + @as(usize, @intCast(i * stride)), sizes + 1, depth - 1, inner_elem_size, struct_words, site);
     }
 }
 

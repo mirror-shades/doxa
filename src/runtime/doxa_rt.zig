@@ -13,6 +13,7 @@ const fault = @import("fault.zig");
 const numbers = @import("numbers.zig");
 
 pub const instrument = @import("instrument.zig");
+pub const exit_hooks = @import("exit_hooks.zig");
 pub const FaultKind = fault.FaultKind;
 pub const DoxaFaultSite = fault.DoxaFaultSite;
 pub const installFaultHandlers = fault.installHandlers;
@@ -102,9 +103,11 @@ pub export fn doxa_getenv(name_ptr: ?[*]const u8, name_len: u64, out_len: *u64) 
     return value.ptr;
 }
 
-/// Terminate the process with the given status code. Declared `noreturn` so the
-/// optimizer treats every `@exit` site as a genuine control-flow end.
+/// Terminate the process with the given status code, after the exit hooks.
+/// Declared `noreturn` so the optimizer treats every `@exit` site as a genuine
+/// control-flow end.
 pub export fn doxa_exit(code: i64) callconv(.c) noreturn {
+    _ = exit_hooks.run();
     instrument.flush();
     std.process.exit(@intCast(code));
 }

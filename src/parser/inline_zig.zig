@@ -240,8 +240,9 @@ const TypeWhich = enum { param, ret };
 /// Parse the remainder of a `[]const <element>` type. The opening `[` has
 /// already been consumed by the caller (or by a recursive invocation for a
 /// nested level). `string` stays the spelling for `[]const u8`; `byte[]` uses
-/// the injected `DoxaByte` marker so the two are unambiguous, and nesting is
-/// unbounded (`int[][]` is `[]const []const i64`).
+/// the injected `DoxaByte` marker so the two are unambiguous; `tetra[]` is
+/// `[]const bool`, and nesting is unbounded (`int[][]` is
+/// `[]const []const i64`).
 fn parseSliceAfterOpen(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhich) ErrorList!ast.TypeInfo {
     const close = (try ts.next()) orelse return error.InlineZigNotValid;
     if (!tokenIs(close, .symbol, "]")) return error.InlineZigNotValid;
@@ -254,6 +255,7 @@ fn parseSliceAfterOpen(allocator: std.mem.Allocator, ts: *Tokenizer, which: Type
         if (std.mem.eql(u8, elem.lexeme, "DoxaByte")) return makeArrayType(allocator, .{ .base = .Byte, .is_mutable = false });
         if (std.mem.eql(u8, elem.lexeme, "i64")) return makeArrayType(allocator, .{ .base = .Int, .is_mutable = false });
         if (std.mem.eql(u8, elem.lexeme, "f64")) return makeArrayType(allocator, .{ .base = .Float, .is_mutable = false });
+        if (std.mem.eql(u8, elem.lexeme, "bool")) return makeArrayType(allocator, .{ .base = .Tetra, .is_mutable = false });
         // `[]const DoxaEnum_<name>` is a Doxa `enum[]`; the discriminant is i64.
         if (std.mem.startsWith(u8, elem.lexeme, "DoxaEnum_")) {
             return makeArrayType(allocator, .{ .base = .Enum, .is_mutable = false, .custom_type = .{ .written = elem.lexeme["DoxaEnum_".len..] } });
@@ -315,7 +317,7 @@ fn parseAllowedType(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhi
     }
 
     // Slice types: `string` (`[]const u8`), `byte[]` (`[]const DoxaByte`),
-    // `int[]`/`float[]`/`string[]`, and nested forms like `int[][]`.
+    // `int[]`/`float[]`/`tetra[]`/`string[]`, and nested forms like `int[][]`.
     if (tok.kind == .symbol and std.mem.eql(u8, tok.lexeme, "[")) {
         return parseSliceAfterOpen(allocator, ts, which);
     }
@@ -338,6 +340,7 @@ fn isFnQualifier(tok: Token) bool {
 fn parseTopLevelImportConst(ts: *Tokenizer) ErrorList!void {
     // Grammar (strict):
     //   const IDENT = @import("...") ;
+    //   const IDENT = @cImport( ... ) ;
     const kw = (try ts.next()) orelse return error.InlineZigNotValid;
     if (!tokenIs(kw, .ident, "const")) return error.InlineZigNotValid;
 
@@ -347,8 +350,9 @@ fn parseTopLevelImportConst(ts: *Tokenizer) ErrorList!void {
     const eq = (try ts.next()) orelse return error.InlineZigNotValid;
     if (!tokenIs(eq, .symbol, "=")) return error.InlineZigNotValid;
 
-    const at_import = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(at_import, .ident, "@import")) return error.InlineZigNotValid;
+    const builtin = (try ts.next()) orelse return error.InlineZigNotValid;
+    if (tokenIs(builtin, .ident, "@cImport")) return parseCImportRest(ts);
+    if (!tokenIs(builtin, .ident, "@import")) return error.InlineZigNotValid;
 
     const lparen = (try ts.next()) orelse return error.InlineZigNotValid;
     if (!tokenIs(lparen, .symbol, "(")) return error.InlineZigNotValid;
@@ -359,6 +363,26 @@ fn parseTopLevelImportConst(ts: *Tokenizer) ErrorList!void {
     const rparen = (try ts.next()) orelse return error.InlineZigNotValid;
     if (!tokenIs(rparen, .symbol, ")")) return error.InlineZigNotValid;
 
+    const semi = (try ts.next()) orelse return error.InlineZigNotValid;
+    if (!tokenIs(semi, .symbol, ";")) return error.InlineZigNotValid;
+}
+
+/// The rest of `const IDENT = @cImport( ... );` after `@cImport`: a C import
+/// (`docs/zig.md`), whose body Zig checks. Its parentheses and braces balance
+/// in valid Zig, and a `)` or `}` inside a string literal is a single token.
+fn parseCImportRest(ts: *Tokenizer) ErrorList!void {
+    const lparen = (try ts.next()) orelse return error.InlineZigNotValid;
+    if (!tokenIs(lparen, .symbol, "(")) return error.InlineZigNotValid;
+    var depth: usize = 1;
+    while (depth > 0) {
+        const t = (try ts.next()) orelse return error.InlineZigNotValid;
+        if (t.kind != .symbol or t.lexeme.len != 1) continue;
+        switch (t.lexeme[0]) {
+            '(', '{' => depth += 1,
+            ')', '}' => depth -= 1,
+            else => {},
+        }
+    }
     const semi = (try ts.next()) orelse return error.InlineZigNotValid;
     if (!tokenIs(semi, .symbol, ";")) return error.InlineZigNotValid;
 }

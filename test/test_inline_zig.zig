@@ -98,6 +98,7 @@ test "inline zig: parses 1-D array parameter and return signatures" {
     const src =
         \\pub fn ints() []const i64 { return &[_]i64{}; }
         \\pub fn strs(xs: []const []const u8) i64 { return @intCast(xs.len); }
+        \\pub fn flags(xs: []const bool) []const bool { return xs; }
     ;
 
     const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false);
@@ -111,7 +112,7 @@ test "inline zig: parses 1-D array parameter and return signatures" {
         testing.allocator.free(sigs);
     }
 
-    try testing.expectEqual(@as(usize, 2), sigs.len);
+    try testing.expectEqual(@as(usize, 3), sigs.len);
 
     try testing.expectEqual(ast.Type.Array, sigs[0].return_type.base);
     try testing.expectEqual(ast.Type.Int, sigs[0].return_type.array_type.?.base);
@@ -120,6 +121,12 @@ test "inline zig: parses 1-D array parameter and return signatures" {
     try testing.expectEqual(ast.Type.Array, sigs[1].param_types[0].base);
     try testing.expectEqual(ast.Type.String, sigs[1].param_types[0].array_type.?.base);
     try testing.expectEqual(ast.Type.Int, sigs[1].return_type.base);
+
+    // tetra[], in both directions
+    try testing.expectEqual(ast.Type.Array, sigs[2].param_types[0].base);
+    try testing.expectEqual(ast.Type.Tetra, sigs[2].param_types[0].array_type.?.base);
+    try testing.expectEqual(ast.Type.Array, sigs[2].return_type.base);
+    try testing.expectEqual(ast.Type.Tetra, sigs[2].return_type.array_type.?.base);
 }
 
 test "inline zig: rejects unsupported array element types" {

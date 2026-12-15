@@ -1,0 +1,35 @@
+# Every attribute, every form of color and every border, drawn once through a
+# headless session and pinned as the stream it writes: each style change in
+# the fewest SGR parameters, resetting first when an attribute turns off.
+import tui from @std()
+
+entry function main() {
+    tui.enter()
+    const plain is tui.Style.plain()
+    var x is 0
+    x is tui.text(x, 0, "B", plain.bold())
+    x is tui.text(x, 0, "D", plain.dim())
+    x is tui.text(x, 0, "I", plain.italic())
+    x is tui.text(x, 0, "U", plain.underline())
+    x is tui.text(x, 0, "R", plain.reverse())
+    x is tui.text(x, 0, "S", plain.strike())
+    x is tui.text(x, 0, "a", plain.bold().dim().italic().underline().reverse().strike().bold())
+    x is tui.text(x, 0, "p", plain)
+
+    x is tui.text(0, 1, "r", plain.fg(tui.Color.red()))
+    x is tui.text(x, 1, "b", plain.bg(tui.Color.brightBlue()))
+    x is tui.text(x, 1, "i", plain.fg(tui.Color.index(200)))
+    x is tui.text(x, 1, "k", plain.bg(tui.Color.index(-5)))
+    x is tui.text(x, 1, "c", plain.fg(tui.Color.rgb(300, -1, 128)))
+    x is tui.text(x, 1, "g", plain.bg(tui.Color.rgb(1, 2, 3)))
+    x is tui.text(x, 1, "y", plain.fg(tui.Color.gray()))
+    x is tui.text(x, 1, "d", plain.fg(tui.Color.default()).bg(tui.Color.default()))
+
+    const borders :: tui.Border[] is [tui.Border.Single, tui.Border.Double, tui.Border.Rounded, tui.Border.Heavy, tui.Border.Ascii]
+    each border at i in borders {
+        tui.box(tui.Rect.new(3 * i, 2, 3, 2), border, plain)
+    }
+    tui.present()
+    tui.leave()
+    @print("\n")
+}

@@ -67,6 +67,37 @@ var s :: string is "hi"
 reset(^s) # ❌ reset may store an int into a string
 ```
 
+A fixed array may be lent to a dynamic array parameter of the same element
+type, so one function can work in place on fixed arrays of any length. The
+callee works on a dynamic copy, and its elements are written back when the
+call returns. The fixed array's length cannot change, so a callee that changes
+it — `@push`, `@pop`, `@insert`, `@remove`, `@clear`, or storing an array of
+another length, at any depth — faults when the call returns, and nothing is
+written back. Two fixed lengths that differ are rejected at compile time.
+
+```
+function double(^xs :: int[]) {
+    for i while i < @length(xs) do i += 1 {
+        xs[i] is xs[i] * 2
+    }
+}
+
+function grow(^xs :: int[]) {
+    @push(xs, 4)
+}
+
+function zero(^m :: int[3][2]) {
+    m[0][0] is 0
+}
+
+var f :: int[3] is [1, 2, 3]
+double(^f) # ✓ f is [2, 4, 6]
+grow(^f) # ❌ Lent fixed array changed length at main.doxa:17:1: expected 3, got 4
+
+var g :: int[2][2] is [[1, 2], [3, 4]]
+zero(^g) # ❌ int[2][2] is not int[3][2] (E1025)
+```
+
 The one exception is a union parameter that preserves its member: every store
 into it goes through a narrowing of it to a single member (`as`, or a `match`
 arm), so it only ever stores back the member it was found to hold. A narrowing
@@ -91,8 +122,8 @@ collection.
 
 Lending a union parameter on to another counts as storing through it: it
 preserves its member only if the parameter it is lent to does. A call through
-a function value cannot be checked against the callee's body, so it never
-takes a member-typed variable for a union parameter.
+a `const` bound to a function is a call of that function, checked against its
+body the same way ([syntax](syntax.md#another-name-for-a-function)).
 
 Loops: `each n in ^path`
 A plain `each n in items` binds a copy of each element, as every plain store

@@ -83,7 +83,7 @@ pub fn indexExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
                 getLocationFromBase(expr.base),
                 ErrorCode.INVALID_ARRAY_INDEX_TYPE,
                 "Array index must be integer, got {s}",
-                .{@tagName(index_type.base)},
+                .{try helpers.typeSpelling(self, index_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -143,7 +143,7 @@ pub fn indexExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
                 getLocationFromBase(expr.base),
                 ErrorCode.INVALID_STRING_INDEX_TYPE,
                 "String index must be integer, got {s}",
-                .{@tagName(index_type.base)},
+                .{try helpers.typeSpelling(self, index_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -156,7 +156,7 @@ pub fn indexExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
             getLocationFromBase(expr.base),
             ErrorCode.CANNOT_INDEX_TYPE,
             "Cannot index non-array/string type {s}",
-            .{@tagName(array_type.base)},
+            .{try helpers.typeSpelling(self, array_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -252,7 +252,7 @@ pub fn compoundAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.
                     getLocationFromBase(expr.base),
                     ErrorCode.CANNOT_INDEX_TYPE,
                     "Cannot assign to index of non-array type {s}",
-                    .{@tagName(array_type.base)},
+                    .{try helpers.typeSpelling(self, array_type)},
                 );
                 self.fatal_error = true;
                 return;
@@ -290,7 +290,7 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
             getLocationFromBase(expr.base),
             ErrorCode.CANNOT_INDEX_TYPE,
             "Cannot assign to index of non-array type {s}",
-            .{@tagName(array_type.base)},
+            .{try helpers.typeSpelling(self, array_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -302,7 +302,7 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
             getLocationFromBase(expr.base),
             ErrorCode.INVALID_ARRAY_INDEX_TYPE,
             "Array index must be integer, got {s}",
-            .{@tagName(index_type.base)},
+            .{try helpers.typeSpelling(self, index_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;

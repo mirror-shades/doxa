@@ -13,10 +13,31 @@ P (true)
 -¬ ( P ∨ ¬ P ) (neither)
 ```
 
+## Install a release
+
+Download the archive for your OS and CPU from [GitHub Releases](https://github.com/mirror-shades/doxa/releases).
+Windows x64 uses `.zip`. Linux and macOS each have `.tar.gz` builds for
+`x64` and `arm64`. Compare the archive's SHA-256 digest with its entry in
+`SHA256SUMS` using `Get-FileHash` on Windows, `sha256sum` on Linux, or
+`shasum -a 256` on macOS.
+
+Extract the whole archive and add the extracted directory's `bin` to
+`PATH`. Keep `bin` and `lib` together when moving or upgrading Doxa.
+The compiler finds its standard library, runtime sources, and bundled Zig
+relative to its own executable. No separate Zig installation is needed.
+
+```sh
+doxa --version
+doxa init example
+cd example
+doxa run src/main.doxa
+```
+
 ## Usage
 
 ```bash
 Usage:
+  doxa --version                  # Print the compiler version
   doxa init [project-name]        # Scaffold a new Doxa project
   doxa run [general options] <file.doxa>
   doxa compile [general options] <file.doxa> -o <output> [compile options]
@@ -77,7 +98,9 @@ rather than a silent host default.
 
 ### Building from source
 
-Current build uses a vendored Zig 0.16.0, there are no other dependencies.
+Use Zig 0.16.0 to build from source. The build takes the matching distribution
+from `external/` and strips its versioned top directory directly into
+`lib/zig/`. Unix distributions require `tar` or `bsdtar` with xz support.
 
 compile from source and run a file
 
@@ -90,6 +113,34 @@ for consistent results be sure to build before running compiler tests
 ```bash
 zig build
 zig build test
+```
+
+### Releasing Doxa
+
+Use **Actions → Release → Run workflow** to rehearse a version on a branch.
+The rehearsal runs CI and tests the archives on all five platforms. It leaves
+the packages and checksums in the `doxa-release` Actions artifact for seven days.
+
+To publish, push a new version tag on the intended commit, for example
+
+```sh
+git tag -a v0.5.0-alpha.1 -m "Doxa 0.5.0-alpha.1"
+git push origin v0.5.0-alpha.1
+```
+
+Use `vMAJOR.MINOR.PATCH` with an optional SemVer prerelease suffix and no
+build metadata. The tag supplies the version printed by `doxa --version`.
+Leave `build.zig.zon` at `0.0.0-dev` for unversioned builds. Once CI and all
+five archive tests pass, the workflow publishes the tested files and
+`SHA256SUMS` with generated notes. Tags with a suffix such as `-alpha.1`
+create GitHub prereleases.
+
+To build the same packages locally, use an empty output directory and
+Python 3.11 or newer for compression. This command writes archives under
+`release-out/dist/` and makes no changes to GitHub.
+
+```sh
+zig build compress "-Dversion=0.5.0-alpha.1" "-Doutput-dir=release-out"
 ```
 
 ## Native Types

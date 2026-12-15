@@ -69,12 +69,13 @@ directly with `module ... from` stays limited to the rules below.
 - Doxa `string` <-> Zig `[]const u8`
 - Doxa `int[]` <-> Zig `[]const i64`
 - Doxa `float[]` <-> Zig `[]const f64`
+- Doxa `tetra[]` <-> Zig `[]const bool` (each element converted as a lone `tetra` is)
 - Doxa `byte[]` <-> Zig `[]const DoxaByte` (`DoxaByte` is an injected alias for `u8`)
 - Doxa `string[]` <-> Zig `[]const []const u8`
 - Doxa `T[][]` <-> additional `[]const` levels (nesting is unlimited)
 - Doxa `enum` <-> Zig `DoxaEnum_<name>` (an injected alias for `i64`; the value is the variant's discriminant)
 - Doxa `enum[]` <-> Zig `[]const DoxaEnum_<name>`
-- Doxa `struct` <- Zig `DoxaStruct_<name>`, as a result only (see [Struct results](#struct-results))
+- Doxa `struct` <-> Zig `DoxaStruct_<name>` (see [Structs](#structs))
 - Doxa `T | <enum>` <- Zig `DoxaError_<name>!T`, as a result only (see [Error model](#error-model))
 
 Arrays of scalars, strings, and enums cross in both directions at any depth; the
@@ -120,11 +121,13 @@ the declaring module's stable key, and every component is length-prefixed, so
 no two declarations in a program share one. Diagnostics, `peek`, and
 reflection show the declared name, never the link name.
 
-The wrapper is the root of its object, and it declares `std_options`, so a
-`zig` block may not declare its own. It sets `unexpected_error_tracing = false`:
-an OS status Zig's standard library does not recognise is still returned as
-`error.Unexpected`, but no Zig stack trace is printed to the program's stderr.
-The runtime's root does the same.
+The wrapper is the root of its object, and it declares `std_options` and
+`panic`, so a `zig` block may declare neither. It sets
+`unexpected_error_tracing = false`: an OS status Zig's standard library does
+not recognise is still returned as `error.Unexpected`, but no Zig stack trace
+is printed to the program's stderr. Its `panic` runs the program's exit hooks
+(see [Runtime services](#runtime-services)) before Zig's own report. The
+runtime's root does the same.
 
 The body is a thin adapter from the ABI types below to the user's Zig
 signature: it re-slices string parameters and, for string returns, performs the
@@ -189,19 +192,23 @@ that meets a 64-bit length slot is widened or narrowed with `@intCast` /
   a `[]const T` — scalar and `byte[]` arrays alias the array's backing buffer,
   `string[]` is copied into a temporary per-call arena, and nested arrays recurse
   through that arena. The callee must not retain or store it.
+- A `tetra[]` holds four values and a `bool` two, so its elements cross as a
+  lone `tetra` does: as a parameter it is copied into the per-call arena,
+  `true` and `both` becoming `true` and `false` and `neither` `false`, and a
+  returned `bool` comes back as `true` or `false`.
 - A returned `[]const T` is copied into a fresh `ArrayHeader` in the caller's
   arena (`doxa_array_new(__doxa_scope, …)`), so it follows the same arena rules
   as a returned string. Nested levels are deep-cloned as they are
   stored.
 
-### Struct results
+### Structs
 
-A Zig function may return a Doxa struct, spelled `DoxaStruct_<path>`, where
+A Zig function may take or return a Doxa struct, spelled `DoxaStruct_<path>`, where
 `<path>` names the struct through the bindings of the file declaring the `zig`
 block, as for `DoxaEnum_` (`@"DoxaStruct_ns.Run"` for a qualified path). The
 Zig code declares nothing: the wrapper generates the mirror from the Doxa
 declaration, with the same field names and the types of the table above, so
-the body builds it like any Zig struct and the two cannot drift.
+the body reads and builds it like any Zig struct and the two cannot drift.
 
 ```doxa
 struct Run {
@@ -213,23 +220,32 @@ zig Proc {
     pub fn run() DoxaStruct_Run {
         return .{ .status = 0, .output = "done" };
     }
+
+    pub fn succeeded(r: DoxaStruct_Run) bool {
+        return r.status == 0;
+    }
 }
 ```
 
 - **Plain data only.** Every field is a scalar, `string`, enum, an array of
   those, or another struct that follows these rules. A union, group, function
   value, or array of structs is refused (`E8002`), naming the field.
-- **Results only.** A struct parameter is refused (`E8002`); pass its fields.
-- **Private fields.** The wrapper sets a private field only in a struct the
-  file declaring the block declares, as that file's own struct literal could.
-  A struct from another file must have only public fields.
-- **Ownership.** The struct, and every string and array it holds, is built in
-  the caller's arena. It is a fresh value that follows the ordinary arena
-  rules (`docs/memory.md`).
-- **Layout stays with Doxa.** The bridge never writes a Doxa struct. It hands
-  each field back through an out-parameter of its own (a nested struct's
-  fields in turn), and the caller builds the struct the way a struct literal
-  is built.
+- **Private fields.** The wrapper reads or sets a private field only in a
+  struct the file declaring the block declares, as that file's own code
+  could. A struct from another file must have only public fields.
+- **A parameter is borrowed for the call.** Its strings and arrays are seen
+  in place, as a lone `string` or array parameter is, and the callee must not
+  retain them. The caller's struct is unchanged by the call.
+- **A result is fresh.** The struct, and every string and array it holds, is
+  built in the caller's arena, and follows the ordinary arena rules
+  (`docs/memory.md`).
+- **Layout stays with Doxa.** The bridge never reads or writes a Doxa struct.
+  A parameter arrives as its leaf fields (a nested struct's fields in turn,
+  depth-first in declaration order), one bridge argument each, read by the
+  caller as a field read is, and the wrapper reassembles the mirror. A result
+  goes back the same way, one out-parameter per leaf, and the caller builds
+  the struct the way a struct literal is built. A struct with no fields
+  crosses as no argument at all.
 - A `.zig` file has no Doxa bindings, so it cannot name a `DoxaStruct_`.
 
 ### Error model
@@ -246,3 +262,51 @@ No other error crosses: a Zig function that cannot fail returns its value, and
 one that panics ends the program. Unions, groups, and functions do not cross
 the boundary (`E8002`). A Zig function is not a value Doxa can hold or pass;
 Doxa only *calls* the exported functions.
+
+## Runtime services
+
+The runtime exports functions that any Zig in the program may declare and
+call: a block, a file it imports, or a `module ... from` file.
+
+### Exit hooks
+
+```zig
+extern fn doxa_on_exit(hook: *const fn () callconv(.c) void) callconv(.c) void;
+```
+
+`doxa_on_exit` registers `hook` to run however the program ends, before the
+ending writes anything. A module that changes something outside the process
+puts it back this way: one that puts a terminal in raw mode restores it, so a
+fault's line prints on a terminal that echoes.
+
+- **Every ending runs the hooks**, newest first, at most once per process: the
+  entry's return, `@exit`, a fault (before its line), a crash (before its
+  line), a Zig panic in the runtime or a block (each object's root declares a
+  `panic` that runs them), and, once a hook is registered, SIGINT, SIGTERM,
+  SIGHUP and SIGQUIT on Linux and macOS, or a console control event on
+  Windows.
+- **The process still ends the system's way.** After the hooks, a signal is
+  raised again with its default action, and a control event goes on to the
+  next handler. A signal the process ignores, or one that already has a
+  handler, is left as it is, and a program that registers no hook changes
+  nothing.
+- **A hook registers once.** Registering it again keeps its place. The table
+  holds 32 hooks; registering a 33rd is a panic.
+- **A hook is async-signal-safe.** It may run in a signal handler, an
+  exception filter or a console control thread, with little stack to spare:
+  no allocation, no lock, nothing that waits. Calls such as `write`,
+  `tcsetattr`, `SetConsoleMode` and `WriteFile` are safe. The hooks run once,
+  so a fault inside one ends the program without running the rest.
+
+### Out of memory
+
+```zig
+extern fn doxa_out_of_memory() callconv(.c) noreturn;
+```
+
+`doxa_out_of_memory` ends the program with the out-of-memory fault, as a Doxa
+allocation that fails does: the exit hooks run, `Out of memory` prints, and
+the program exits with status 1. It is for Zig whose allocation failed where
+it has no error result to return the failure through, such as `std.tui`'s
+drawing calls. A function that has an error result returns
+`error.OutOfMemory`, which Doxa sees as `zerr.ZigError.OutOfMemory`.

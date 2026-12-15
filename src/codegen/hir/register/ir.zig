@@ -247,10 +247,11 @@ pub const Op = union(enum) {
     array_slice: struct { arena: ValueId, array: ValueId, start: ValueId, length: ValueId },
     array_concat: struct { arena: ValueId, lhs: ValueId, rhs: ValueId },
     array_find: struct { array: ValueId, value: ValueId },
-    /// Copy a dynamic array's elements back into a fixed one, as many as both
-    /// hold: a fixed array lent to a dynamic `^` parameter took a copy. A
-    /// heap element is copied into `arena`, the one the fixed array lives in.
-    array_copy_to_fixed: struct { fixed: ValueId, array: ValueId, arena: ValueId },
+    /// Every dimension's length is checked: a conversion faults as a length
+    /// mismatch, the write-back after a loan to a dynamic `^` parameter as a
+    /// length its callee changed. Heap elements are copied into the fixed
+    /// array's arena in either case.
+    array_copy_to_fixed: struct { fixed: ValueId, array: ValueId, arena: ValueId, mode: enum { exact, write_back } },
 
     // ── Structs ──
     struct_new: struct { arena: ValueId, fields: []const ValueId },

@@ -164,6 +164,24 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_alias_arrays_results[0..],
     },
     .{
+        .name = "a fixed array lent to a dynamic ^ parameter is written back (B082)",
+        .path = "./test/misc/alias_fixed_loans.doxa",
+        .expected_print = answers.expected_alias_fixed_loans_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "a lent fixed array whose length the callee changed faults (B082)",
+        .path = "./test/misc/alias_fixed_loan_resized.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Lent fixed array changed length at alias_fixed_loan_resized.doxa:5:1: expected 3, got 4",
+    },
+    .{
+        .name = "a const bound to a function is another name for it (B081)",
+        .path = "./test/misc/function_names.doxa",
+        .expected_print = answers.expected_function_names_results[0..],
+    },
+    .{
         .name = "alias string mutation",
         .path = "./test/misc/alias_string_mutation.doxa",
         .expected_print = answers.expected_alias_string_mutation_results[0..],
@@ -461,6 +479,31 @@ const shared_cases = [_]Case{
         .name = "copy free return",
         .path = "./test/misc/copy_free_return.doxa",
         .expected_print = answers.expected_copy_free_return_results[0..],
+    },
+    .{
+        .name = "fixed arrays passed to find and pack",
+        .path = "./test/misc/fixed_array_intrinsics.doxa",
+        .expected_print = answers.expected_fixed_array_intrinsics_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "string mutations update the original destination once",
+        .path = "./test/misc/string_write_back.doxa",
+        .expected_print = answers.expected_string_write_back_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "a borrowed string element lent to a string parameter",
+        .path = "./test/misc/each_borrow_string.doxa",
+        .expected_print = answers.expected_each_borrow_string_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "dynamic arrays copied into fixed storage",
+        .path = "./test/misc/dynamic_to_fixed.doxa",
+        .expected_print = answers.expected_dynamic_to_fixed_results[0..],
+        .pipelines = memory_pipelines,
+        .build_args = &.{"--emit-memory"},
     },
     .{
         .name = "fixed struct array",
@@ -1030,6 +1073,11 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_inline_zig_nested_arrays_results[0..],
     },
     .{
+        .name = "inline zig tetra arrays convert each element as a lone tetra crosses",
+        .path = "./test/misc/inline_zig_tetra_arrays.doxa",
+        .expected_print = answers.expected_inline_zig_tetra_arrays_results[0..],
+    },
+    .{
         .name = "inline zig enums",
         .path = "./test/misc/inline_zig_enums.doxa",
         .expected_print = answers.expected_inline_zig_enums_results[0..],
@@ -1067,11 +1115,20 @@ const shared_cases = [_]Case{
         .pipelines = memory_pipelines,
     },
     .{
-        .name = "inline zig: a struct crosses only as a result",
-        .path = "./test/syntax/inline_zig_struct_param_error.doxa",
-        .mode = .reject,
-        .expect_error = "E8002",
-        .expect_stderr = "inline zig 'Z.status': a struct parameter is not supported yet; pass its fields",
+        .name = "inline zig: a Doxa struct crosses into Zig as a parameter",
+        .path = "./test/misc/inline_zig_struct_params.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "1121309" },
+            .{ .value = "123 789" },
+            .{ .value = "2128" },
+            .{ .value = "3 2 1" },
+            .{ .value = "build" },
+            .{ .value = "23" },
+            .{ .value = "1 [\"ab\", \"c\"]" },
+        },
+        // Every leaf is borrowed for the call: memcheck poisons every arena
+        // reclaimed under it.
+        .pipelines = memory_pipelines,
     },
     .{
         .name = "inline zig: DoxaStruct_ must name a struct",
@@ -1092,7 +1149,14 @@ const shared_cases = [_]Case{
         .path = "./test/misc/inline_zig_struct_private_error.doxa",
         .mode = .reject,
         .expect_error = "E8002",
-        .expect_stderr = "field 'hidden' of struct 'Sealed' is private to another file, so the wrapper cannot set it",
+        .expect_stderr = "field 'hidden' of struct 'Sealed' is private to another file, so it cannot cross the boundary",
+    },
+    .{
+        .name = "inline zig: a struct parameter from another file crosses only with public fields",
+        .path = "./test/misc/inline_zig_struct_param_private_error.doxa",
+        .mode = .reject,
+        .expect_error = "E8002",
+        .expect_stderr = "inline zig 'Z.peek': field 'hidden' of struct 'Sealed' is private to another file, so it cannot cross the boundary",
     },
     .{
         .name = "inline zig: a block imports a .zig file beside it, which imports another",
@@ -1535,6 +1599,13 @@ const shared_cases = [_]Case{
         .expect_stderr = "Integer overflow at int_pow_overflow_fast.doxa:2:12",
     },
     .{
+        .name = "a ragged row cannot fill a fixed matrix",
+        .path = "./test/misc/fixed_length_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Array length mismatch at fixed_length_fault.doxa:2:1: expected 2, got 1",
+    },
+    .{
         .name = "a @pop of an empty array faults",
         .path = "./test/misc/pop_empty_fault.doxa",
         .mode = .terminate,
@@ -1554,6 +1625,91 @@ const shared_cases = [_]Case{
         .mode = .terminate,
         .expect_code = 1,
         .expect_stderr = "Index out of bounds at negative_index_store_fault.doxa:4:5: index -1, length 3",
+    },
+    // Exit hooks (`docs/zig.md`, "Runtime services"). The fault cases expect
+    // the marker right before the line: a hook run twice would write another
+    // line between. A crash, a Zig panic and a signal end with the platform's
+    // status, so they are in `test_exit_hooks.zig`.
+    .{
+        .name = "the entry's return runs every exit hook once, newest first",
+        .path = "./test/misc/exit_hooks/exit_hooks_return.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "main returns" },
+            .{ .value = "hook B" },
+            .{ .value = "hook A" },
+        },
+    },
+    .{
+        .name = "@exit runs the exit hooks and keeps its status",
+        .path = "./test/misc/exit_hooks/exit_hooks_exit.doxa",
+        .mode = .terminate,
+        .expect_code = 3,
+        .expect_stderr = "exit hook\n",
+    },
+    .{
+        .name = "a panic runs the exit hooks before its line",
+        .path = "./test/misc/exit_hooks/exit_hooks_panic.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "exit hook\nPanic at exit_hooks_panic.doxa:12:5: boom",
+    },
+    .{
+        .name = "an index out of bounds runs the exit hooks before its line",
+        .path = "./test/misc/exit_hooks/exit_hooks_index.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "exit hook\nIndex out of bounds at exit_hooks_index.doxa:14:14: index 5, length 3",
+    },
+    .{
+        .name = "a stack overflow runs the exit hooks before its line",
+        .path = "./test/misc/exit_hooks/exit_hooks_overflow.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "exit hook\nStack overflow\n",
+    },
+    .{
+        .name = "doxa_out_of_memory is the out-of-memory fault, after the exit hooks",
+        .path = "./test/misc/exit_hooks/out_of_memory.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "exit hook\nOut of memory\n",
+    },
+    // `std.tui` sessions under a pipe (`plan/terminal.md`, Phase 3): headless,
+    // a session reads a case's input as typed keys and writes its stream to
+    // stdout, which the first line pins, up to `leave`.
+    .{
+        .name = "a headless tui session decodes crafted input into events",
+        .path = "./test/misc/tui/tui_events.doxa",
+        .input = "hi\x01\x1b[1;5A\x1bx\x1b[97;6u\x1b[97:65;4u\x1bOP\x1b[15~\x1b[Z\r\x7f日本" ++
+            "\x1b[200~one\r\ntwo\x1b[201~\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<35;10;6M\x1b[<65;1;1M\x1b[?62;22c\x1b",
+        .expected_print = answers.expected_tui_events_results[0..],
+    },
+    .{
+        .name = "a headless tui session writes what each present changed, in synchronized output",
+        .path = "./test/misc/tui/tui_frames.doxa",
+        .expected_print = answers.expected_tui_frames_results[0..],
+    },
+    .{
+        .name = "the tui calls that do nothing, and the ones that need a session",
+        .path = "./test/misc/tui/tui_quiet.doxa",
+        .expected_print = answers.expected_tui_quiet_results[0..],
+    },
+    .{
+        .name = "a tui Rect lays out by cuts, insets, centering and near-equal shares",
+        .path = "./test/misc/tui/tui_layout.doxa",
+        .expected_print = answers.expected_tui_layout_results[0..],
+    },
+    .{
+        .name = "a headless tui session writes every attribute, form of color and border",
+        .path = "./test/misc/tui/tui_styles.doxa",
+        .expected_print = answers.expected_tui_styles_results[0..],
+    },
+    .{
+        .name = "a fault inside a tui session ends with status 1 and its line",
+        .path = "./test/misc/tui/tui_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at tui_fault.doxa:9:14: index 5, length 3",
     },
     .{
         .name = "an if without else is a statement",
@@ -1793,6 +1949,13 @@ const rejected_cases = [_]Case{
         .expect_stderr = "Cannot change immutable variable 's' with @push",
     },
     .{
+        .name = "parentheses preserve string immutability",
+        .path = "./test/syntax/const_grouped_string_push_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1015",
+        .expect_stderr = "Cannot change immutable variable 's' with @push",
+    },
+    .{
         .name = "every path of a returning function returns",
         .path = "./test/syntax/missing_return_path.doxa",
         .mode = .reject,
@@ -1868,7 +2031,7 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/group_as_nothing.doxa",
         .mode = .reject,
         .expect_error = "E1014",
-        .expect_stderr = "'Nothing' is not a member of group 'Err', so a value of the group never holds one",
+        .expect_stderr = "'nothing' is not a member of group 'Err', so a value of the group never holds one",
     },
     .{
         .name = "an unclosed placeholder says how to write a brace",
@@ -1893,6 +2056,12 @@ const rejected_cases = [_]Case{
         .name = "by-value: a method on an element or nested field leaves the caller (B008)",
         .path = "./test/misc/by_value/b008_nested.doxa",
         .expected_print = answers.expected_by_value_b008_nested_results[0..],
+    },
+    .{
+        .name = "by-value: a parameter the call changes another way is still its own (B080)",
+        .path = "./test/misc/by_value/b080_shared_writes.doxa",
+        .expected_print = answers.expected_by_value_b080_results[0..],
+        .pipelines = memory_pipelines,
     },
     .{
         .name = "by-value: each in ^ of a parameter leaves the caller (B039)",
@@ -1956,7 +2125,7 @@ const rejected_cases = [_]Case{
         .path = "./test/misc/method_argument_type_mismatch.doxa",
         .mode = .reject,
         .expect_error = "E1003",
-        .expect_stderr = "String is not assignable to type Coord",
+        .expect_stderr = "string is not assignable to type Coord",
     },
     .{
         .name = "unknown method on a struct-initialised local",
@@ -2012,7 +2181,7 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/nested_return_type_error.doxa",
         .mode = .reject,
         .expect_error = "E1003",
-        .expect_stderr = "nested_return_type_error.doxa:5:9: String is not assignable to type Int",
+        .expect_stderr = "nested_return_type_error.doxa:5:9: string is not assignable to type int",
     },
     .{
         .name = "an inner block may not reuse an enclosing local's name",
@@ -2108,18 +2277,32 @@ const rejected_cases = [_]Case{
         .expect_stderr = "alias_member_subunion_error.doxa:12:9: An alias argument lends its storage",
     },
     .{
-        .name = "a member-typed variable may not be lent through a function value",
+        .name = "a call through a var holding a function is rejected (B081)",
         .path = "./test/syntax/alias_member_function_value_error.doxa",
         .mode = .reject,
+        .expect_error = "E5002",
+        .expect_stderr = "alias_member_function_value_error.doxa:12:1: A function value cannot be called",
+    },
+    .{
+        .name = "two fixed lengths that differ cannot be lent (B082)",
+        .path = "./test/syntax/alias_fixed_length_error.doxa",
+        .mode = .reject,
         .expect_error = "E1025",
-        .expect_stderr = "alias_member_function_value_error.doxa:11:4: An alias argument lends its storage, so its type must be exactly the parameter's: this call's body is not known",
+        .expect_stderr = "alias_fixed_length_error.doxa:6:7: An alias argument lends its storage, so its type must be exactly the parameter's: int[2][2] is not int[3][2]",
+    },
+    .{
+        .name = "a diagnostic spells an array type as the program does (B083)",
+        .path = "./test/syntax/array_type_spelling_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_stderr = "array_type_spelling_error.doxa:3:1: int[3][2] is not assignable to type string",
     },
     .{
         .name = "a builtin cannot reach an un-narrowed union alias parameter",
         .path = "./test/syntax/alias_union_builtin_error.doxa",
         .mode = .reject,
         .expect_error = "E6001",
-        .expect_stderr = "alias_union_builtin_error.doxa:3:11: @push requires array or string, got Union",
+        .expect_stderr = "alias_union_builtin_error.doxa:3:11: @push requires array or string, got string | int[]",
     },
     .{
         .name = "an empty array literal takes its element type from its context",
@@ -2267,7 +2450,7 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/imported_return_type_error.doxa",
         .mode = .reject,
         .expect_error = "E1003",
-        .expect_stderr = "bad_return_mod.doxa:2:5: String is not assignable to type Int",
+        .expect_stderr = "bad_return_mod.doxa:2:5: string is not assignable to type int",
     },
     .{
         .name = "enum variant shorthand without a context",
@@ -2346,7 +2529,7 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/float_divide_assign_int_error.doxa",
         .mode = .reject,
         .expect_error = "E1003",
-        .expect_stderr = "Float is not assignable to type Int",
+        .expect_stderr = "float is not assignable to type int",
     },
     .{
         .name = "a runtime int does not widen to float",
@@ -2381,7 +2564,7 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/plus_mixed_operands_error.doxa",
         .mode = .reject,
         .expect_error = "E1003",
-        .expect_stderr = "Cannot use + operator between Int and String",
+        .expect_stderr = "Cannot use + operator between int and string",
     },
     .{
         .name = "a compound assignment on an un-narrowed union is rejected",
@@ -2402,14 +2585,14 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/default_argument_type_error.doxa",
         .mode = .reject,
         .expect_error = "E1003",
-        .expect_stderr = "String is not assignable to type Int",
+        .expect_stderr = "string is not assignable to type int",
     },
     .{
         .name = "a float does not narrow to int",
         .path = "./test/syntax/float_narrow_decl_error.doxa",
         .mode = .reject,
         .expect_error = "E1003",
-        .expect_stderr = "Float is not assignable to type Int",
+        .expect_stderr = "float is not assignable to type int",
     },
     .{
         .name = "an int literal without an exact float value does not widen",
@@ -2424,6 +2607,34 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E1003",
         .expect_stderr = "Fallback for 'as' must produce type float, got int",
+    },
+    .{
+        .name = "different fixed lengths are rejected before lowering",
+        .path = "./test/syntax/fixed_length_mismatch.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_stderr = "Array length mismatch: expected 3, got 2",
+    },
+    .{
+        .name = "a dynamic array cannot point to headerless fixed rows",
+        .path = "./test/syntax/dynamic_fixed_rows.doxa",
+        .mode = .reject,
+        .expect_error = "E6001",
+        .expect_stderr = "a dynamic array cannot store fixed rows",
+    },
+    .{
+        .name = "a fixed matrix cannot be stored into a dynamic array of fixed rows",
+        .path = "./test/syntax/fixed_to_dynamic_rows.doxa",
+        .mode = .reject,
+        .expect_error = "E6001",
+        .expect_stderr = "a dynamic array cannot store fixed rows",
+    },
+    .{
+        .name = "an array member of a union requires dynamic storage",
+        .path = "./test/syntax/fixed_array_union_member.doxa",
+        .mode = .reject,
+        .expect_error = "E6001",
+        .expect_stderr = "a union cannot store a fixed array",
     },
     .{
         .name = "fixed array push requires dynamic storage",
@@ -2591,14 +2802,14 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/negate_string.doxa",
         .mode = .reject,
         .expect_error = "E1007",
-        .expect_stderr = "Negation requires a numeric operand, got String",
+        .expect_stderr = "Negation requires a numeric operand, got string",
     },
     .{
         .name = "not of an int is an error",
         .path = "./test/syntax/not_int.doxa",
         .mode = .reject,
         .expect_error = "E1014",
-        .expect_stderr = "`not` requires a tetra operand, got Int",
+        .expect_stderr = "`not` requires a tetra operand, got int",
     },
     .{
         .name = "structs do not compare",

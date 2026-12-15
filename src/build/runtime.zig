@@ -154,6 +154,10 @@ fn stageRuntimeSources(io: std.Io, allocator: std.mem.Allocator, sources: []cons
 // it into the object key keeps entry-glue changes from reusing stale objects.
 // An instrumented build declares its members here, which makes each set its
 // own runtime object; an uninstrumented root is unchanged.
+//
+// Two of a program's endings are the root's: the entry's return, and a Zig
+// panic in the runtime. Each runs the exit hooks before anything else
+// (`exit_hooks.zig`), and the counters are written last.
 fn buildRootSource(allocator: std.mem.Allocator, members: instrument.Members) ![]u8 {
     var content = std.array_list.Managed(u8).init(allocator);
     errdefer content.deinit();
@@ -165,6 +169,7 @@ fn buildRootSource(allocator: std.mem.Allocator, members: instrument.Members) ![
     // other target Zig's handler stays on, in every mode, so a trap still
     // prints a line rather than the process vanishing.
     try content.appendSlice("\npub const std_options: std.Options = .{ .unexpected_error_tracing = false, .enable_segfault_handler = std.debug.have_segfault_handling_support and !doxa_rt.owns_traps };\n");
+    try content.appendSlice("\npub const panic = std.debug.FullPanic(doxa_rt.exit_hooks.panic);\n");
 
     try content.appendSlice("\nextern fn doxa_program_main() callconv(.c) void;\n");
     if (members.any()) {
@@ -173,6 +178,7 @@ fn buildRootSource(allocator: std.mem.Allocator, members: instrument.Members) ![
     try content.appendSlice("\npub fn main(init: std.process.Init) void {\n");
     try content.appendSlice("    doxa_rt.installFaultHandlers();\n");
     if (members.any()) try content.appendSlice("    defer doxa_rt.instrument.flush();\n");
+    try content.appendSlice("    defer _ = doxa_rt.exit_hooks.run();\n");
     try content.appendSlice("    const args = init.minimal.args.toSlice(init.arena.allocator()) catch {\n");
     try content.appendSlice("        doxa_program_main();\n");
     try content.appendSlice("        return;\n");

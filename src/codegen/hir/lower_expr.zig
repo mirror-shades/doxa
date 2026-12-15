@@ -204,14 +204,14 @@ fn part(l: *Lowering, e: *ast.Expr) Error!?ValueId {
 fn toString(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const ty = try l.g.typeOf(e);
     try l.g.markReflected(ty);
-    const v = try renderable(l, e, ty) orelse return null;
+    const v = try runtimeValue(l, e, ty) orelse return null;
     if (ty == .String) return v;
     return try l.define(.{ .to_string = .{ .arena = try l.arena(), .operand = v } }, .String);
 }
 
-/// `e`, as the runtime renders it: a fixed array is rendered as the dynamic
-/// array it converts to.
-fn renderable(l: *Lowering, e: *ast.Expr, ty: HIRType) Error!?ValueId {
+/// Runtime array helpers expect an ArrayHeader. A fixed array is a flat
+/// buffer, so materialize a fresh dynamic array before calling them.
+fn runtimeValue(l: *Lowering, e: *ast.Expr, ty: HIRType) Error!?ValueId {
     const v = try expr(l, e) orelse return null;
     if (ty != .Array or ty.Array.size == null) return v;
     return try l.convert(v, ty, try l.dynamicOf(ty));
@@ -221,6 +221,13 @@ fn renderable(l: *Lowering, e: *ast.Expr, ty: HIRType) Error!?ValueId {
 /// the member a narrowing view proved, or the storage itself.
 fn readName(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const target = try l.g.storeTarget(&e.base);
+    // A function's own name, or a `const` bound to it, is that function:
+    // the declaration stores nothing to read.
+    const named = l.g.semantic.resolutionOf(e) orelse l.g.semantic.functionAliasOf(target.storage);
+    if (named) |r| if (r == .function) {
+        const id = l.g.functionId(.{ .module = r.function.module, .name = r.function.name });
+        return try l.constant(.{ .function = id }, try l.g.lowerType(target.read));
+    };
     const v = try l.readStorage(target, e.data.Variable.lexeme);
     return try l.convert(v, try l.g.lowerType(target.slot), try l.g.lowerType(target.read));
 }
@@ -465,14 +472,6 @@ fn appendParts(l: *Lowering, buffer: Lowering.Buffer, from: ValueId, parts: []co
     try l.effect(.{ .str_append = .{ .buffer = buffer.ref, .arena = buffer.arena, .from = from, .parts = try l.g.alloc.dupe(ValueId, parts) } });
 }
 
-/// The buffer an append to `subject` grows: a string variable, by its name.
-/// Null for any other subject (a field, an element), which is rebuilt and
-/// stored.
-fn appendBuffer(l: *Lowering, subject: *ast.Expr) Error!?Lowering.Buffer {
-    if (subject.data != .Variable) return null;
-    return l.bufferOf(try l.g.storeTarget(&subject.base), subject.data.Variable.lexeme);
-}
-
 /// A string value that begins by reading the variable it is stored into:
 /// `s + a + …`, or a template whose first piece is `{s}`. `read` is that
 /// read; `rest`, what follows it.
@@ -520,46 +519,95 @@ fn readsTarget(l: *Lowering, target: StoreTarget, e: *ast.Expr) bool {
     return read.global == target.global and read.storage == target.storage;
 }
 
-/// `target op= value`: the target's place is evaluated once, its current
-/// value is what the operation's `Held` reads, and the result is stored back
-/// into the same place. `s += t` on a string variable appends.
-fn compoundAssign(l: *Lowering, e: *ast.Expr) Error!?ValueId {
-    const compound = e.data.CompoundAssign;
-    const target = compound.target;
-    const current_type = try l.g.typeOf(target);
+/// A read-modify-write evaluates its destination before its other operands.
+/// Keep the container and index, never a pointer into resizable array data.
+const Mutation = struct {
+    current: ValueId,
+    slot: HIRType,
+    dest: union(enum) {
+        variable: struct { target: StoreTarget, name: []const u8 },
+        element: struct { array: ValueId, index: ValueId },
+        field: struct { object: ValueId, index: u32 },
+        temporary,
+    },
+
+    fn buffer(self: Mutation, l: *Lowering) Error!?Lowering.Buffer {
+        if (self.dest != .variable) return null;
+        const v = self.dest.variable;
+        return l.bufferOf(v.target, v.name);
+    }
+
+    fn write(self: Mutation, l: *Lowering, value: ValueId) Error!void {
+        const v = try l.convert(value, l.b.values.items[@intFromEnum(value)].ty.doxa, self.slot);
+        switch (self.dest) {
+            .variable => |var_ref| try l.writeStorage(var_ref.target, var_ref.name, v, false),
+            .element => |el| {
+                const placed = try l.placeIn(el.array, v, self.slot, false);
+                try l.effect(.{ .array_set = .{ .array = el.array, .index = el.index, .value = placed } });
+            },
+            .field => |f| {
+                const placed = try l.placeIn(f.object, v, self.slot, false);
+                try l.effect(.{ .field_set = .{ .object = f.object, .index = f.index, .value = placed } });
+            },
+            .temporary => {},
+        }
+    }
+};
+
+fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
+    const saved = try l.enter(target.base.location());
+    defer l.leave(saved);
+    const ty = try l.g.typeOf(target);
     switch (target.data) {
+        .Grouping => |inner| if (inner) |e| return mutation(l, e),
         .Variable => |name| {
             const store = try l.g.storeTarget(&target.base);
-            const current = try readName(l, target) orelse return null;
-            try l.held.put(l.g.alloc, e.base.id, current);
-            if (heldSum(compound.operation, e.base.id)) |added| if (try l.bufferOf(store, name.lexeme)) |buffer| {
-                const tail = try l.exprAs(added, .String) orelse return null;
-                try appendParts(l, buffer, current, &.{tail});
-                return try l.nothing();
+            return .{
+                .current = try readName(l, target) orelse return null,
+                .slot = try l.g.lowerType(store.slot),
+                .dest = .{ .variable = .{ .target = store, .name = name.lexeme } },
             };
-            const slot_type = try l.g.lowerType(store.slot);
-            const v = try l.exprAs(compound.operation, slot_type) orelse return null;
-            try l.writeStorage(store, name.lexeme, v, false);
         },
         .Index => |idx| {
-            const element = (try l.g.typeOf(idx.array)).Array.element.*;
-            const container = try expr(l, idx.array) orelse return null;
-            const i = try l.exprAs(idx.index, .Int) orelse return null;
-            const current = try l.define(.{ .array_get = .{ .array = container, .index = i } }, element);
-            try l.held.put(l.g.alloc, e.base.id, try l.convert(current, element, current_type));
-            const v = try l.exprAs(compound.operation, element) orelse return null;
-            try l.effect(.{ .array_set = .{ .array = container, .index = i, .value = try l.placeIn(container, v, element, false) } });
+            const container_type = try l.g.typeOf(idx.array);
+            if (container_type == .Array) {
+                const element = container_type.Array.element.*;
+                const array = try expr(l, idx.array) orelse return null;
+                const i = try l.exprAs(idx.index, .Int) orelse return null;
+                const current = try l.define(.{ .array_get = .{ .array = array, .index = i } }, element);
+                return .{
+                    .current = try l.convert(current, element, ty),
+                    .slot = element,
+                    .dest = .{ .element = .{ .array = array, .index = i } },
+                };
+            }
         },
         .FieldAccess => |fa| {
             const field = try fieldSlot(l, fa.object, fa.field);
             const object = try objectOf(l, fa.object, field.struct_id) orelse return null;
             const current = try l.define(.{ .field_get = .{ .object = object, .index = field.index } }, field.ty);
-            try l.held.put(l.g.alloc, e.base.id, try l.convert(current, field.ty, current_type));
-            const v = try l.exprAs(compound.operation, field.ty) orelse return null;
-            try l.effect(.{ .field_set = .{ .object = object, .index = field.index, .value = try l.placeIn(object, v, field.ty, false) } });
+            return .{
+                .current = try l.convert(current, field.ty, ty),
+                .slot = field.ty,
+                .dest = .{ .field = .{ .object = object, .index = field.index } },
+            };
         },
-        else => unreachable, // the parser admits only these targets
+        else => {},
     }
+    // A string expression such as @pop("abc") has no storage to update.
+    return .{ .current = try expr(l, target) orelse return null, .slot = ty, .dest = .temporary };
+}
+
+fn compoundAssign(l: *Lowering, e: *ast.Expr) Error!?ValueId {
+    const compound = e.data.CompoundAssign;
+    const target = try mutation(l, compound.target) orelse return null;
+    try l.held.put(l.g.alloc, e.base.id, target.current);
+    if (heldSum(compound.operation, e.base.id)) |added| if (try target.buffer(l)) |buffer| {
+        const tail = try l.exprAs(added, .String) orelse return null;
+        try appendParts(l, buffer, target.current, &.{tail});
+        return try l.nothing();
+    };
+    try target.write(l, try l.exprAs(compound.operation, target.slot) orelse return null);
     return try l.nothing();
 }
 
@@ -572,25 +620,6 @@ fn heldSum(operation: *ast.Expr, owner: ast.NodeId) ?*ast.Expr {
     const left = bin.left orelse return null;
     if (left.data != .Held or left.data.Held != owner) return null;
     return bin.right;
-}
-
-/// Store `value`, of `ty`, back into what `target` names: a name, or a field.
-/// What an intrinsic that replaces its subject (`@push` on a string) writes.
-fn storeBack(l: *Lowering, target: *ast.Expr, value: ValueId, ty: HIRType) Error!void {
-    switch (target.data) {
-        .Variable => |token| {
-            const store = try l.g.storeTarget(&target.base);
-            try l.writeStorage(store, token.lexeme, try l.convert(value, ty, try l.g.lowerType(store.slot)), false);
-        },
-        .FieldAccess => |fa| {
-            const field = try fieldSlot(l, fa.object, fa.field);
-            const object = try objectOf(l, fa.object, field.struct_id) orelse return;
-            const placed = try l.placeIn(object, try l.convert(value, ty, field.ty), field.ty, false);
-            try l.effect(.{ .field_set = .{ .object = object, .index = field.index, .value = placed } });
-        },
-        // A subject that names no storage has nowhere to keep the result.
-        else => {},
-    }
 }
 
 // ── Collections ──
@@ -840,11 +869,10 @@ fn functionCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     return try result(l, e, v orelse return null, ty);
 }
 
-/// A member-typed variable lent to a union `^` parameter: boxed into a
-/// temporary slot at the call, which is lent, and read back after it.
-/// Analysis admits such a loan only when the callee keeps the member.
+/// A converted argument or borrowed element has no directly lendable slot.
+/// Lend a temporary and write its value back after the call.
 const MemberLoan = struct {
-    slot: ir.SlotId,
+    ref: ValueId,
     target: *ast.Expr,
     box_type: HIRType,
 };
@@ -874,15 +902,14 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
     }
     const v = try callDoxa(l, id, args.items);
     for (loans.items) |loan| {
-        const ref = try l.b.define(.{ .slot_addr = loan.slot }, .{ .ref = loan.box_type });
-        const lent = try l.define(.{ .load = .{ .operand = ref } }, loan.box_type);
+        const lent = try l.readRef(loan.ref, loan.box_type);
         const target = try l.g.storeTarget(&loan.target.base);
         const member = try l.g.lowerType(target.slot);
-        if (member == .Array and member.Array.size != null) {
+        if (member.hasDynamicForm(loan.box_type)) {
             // A fixed array keeps its buffer: the elements are copied back.
             const fixed = try l.readStorage(target, loan.target.data.Variable.lexeme);
             // What the callee stored belongs where the fixed array lives.
-            try l.effect(.{ .array_copy_to_fixed = .{ .fixed = fixed, .array = lent, .arena = try l.arenaOf(fixed) } });
+            try l.effect(.{ .array_copy_to_fixed = .{ .fixed = fixed, .array = lent, .arena = try l.arenaOf(fixed), .mode = .write_back } });
             continue;
         }
         try l.writeStorage(target, loan.target.data.Variable.lexeme, try l.convert(lent, loan.box_type, member), false);
@@ -915,10 +942,10 @@ fn lendArgument(l: *Lowering, e: *ast.Expr, param_type: HIRType, args: *std.Arra
         const ref = try l.b.define(.{ .slot_addr = slot }, .{ .ref = param_type });
         const current = try l.readStorage(target, e.data.Variable.lexeme);
         const converted = try l.convert(current, slot_type, param_type);
-        try l.effect(.{ .store = .{ .ref = ref, .value = try l.rehome(arena_value, converted, param_type) } });
+        try l.writeRef(ref, param_type, try l.rehome(arena_value, converted, param_type));
         try args.append(l.g.alloc, ref);
         try args.append(l.g.alloc, arena_value);
-        try loans.append(l.g.alloc, .{ .slot = slot, .target = e, .box_type = param_type });
+        try loans.append(l.g.alloc, .{ .ref = ref, .target = e, .box_type = param_type });
         return;
     }
     if (target.global) {
@@ -1011,12 +1038,11 @@ fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
         },
         .string => return toString(l, subject),
         .pack => {
-            const v = try expr(l, subject) orelse return null;
+            const v = try runtimeValue(l, subject, subject_type) orelse return null;
             // A fresh byte array is moved, as any fresh value is stored: the
             // string takes its bytes. One a binding holds is copied, since the
             // binding could still write them.
-            const bytes = l.b.values.items[@intFromEnum(v)].ty.doxa;
-            if (!generator.readsStorage(subject) and bytes.Array.size == null) {
+            if (subject_type.Array.size != null or !generator.readsStorage(subject)) {
                 return try l.define(.{ .str_pack_move = .{ .bytes = v } }, .String);
             }
             return try l.define(.{ .str_pack = .{ .arena = try l.arena(), .bytes = v } }, .String);
@@ -1025,70 +1051,78 @@ fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
             const v = try expr(l, subject) orelse return null;
             return try l.define(.{ .str_unpack = .{ .arena = try l.arena(), .string = v } }, try l.g.typeOf(e));
         },
-        .push => {
-            const target = try expr(l, subject) orelse return null;
+        .push, .pop, .insert, .remove, .clear => {
             if (subject_type == .String) {
-                const tail = try l.exprAs(args[0], .String) orelse return null;
-                if (try appendBuffer(l, subject)) |buffer| {
-                    try appendParts(l, buffer, target, &.{tail});
-                } else {
-                    try storeBack(l, subject, try joinIn(l, &.{ target, tail }, try l.arena()), .String);
+                const m = try mutation(l, subject) orelse return null;
+                const target = m.current;
+                switch (which) {
+                    .push => {
+                        const tail = try l.exprAs(args[0], .String) orelse return null;
+                        if (try m.buffer(l)) |buffer| {
+                            try appendParts(l, buffer, target, &.{tail});
+                        } else {
+                            try m.write(l, try joinIn(l, &.{ target, tail }, try l.arena()));
+                        }
+                    },
+                    .pop => {
+                        // The last byte, and the bytes before it, as every string
+                        // operation addresses bytes. An empty string gives two empty
+                        // strings: a negative start or length is the empty substring.
+                        const len = try l.define(.{ .str_len = .{ .operand = target } }, .Int);
+                        const one = try l.constant(.{ .int = 1 }, .Int);
+                        const at = try l.define(.{ .arith = .{ .op = .Sub, .lhs = len, .rhs = one } }, .Int);
+                        const zero = try l.constant(.{ .int = 0 }, .Int);
+                        const last = try l.define(.{ .str_substring = .{ .string = target, .start = at, .length = one } }, .String);
+                        const rest = try l.define(.{ .str_substring = .{ .string = target, .start = zero, .length = at } }, .String);
+                        try m.write(l, rest);
+                        return try result(l, e, last, .String);
+                    },
+                    .insert => {
+                        const at = try l.exprAs(args[0], .Int) orelse return null;
+                        const piece = try l.exprAs(args[1], .String) orelse return null;
+                        const joined = try l.define(.{ .str_insert = .{ .arena = try l.arena(), .string = target, .index = at, .insert = piece } }, .String);
+                        try m.write(l, joined);
+                    },
+                    .remove => {
+                        const at = try l.exprAs(args[0], .Int) orelse return null;
+                        // The removed byte, empty when `at` is out of range, as the
+                        // remaining string is then the whole one.
+                        const one = try l.constant(.{ .int = 1 }, .Int);
+                        const removed = try l.define(.{ .str_substring = .{ .string = target, .start = at, .length = one } }, .String);
+                        const rest = try l.define(.{ .str_remove = .{ .arena = try l.arena(), .string = target, .index = at } }, .String);
+                        try m.write(l, rest);
+                        return try result(l, e, removed, .String);
+                    },
+                    .clear => try m.write(l, try l.constant(.{ .string = "" }, .String)),
+                    else => unreachable,
                 }
-            } else {
-                const element = subject_type.Array.element.*;
-                const v = try l.stored(target, args[0], element) orelse return null;
-                try l.effect(.{ .array_push = .{ .array = target, .value = v } });
+                return try l.nothing();
+            }
+            const target = try expr(l, subject) orelse return null;
+            const element = subject_type.Array.element.*;
+            switch (which) {
+                .push => {
+                    const v = try l.stored(target, args[0], element) orelse return null;
+                    try l.effect(.{ .array_push = .{ .array = target, .value = v } });
+                },
+                .pop => {
+                    const v = try l.define(.{ .array_pop = .{ .operand = target } }, element);
+                    return try result(l, e, v, element);
+                },
+                .insert => {
+                    const at = try l.exprAs(args[0], .Int) orelse return null;
+                    const v = try l.stored(target, args[1], element) orelse return null;
+                    try l.effect(.{ .array_insert = .{ .array = target, .index = at, .value = v } });
+                },
+                .remove => {
+                    const at = try l.exprAs(args[0], .Int) orelse return null;
+                    const v = try l.define(.{ .array_remove = .{ .array = target, .index = at } }, element);
+                    return try result(l, e, v, element);
+                },
+                .clear => try l.effect(.{ .array_clear = .{ .operand = target } }),
+                else => unreachable,
             }
             return try l.nothing();
-        },
-        .pop => {
-            const target = try expr(l, subject) orelse return null;
-            if (subject_type == .String) {
-                // The last byte, and the bytes before it, as every string
-                // operation addresses bytes. An empty string gives two empty
-                // strings: a negative start or length is the empty substring.
-                const len = try l.define(.{ .str_len = .{ .operand = target } }, .Int);
-                const one = try l.constant(.{ .int = 1 }, .Int);
-                const at = try l.define(.{ .arith = .{ .op = .Sub, .lhs = len, .rhs = one } }, .Int);
-                const zero = try l.constant(.{ .int = 0 }, .Int);
-                const last = try l.define(.{ .str_substring = .{ .string = target, .start = at, .length = one } }, .String);
-                const rest = try l.define(.{ .str_substring = .{ .string = target, .start = zero, .length = at } }, .String);
-                try storeBack(l, subject, rest, .String);
-                return try result(l, e, last, .String);
-            }
-            const element = subject_type.Array.element.*;
-            const v = try l.define(.{ .array_pop = .{ .operand = target } }, element);
-            return try result(l, e, v, element);
-        },
-        .insert => {
-            const target = try expr(l, subject) orelse return null;
-            const at = try l.exprAs(args[0], .Int) orelse return null;
-            if (subject_type == .String) {
-                const piece = try l.exprAs(args[1], .String) orelse return null;
-                const joined = try l.define(.{ .str_insert = .{ .arena = try l.arena(), .string = target, .index = at, .insert = piece } }, .String);
-                try storeBack(l, subject, joined, .String);
-            } else {
-                const element = subject_type.Array.element.*;
-                const v = try l.stored(target, args[1], element) orelse return null;
-                try l.effect(.{ .array_insert = .{ .array = target, .index = at, .value = v } });
-            }
-            return try l.nothing();
-        },
-        .remove => {
-            const target = try expr(l, subject) orelse return null;
-            const at = try l.exprAs(args[0], .Int) orelse return null;
-            if (subject_type == .String) {
-                // The removed byte, empty when `at` is out of range, as the
-                // remaining string is then the whole one.
-                const one = try l.constant(.{ .int = 1 }, .Int);
-                const removed = try l.define(.{ .str_substring = .{ .string = target, .start = at, .length = one } }, .String);
-                const rest = try l.define(.{ .str_remove = .{ .arena = try l.arena(), .string = target, .index = at } }, .String);
-                try storeBack(l, subject, rest, .String);
-                return try result(l, e, removed, .String);
-            }
-            const element = subject_type.Array.element.*;
-            const v = try l.define(.{ .array_remove = .{ .array = target, .index = at } }, element);
-            return try result(l, e, v, element);
         },
         .slice => {
             const target = try expr(l, subject) orelse return null;
@@ -1099,17 +1133,8 @@ fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
             }
             return try l.define(.{ .array_slice = .{ .arena = try l.arena(), .array = target, .start = start, .length = length } }, try l.g.typeOf(e));
         },
-        .clear => {
-            if (subject_type == .String) {
-                try storeBack(l, subject, try l.constant(.{ .string = "" }, .String), .String);
-            } else {
-                const target = try expr(l, subject) orelse return null;
-                try l.effect(.{ .array_clear = .{ .operand = target } });
-            }
-            return try l.nothing();
-        },
         .find => {
-            const haystack = try expr(l, subject) orelse return null;
+            const haystack = try runtimeValue(l, subject, subject_type) orelse return null;
             if (subject_type == .String) {
                 const needle = try l.exprAs(args[0], .String) orelse return null;
                 return try l.define(.{ .str_find = .{ .string = haystack, .needle = needle } }, .Int);
@@ -1119,7 +1144,8 @@ fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
                 if (try expr(l, args[0]) == null) return null;
                 return try l.constant(.{ .int = -1 }, .Int);
             }
-            const needle = try l.exprAs(args[0], subject_type.Array.element.*) orelse return null;
+            const array = l.b.values.items[@intFromEnum(haystack)].ty.doxa.Array;
+            const needle = try l.exprAs(args[0], array.element.*) orelse return null;
             return try l.define(.{ .array_find = .{ .array = haystack, .value = needle } }, .Int);
         },
         .exit => {

@@ -11,28 +11,32 @@ var n_arr :: int[][] is [[1, 2], [3, 4]]
 @print("{n_arr[0][1]}") # 2
 ```
 
-Arrays can be given fixed sizes within type declarations. When given a fixed size, arrays are stored on the stack.
+A fixed size in a type declaration gives the array a constant length. Its elements occupy a flat buffer in the owning arena.
 
-
+```doxa
+var chessboard :: string[8][8] # 8x8 string matrix
+var buffer :: int[256] # 256 integers
 ```
-var chessboard :: string[8][8] # 8x8 string matrix on stack
-var buffer :: int[256] # 256 integers on stack
-```
 
-If an array is made constant it is stored statically and refrenced by pointer.
+A `const` binding can hold an array literal.
 
-```
+```doxa
 const medals is ["gold", "silver", "bronze"]
 ```
 
-Arrays are handled by intrinsic methods such as @push, @pop, @slice, etc. An index out of bounds, read or written, and a `@pop` of an empty array are runtime faults ([Runtime faults](methods.md#runtime-faults)); the standard library's `methods` sublibrary has versions that check first.
+Intrinsic methods such as `@push` and `@pop` change the length of a dynamic array. An index out of bounds or a pop from an empty array causes a [runtime fault](methods.md#runtime-faults).
 
-Arrays will be automatically cast into the requested array storage if possible.
+An array can be copied between fixed and dynamic storage when the element types agree. When a dynamic array is converted to a fixed array, the length must match the declared size. A mismatch raises an [array length fault](methods.md#runtime-faults). For a matrix, the check applies to each row as well.
 
-```
-var dyn_arr is [1, 2, 3] # heap allocated
-var fixed_arr :: int[3] is dyn_arr # copy is made to the stack
-const static_arr is fixed_arr # static allocation made and refrenced
+The compiler rejects unequal fixed lengths at compile time. Dynamic arrays require dynamic rows. Use `int[][]` for a growable matrix or `int[2][2]` for a fixed two-by-two matrix.
+
+Array members of a union use dynamic storage too. For example, a variable of type `int[] | string` can receive an `int[3]` value. The conversion gives the union its own copy.
+
+```doxa
+var dyn_arr is [1, 2, 3]
+var fixed_arr :: int[3] is dyn_arr
+const snapshot is fixed_arr
+fixed_arr[0] is 9 # dyn_arr[0] and snapshot[0] are still 1
 ```
 
 ### Performance

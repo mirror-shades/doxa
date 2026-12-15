@@ -270,9 +270,15 @@ pub const Generator = struct {
         try self.function_ids.put(self.alloc, key, id);
     }
 
+    /// Which by-value parameters a call can change, so the body copies them on
+    /// entry: those it writes through, or every one when it writes storage an
+    /// argument may have been read from (a global, its receiver, a `^`
+    /// argument; `effects.writesShared`, B080).
     fn writtenParams(self: *Generator, signature: *const ast.FunctionType) ![]const bool {
+        const effects = &self.semantic.effects;
+        const shared = effects.writesShared(signature);
         const out = try self.alloc.alloc(bool, signature.params.len);
-        for (out, 0..) |*w, i| w.* = self.semantic.effects.paramWritten(signature, @intCast(i));
+        for (out, 0..) |*w, i| w.* = shared or effects.paramWritten(signature, @intCast(i));
         return out;
     }
 
@@ -912,6 +918,18 @@ pub const Lowering = struct {
         try self.b.effect(.{ .debug_value = .{ .local = id, .value = value } });
     }
 
+    /// A ref(string) always points to a buffer, including temporary slots
+    /// used to lend an element. Only its view crosses the slot boundary.
+    pub fn readRef(self: *Lowering, ref: ValueId, ty: HIRType) Error!ValueId {
+        if (ty == .String) return self.define(.{ .str_view = .{ .buffer = ref } }, ty);
+        return self.define(.{ .load = .{ .operand = ref } }, ty);
+    }
+
+    pub fn writeRef(self: *Lowering, ref: ValueId, ty: HIRType, value: ValueId) Error!void {
+        if (ty == .String) return self.effect(.{ .str_set = .{ .buffer = ref, .value = value } });
+        return self.effect(.{ .store = .{ .ref = ref, .value = value } });
+    }
+
     /// Bind a new local of `ty`, initialized to `value`, in the innermost
     /// arena. A string variable (`variable`: a `var` or a parameter) and a
     /// local lent as `^` are slots; any other is an SSA variable. A string
@@ -920,21 +938,12 @@ pub const Lowering = struct {
     /// binding. `arg` is the parameter it is, or 0 (`LocalInfo.arg`).
     pub fn declareLocal(self: *Lowering, storage: u32, name: ?[]const u8, ty: HIRType, value: ValueId, arg: u32, variable: bool) Error!void {
         const lent = self.g.semantic.effects.isLent(storage);
-        if (ty == .String and (lent or variable)) {
-            const home = try self.arena();
-            const slot = try self.b.addSlot(ty, home);
-            if (name) |n| _ = try self.b.addLocal(n, self.b.span, slot, arg);
-            const buffer = try self.b.define(.{ .slot_addr = slot }, .{ .ref = ty });
-            try self.b.effect(.{ .str_set = .{ .buffer = buffer, .value = try self.rehome(home, value, ty) } });
-            try self.locals.put(self.g.alloc, storage, .{ .slot = slot });
-            return;
-        }
-        if (lent) {
+        if (lent or (ty == .String and variable)) {
             const home = try self.arena();
             const slot = try self.b.addSlot(ty, home);
             if (name) |n| _ = try self.b.addLocal(n, self.b.span, slot, arg);
             const ref = try self.b.define(.{ .slot_addr = slot }, .{ .ref = ty });
-            try self.b.effect(.{ .store = .{ .ref = ref, .value = try self.rehome(home, value, ty) } });
+            try self.writeRef(ref, ty, try self.rehome(home, value, ty));
             try self.locals.put(self.g.alloc, storage, .{ .slot = slot });
             return;
         }
@@ -979,14 +988,15 @@ pub const Lowering = struct {
     /// Read the storage `target` names, of its slot type.
     pub fn readStorage(self: *Lowering, target: StoreTarget, name: []const u8) Error!ValueId {
         const ty = try self.g.lowerType(target.slot);
-        if (try self.bufferOf(target, name)) |buffer| return self.b.define(.{ .str_view = .{ .buffer = buffer.ref } }, .of(ty));
         if (target.global) {
-            return self.b.define(.{ .global_load = try self.g.globalId(name, ty, self.b.span) }, .of(ty));
+            const id = try self.g.globalId(name, ty, self.b.span);
+            if (ty == .String) return self.readRef((try self.globalBuffer(id)).ref, ty);
+            return self.b.define(.{ .global_load = id }, .of(ty));
         }
         return switch (self.local(target.storage)) {
             .ssa => |s| self.b.useVar(s.v),
-            .slot => |slot| self.b.define(.{ .load = .{ .operand = try self.b.define(.{ .slot_addr = slot }, .{ .ref = ty }) } }, .of(ty)),
-            .alias => |a| self.b.define(.{ .load = .{ .operand = a.ref } }, .of(ty)),
+            .slot => |slot| self.readRef(try self.b.define(.{ .slot_addr = slot }, .{ .ref = ty }), ty),
+            .alias => |a| self.readRef(a.ref, ty),
             // A path indexed by a variable cannot diverge.
             .element => |el| (try self.expr(el.at)).?,
         };
@@ -1001,18 +1011,14 @@ pub const Lowering = struct {
             try self.storeGlobal(try self.g.globalId(name, ty, self.b.span), ty, value, copy);
             return;
         }
-        if (try self.bufferOf(target, name)) |buffer| {
-            try self.b.effect(.{ .str_set = .{ .buffer = buffer.ref, .value = try self.place(buffer.arena, value, ty, copy) } });
-            return;
-        }
         switch (self.local(target.storage)) {
             .ssa => |s| try self.b.defineVar(s.v, try self.place(try self.b.useVar(s.home), value, ty, copy)),
             .slot => |slot| {
                 const ref = try self.b.define(.{ .slot_addr = slot }, .{ .ref = ty });
                 const home = self.b.slots.items[@intFromEnum(slot)].arena.?;
-                try self.b.effect(.{ .store = .{ .ref = ref, .value = try self.place(home, value, ty, copy) } });
+                try self.writeRef(ref, ty, try self.place(home, value, ty, copy));
             },
-            .alias => |a| try self.b.effect(.{ .store = .{ .ref = a.ref, .value = try self.place(a.arena, value, ty, copy) } }),
+            .alias => |a| try self.writeRef(a.ref, ty, try self.place(a.arena, value, ty, copy)),
             // An element store, as `a[i] is v`: the runtime re-homes the
             // value into the array's arena.
             .element => |el| {
@@ -1041,7 +1047,7 @@ pub const Lowering = struct {
     fn storeGlobal(self: *Lowering, id: ir.GlobalId, ty: HIRType, value: ValueId, copy: bool) Error!void {
         const placed = try self.place(self.root, value, ty, copy);
         if (ty == .String) {
-            try self.b.effect(.{ .str_set = .{ .buffer = (try self.globalBuffer(id)).ref, .value = placed } });
+            try self.writeRef((try self.globalBuffer(id)).ref, ty, placed);
         } else {
             try self.b.effect(.{ .global_store = .{ .global = id, .value = placed } });
         }
@@ -1134,14 +1140,31 @@ pub const Lowering = struct {
     pub fn convert(self: *Lowering, value: ValueId, from: HIRType, to: HIRType) Error!ValueId {
         if (from.eql(to)) return value;
         if (to.isBoxed()) {
+            // Array payloads are always headers, including when a fixed
+            // array supplies a dynamic member of a union.
+            if (from == .Array and from.Array.size != null) {
+                const dynamic = try self.dynamicOf(from);
+                return self.convert(try self.convert(value, from, dynamic), dynamic, to);
+            }
             const op: ir.Op = if (from.isBoxed()) .{ .repack = .{ .operand = value } } else .{ .box = .{ .operand = value } };
             return self.define(op, to);
         }
         if (from.isBoxed()) return self.define(.{ .unbox = .{ .operand = value } }, to);
         if (from.isNumeric() and to.isNumeric()) return self.define(.{ .convert = .{ .operand = value } }, to);
-        if (from == .Array and to == .Array and from.Array.size != null and to.Array.size == null) {
-            const element = try self.convertElements(from.Array.element.*, to.Array.element.*);
-            if (element) return self.define(.{ .array_from_fixed = .{ .arena = try self.arena(), .operand = value } }, to);
+        if (from.hasDynamicForm(to)) {
+            return self.define(.{ .array_from_fixed = .{ .arena = try self.arena(), .operand = value } }, to);
+        }
+        if (to.hasDynamicForm(from)) {
+            const home = try self.arena();
+            const fixed = try self.define(.{ .array_new = .{ .arena = home, .length = null } }, to);
+            try self.effect(.{ .array_copy_to_fixed = .{ .fixed = fixed, .array = value, .arena = home, .mode = .exact } });
+            return fixed;
+        }
+        // A fixed array whose rows change storage goes through the common
+        // dynamic representation. Each fixed destination row is checked.
+        if (from == .Array and from.Array.size != null and to == .Array and to.Array.size != null) {
+            const dynamic = try self.dynamicOf(from);
+            if (to.hasDynamicForm(dynamic)) return self.convert(try self.convert(value, from, dynamic), dynamic, to);
         }
         if (from == .Nothing and to != .Nothing) {
             const no_names = ir.Program{ .functions = &.{}, .function_names = &.{}, .zig_functions = &.{}, .zig_function_names = &.{}, .globals = &.{}, .struct_fields = &.{}, .group_members = &.{} };
@@ -1159,15 +1182,6 @@ pub const Lowering = struct {
         const at = self.location orelse Location{ .file = "?", .file_uri = null, .range = .{ .start_line = 0, .start_col = 0, .end_line = 0, .end_col = 0 } };
         self.g.reporter.reportInternal("cannot convert a {s} to a {s} at {s}:{d}:{d}. This is a compiler bug, not an error in the program", .{ from_text.written(), to_text.written(), at.file, at.range.start_line, at.range.start_col }, @src());
         return ErrorList.TypeMismatch;
-    }
-
-    /// Whether a fixed array's elements of `from` are the dynamic array's
-    /// `to` once `array.from_fixed` copies them: equal, or a nested fixed
-    /// array the copy turns dynamic.
-    fn convertElements(self: *Lowering, from: HIRType, to: HIRType) Error!bool {
-        if (from.eql(to)) return true;
-        if (from == .Array and to == .Array and from.Array.size != null and to.Array.size == null) return self.convertElements(from.Array.element.*, to.Array.element.*);
-        return false;
     }
 
     /// Lower `e` and bring it to `to`; null when control leaves it. An array

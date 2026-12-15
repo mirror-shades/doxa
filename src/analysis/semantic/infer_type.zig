@@ -66,6 +66,7 @@ pub fn inferTypeIn(self: *SemanticAnalyzer, expr: *ast.Expr, expected: *const as
         .array_size = expected.array_size,
     };
     try self.type_cache.put(expr.base.id, type_info);
+    if (helpers.incompleteness(type_info) != .complete) try self.incomplete.append(self.allocator, expr);
     return type_info;
 }
 

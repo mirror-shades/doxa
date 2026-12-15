@@ -86,10 +86,10 @@ fn addType(index: *model.SymbolIndex, bound_name: []const u8, cti: CustomTypeInf
     var cached_fields = std.array_list.Managed(model.CachedField).init(alloc);
     if (cti.struct_fields) |fields| {
         for (fields) |field| {
-            const type_str = render.packLspTypeString(field.field_type_info);
+            const type_str = try render.renderType(alloc, field.field_type_info);
             try cached_fields.append(.{
                 .name = try alloc.dupe(u8, field.name),
-                .type_name = try alloc.dupe(u8, type_str),
+                .type_name = type_str,
                 .is_public = field.is_public,
             });
         }
@@ -299,13 +299,13 @@ fn populateSymbolIndexFromScope(index: *model.SymbolIndex, memory_manager: *Memo
             const var_name = entry.key_ptr.*;
             const var_ptr = entry.value_ptr.*;
             if (scope.manager.value_storage.get(var_ptr.storage_id)) |storage| {
-                const type_str = render.packLspTypeString(storage.type_info);
+                const type_str = try render.renderType(alloc, storage.type_info);
                 try index.addVariable(var_name, type_str);
 
                 // Inferred declarations carry their position; render a type
                 // inlay hint just past the name.
                 if (var_ptr.decl_line > 0) {
-                    const label = try std.fmt.allocPrint(alloc, ":: {s}", .{render.inlayTypeText(storage.type_info)});
+                    const label = try std.fmt.allocPrint(alloc, ":: {s}", .{type_str});
                     try index.inlay_hints.append(.{
                         .line = var_ptr.decl_line - 1,
                         .character = var_ptr.decl_column - 1 + var_name.len,

@@ -1,0 +1,50 @@
+# B081: a `const` bound to a function is another name for it. Each call
+# below is a call of the function the name was bound to.
+module lib from "./moddata/function_names_mod.doxa"
+import twice from "./moddata/function_names_mod.doxa"
+
+function add(a :: int, b :: int) returns int {
+    return a + b
+}
+
+function exclaim(^x :: int | string) {
+    match x {
+        string then x is x + "!",
+        int then x is x + 1,
+    }
+}
+
+var tally :: int[] is [1]
+
+function bump() {
+    @push(tally, 2)
+}
+
+const plus is add
+const sum is plus
+const shout is exclaim
+const grow is bump
+
+function fold(n :: int) returns int {
+    const local is (sum)
+    return local(n, n)
+}
+
+entry function main() {
+    @print("{plus(1, 2)} {sum(3, 4)} {fold(5)}\n")
+    # A member-typed variable may be lent through the name: the call is
+    # checked against exclaim's body, which keeps its member.
+    var s :: string is "hi"
+    shout(^s)
+    @print("{s}\n")
+    # A write the named function makes is seen by the caller.
+    grow()
+    @print("{tally}\n")
+    # Through an import, a namespace, and another module's own name.
+    const mine is lib.double
+    @print("{twice(4)} {lib.double(5)} {mine(6)}\n")
+    # As a value it is the function.
+    const copy is plus
+    var held is copy
+    @print("{@type(held)}\n")
+}

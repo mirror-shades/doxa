@@ -1,0 +1,56 @@
+# `Rect`'s layout, with no session: cuts from every side, of more than there
+# is and of less than nothing; insets and centering; rows and columns whose
+# sizes differ by at most one; `contains`; and an area with a negative size,
+# which every method counts as empty and none moves.
+import tui from @std()
+
+function show(r :: tui.Rect) returns string {
+    return "{r.x},{r.y} {r.width}x{r.height}"
+}
+
+function shown(parts :: tui.Rect[]) returns string {
+    var line is "["
+    each part at i in parts {
+        if i > 0 then line is line + ", "
+        line is line + show(part)
+    }
+    return line + "]"
+}
+
+entry function main() {
+    var area is tui.Rect.new(0, 0, 10, 6)
+    const top is area.cutTop(2)
+    @print("cutTop(2) {show(top)}, rest {show(area)}\n")
+    const bottom is area.cutBottom(1)
+    @print("cutBottom(1) {show(bottom)}, rest {show(area)}\n")
+    const left is area.cutLeft(3)
+    @print("cutLeft(3) {show(left)}, rest {show(area)}\n")
+    const right is area.cutRight(9)
+    @print("cutRight(9) {show(right)}, rest {show(area)}\n")
+    const negative is area.cutTop(-1)
+    @print("cutTop(-1) {show(negative)}, rest {show(area)}\n")
+
+    const frame is tui.Rect.new(0, 0, 10, 6)
+    @print("inset(1) {show(frame.inset(1))}\n")
+    @print("inset(4) {show(frame.inset(4))}\n")
+    @print("inset(-2) {show(frame.inset(-2))}\n")
+    @print("center(4, 2) {show(frame.center(4, 2))}\n")
+    @print("center(40, 9) {show(frame.center(40, 9))}\n")
+
+    @print("rows(3) {shown(tui.Rect.new(0, 0, 4, 10).rows(3))}\n")
+    @print("columns(3) {shown(tui.Rect.new(0, 0, 80, 1).columns(3))}\n")
+    @print("columns(4) {shown(tui.Rect.new(0, 0, 3, 1).columns(4))}\n")
+    @print("columns(4) {shown(tui.Rect.new(0, 0, 6, 1).columns(4))}\n")
+    @print("rows(0) {shown(frame.rows(0))}, columns(-1) {shown(frame.columns(-1))}\n")
+
+    const cell is tui.Rect.new(2, 1, 3, 2)
+    @print("contains {cell.contains(2, 1)} {cell.contains(4, 2)} {cell.contains(5, 2)} {cell.contains(4, 3)} {cell.contains(1, 1)}\n")
+
+    var hollow is tui.Rect.new(5, 5, -4, -2)
+    @print("hollow inset(0) {show(hollow.inset(0))}\n")
+    @print("hollow inset(-1) {show(hollow.inset(-1))}\n")
+    @print("hollow center(2, 2) {show(hollow.center(2, 2))}\n")
+    @print("hollow contains {hollow.contains(5, 5)} {hollow.contains(3, 4)}\n")
+    const under is hollow.cutBottom(3)
+    @print("hollow cutBottom(3) {show(under)}, rest {show(hollow)}\n")
+}

@@ -74,15 +74,19 @@ pub fn validateFunctionBodyWithStruct(self: *SemanticAnalyzer, func: anytype, fu
     // a `^` parameter are written (`effects.zig`).
     const outer_params = self.effects.params;
     const outer_receiver = self.effects.receiver;
+    const outer_current = self.effects.current;
     self.effects.params = .empty;
     self.effects.receiver = null;
+    self.effects.current = null;
     defer {
         self.effects.params.deinit(self.allocator);
         self.effects.params = outer_params;
         self.effects.receiver = outer_receiver;
+        self.effects.current = outer_current;
     }
     if (program.registeredSignature(self, func.name.lexeme, enclosing)) |signature| {
         try self.checked_signatures.put(signature, {});
+        self.effects.current = signature;
         for (func.params, 0..) |param, i| {
             try self.effects.params.put(self.allocator, param.storage.?, .{ .signature = signature, .index = @intCast(i) });
             if (!param.is_alias or signature.params[i].base != .Union) continue;
@@ -160,7 +164,7 @@ pub fn checkBareReturn(self: *SemanticAnalyzer, location: Location) void {
         location,
         ErrorCode.TYPE_MISMATCH,
         "'{s}' returns {s}, so a bare `return` has no value to give; declare `returns nothing | {s}` to return nothing",
-        .{ returning.function.lexeme, helpers.typeLabel(&declared), helpers.typeLabel(&declared) },
+        .{ returning.function.lexeme, helpers.typeName(self, &declared), helpers.typeName(self, &declared) },
     );
     self.fatal_error = true;
 }
@@ -306,7 +310,7 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
                 span.location,
                 ErrorCode.TYPE_MISMATCH,
                 "this return can be `nothing`, which {s} does not admit; declare `returns nothing | {s}`",
-                .{ helpers.typeLabel(expected), helpers.typeLabel(expected) },
+                .{ try helpers.typeSpelling(self, expected), try helpers.typeSpelling(self, expected) },
             );
             self.fatal_error = true;
             return;
@@ -351,7 +355,7 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
                                 span.location,
                                 ErrorCode.INVALID_RETURN_TYPE_FOR_UNION,
                                 "Return type {s} is not compatible with function's union return type",
-                                .{@tagName(actual_member.base)},
+                                .{try helpers.typeSpelling(self, actual_member)},
                             );
                             self.fatal_error = true;
                             return;
@@ -392,14 +396,14 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
 
                     for (union_type.types, 0..) |member_type, i| {
                         if (i > 0) try type_list.appendSlice(" | ");
-                        try type_list.appendSlice(@tagName(member_type.base));
+                        try type_list.appendSlice(try helpers.typeSpelling(self, member_type));
                     }
 
                     self.reporter.reportCompileError(
                         span.location,
                         ErrorCode.INVALID_RETURN_TYPE_FOR_UNION,
                         "Return type {s} is not compatible with function's union return type ({s})",
-                        .{ @tagName(actual.base), type_list.items },
+                        .{ try helpers.typeSpelling(self, actual), type_list.items },
                     );
                     self.fatal_error = true;
                     return;

@@ -468,3 +468,97 @@ const built is process.execOk("make all")
 
 ## Time
 
+
+## TUI
+
+`std.tui` draws a terminal UI: a session on the alternate screen, a screen
+of styled cells written by difference, and key, paste and mouse events. A
+process has one terminal, so the API is module functions with no handle to
+pass around.
+
+```doxa
+import tui from @std()
+import zerr from @std()
+
+entry function main() {
+    const opened is tui.enter()
+    opened as zerr.ZigError then {
+        @print("no terminal UI here: {opened}\n")
+        @exit(1)
+    } else {}
+    var running is true
+    while running {
+        tui.clear()
+        var area is tui.screen().inset(1)
+        tui.box(area, tui.Border.Rounded, tui.Style.plain())
+        var inside is area.inset(1)
+        const line is inside.cutTop(1)
+        tui.text(line.x, line.y, "Press q to quit", tui.Style.plain().bold())
+        tui.present()
+        const events is tui.poll(-1) as tui.Event[] else {
+            break
+        }
+        each event in events {
+            event as tui.Key then {
+                if event.text == "q" then running is false
+            } else {}
+        }
+    }
+    tui.leave()
+}
+```
+
+- **A session.** `enter()` opens it and `leave()` restores everything it
+  changed. While it is open the program owns stdin and stdout. However the
+  program ends — a return, `@exit`, a fault, a crash — the session is
+  restored before anything else is written, so a fault's line lands on the
+  main screen. When neither stdin nor stdout is a terminal, the session is
+  headless: it changes no terminal mode, sizes the screen 80×24, reads
+  stdin's bytes as typed input, and writes the screen's stream to stdout, so
+  a TUI program can run under pipes. With a terminal on either stream,
+  `enter` is `ZigError.Unsupported` for now: the terminal backends are not
+  written yet.
+- **Drawing.** `clear()`, `text(x, y, s, style)`, `fill(area, s, style)` and
+  `box(area, border, style)` draw into the screen, clipped to it, and
+  `showCursor(x, y)` or `hideCursor()` set where the terminal's cursor shows.
+  `present()` writes the cells that changed, in one write and inside
+  synchronized output; a present that changes nothing writes nothing, and
+  `repaint()` makes the next one redraw every cell. `text` returns the
+  column after the last cluster it drew. A draw has no error result: one
+  that runs out of memory ends the program with the out-of-memory fault.
+- **Styles.** A `Style` is built from `Style.plain()` by methods that return a
+  changed copy: `fg(color)`, `bg(color)`, `bold()`, `dim()`, `italic()`,
+  `underline()`, `reverse()` and `strike()`. A `Color` is `Color.default()`,
+  one of the sixteen named colors (`Color.red()`, `Color.brightBlue()`, …),
+  `Color.index(n)` from the 256-color palette, or `Color.rgb(r, g, b)`.
+- **Layout.** A `Rect` is `x`, `y`, `width` and `height` in cells, and may
+  reach past the screen's edges; a negative width or height is an empty
+  rect. `cutTop(n)`, `cutBottom(n)`, `cutLeft(n)` and `cutRight(n)` return a
+  strip and shrink the rect to the rest, so a `var` rect is laid out a strip
+  at a time. `inset(n)` and `center(w, h)` return a new rect, and
+  `rows(count)` and `columns(count)` a `Rect[]` whose sizes differ by at
+  most one. `contains(x, y)` says whether a cell is inside, such as where a
+  mouse report landed.
+- **Text.** Byte offsets do not count columns, so `width(s)` measures `s` on
+  the screen, `fit(s, columns)` is the byte length of the longest prefix
+  that fits, and `nextBoundary(s, offset)` and `previousBoundary(s, offset)`
+  step a cursor between clusters. A cluster is a character and the
+  combining marks on it, and its width is what a terminal that counts code
+  points draws: two columns for a wide character, none for a mark.
+- **Input.** `poll(timeout_ms)` returns every event that is ready, waiting up
+  to `timeout_ms` for the first (0 does not wait, negative waits
+  indefinitely), and an empty array when the time passes with none.
+  `nothing` is the end of input. An `Event` is a `Key`, a `Paste`, a `Mouse`
+  report (after `mouse(true)`) or a `Resize`. A key's `code` is a `KeyCode`,
+  `Char` with `text` the character typed, and its modifiers are `shift`,
+  `ctrl` and `alt`. In a session Ctrl-C is a key, not a signal. A lone ESC is
+  the Escape key once 25 ms pass with nothing after it, and Alt-[ and
+  Alt-Shift-O, which begin as longer sequences do, wait the same 25 ms.
+  Outside a session,
+  `poll` is `ZigError.NotOpenForReading`, and `present` and `mouse` are
+  `ZigError.NotOpenForWriting`.
+- **Sharing the terminal.** While a session is open, `@print`, `std.io` and
+  `peek` still write straight to the stream, so their output lands among the
+  frames; `repaint()` recovers the screen after it. And bytes `std.io` has
+  read from stdin before `enter`, but not yet handed back, are never seen by
+  `poll`.

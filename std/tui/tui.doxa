@@ -1,0 +1,667 @@
+module zerr from "../zerr/zerr.doxa"
+
+/* The engine is `tui.zig` and the files beside it: the session, the cell
+   buffers and the diff that writes them, the input decoder, and text
+   measurement. The block below is its Doxa surface; everything after it is
+   the API. A process has one terminal, so the API is module functions with no
+   handle to pass around. A failure is a `zerr.ZigError`; an outcome, such as
+   the end of input, is a value. */
+
+/* What one `poll` decoded, an event per index; `ended` is the end of input. */
+struct Polled {
+    public ended :: tetra,
+    public kinds :: EventKind[],
+    public codes :: KeyCode[],
+    public texts :: string[],
+    public xs :: int[],
+    public ys :: int[],
+    public buttons :: MouseButton[],
+    public actions :: MouseAction[],
+    public shifts :: tetra[],
+    public alts :: tetra[],
+    public ctrls :: tetra[],
+}
+
+/* Which `Event` member an index of `Polled` holds. */
+enum EventKind {
+    Key,
+    Paste,
+    Mouse,
+    Resize,
+}
+
+zig TUI {
+    const engine = @import("tui.zig");
+
+    pub fn enter() @"DoxaError_zerr.ZigError"!void {
+        return engine.enter();
+    }
+
+    pub fn leave() @"DoxaError_zerr.ZigError"!void {
+        return engine.leave();
+    }
+
+    pub fn screen() DoxaStruct_Rect {
+        const size = engine.size();
+        return .{ .x = 0, .y = 0, .width = size.width, .height = size.height };
+    }
+
+    pub fn mouse(on: bool) @"DoxaError_zerr.ZigError"!void {
+        return engine.setMouse(on);
+    }
+
+    pub fn clear() void {
+        engine.clear();
+    }
+
+    pub fn text(x: i64, y: i64, s: []const u8, style: i64) i64 {
+        return engine.print(x, y, s, style);
+    }
+
+    pub fn fill(x: i64, y: i64, w: i64, h: i64, s: []const u8, style: i64) void {
+        engine.fill(.{ .x = x, .y = y, .width = w, .height = h }, s, style);
+    }
+
+    pub fn box(x: i64, y: i64, w: i64, h: i64, border: DoxaEnum_Border, style: i64) void {
+        engine.box(.{ .x = x, .y = y, .width = w, .height = h }, border, style);
+    }
+
+    pub fn showCursor(x: i64, y: i64) void {
+        engine.showCursor(x, y);
+    }
+
+    pub fn hideCursor() void {
+        engine.hideCursor();
+    }
+
+    pub fn repaint() void {
+        engine.repaint();
+    }
+
+    pub fn present() @"DoxaError_zerr.ZigError"!void {
+        return engine.present();
+    }
+
+    pub fn width(s: []const u8) i64 {
+        return engine.width(s);
+    }
+
+    pub fn fit(s: []const u8, columns: i64) i64 {
+        return engine.fit(s, columns);
+    }
+
+    pub fn nextBoundary(s: []const u8, offset: i64) i64 {
+        return engine.nextBoundary(s, offset);
+    }
+
+    pub fn previousBoundary(s: []const u8, offset: i64) i64 {
+        return engine.previousBoundary(s, offset);
+    }
+
+    pub fn poll(timeout_ms: i64) @"DoxaError_zerr.ZigError"!DoxaStruct_Polled {
+        const polled = try engine.poll(timeout_ms);
+        return .{
+            .ended = polled.ended,
+            .kinds = polled.kinds,
+            .codes = polled.codes,
+            .texts = polled.texts,
+            .xs = polled.xs,
+            .ys = polled.ys,
+            .buttons = polled.buttons,
+            .actions = polled.actions,
+            .shifts = polled.shifts,
+            .alts = polled.alts,
+            .ctrls = polled.ctrls,
+        };
+    }
+}
+
+/* Opens the session. While it is open the program owns stdin and stdout:
+   drawing goes to the screen, and keys come from `poll`. When neither stdin
+   nor stdout is a terminal the session is headless: it changes no terminal
+   mode, sizes the screen 80×24, reads stdin's bytes as typed input, and
+   writes the screen's stream to stdout. With a session open, it does
+   nothing. A terminal on either stream is `ZigError.Unsupported` for now,
+   since the terminal backends are not written yet, as is a target with no
+   terminal at all. */
+public function enter() returns nothing | zerr.ZigError {
+    return TUI.enter()
+}
+
+/* Restores everything `enter` changed and closes the session. Without a
+   session, it does nothing. */
+public function leave() returns nothing | zerr.ZigError {
+    return TUI.leave()
+}
+
+/* The whole screen; 0×0 outside a session. */
+public function screen() returns Rect {
+    return TUI.screen()
+}
+
+/* Mouse reporting, off when a session opens because it takes the terminal's
+   own text selection away. Outside a session, `ZigError.NotOpenForWriting`. */
+public function mouse(on :: tetra) returns nothing | zerr.ZigError {
+    return TUI.mouse(on)
+}
+
+/* Makes every cell blank, in the default style. Drawing goes to the screen
+   the next `present` writes, clipped to it; outside a session the screen is
+   0×0, so a draw changes nothing. */
+public function clear() {
+    TUI.clear()
+}
+
+/* Draws `s` along row `y` from column `x`, a cluster to a cell, and returns
+   the column after the last cluster that fits. A wide cluster that would
+   straddle an edge is left out, and the first that would pass the right edge
+   ends the row. Control codes take no cell. */
+public function text(x :: int, y :: int, s :: string, style :: Style) returns int {
+    return TUI.text(x, y, s, style.code())
+}
+
+/* Fills every cell of `area` with the first cluster of `s` that takes a
+   column, or with spaces when none does. */
+public function fill(area :: Rect, s :: string, style :: Style) {
+    TUI.fill(area.x, area.y, area.width, area.height, s, style.code())
+}
+
+/* Draws `area`'s edge in `border`'s lines. An area narrower or shorter than
+   two cells has no edge to draw. */
+public function box(area :: Rect, border :: Border, style :: Style) {
+    TUI.box(area.x, area.y, area.width, area.height, border, style.code())
+}
+
+/* Shows the terminal's cursor at column `x` of row `y` once `present` ends;
+   off the screen, it stays hidden. */
+public function showCursor(x :: int, y :: int) {
+    TUI.showCursor(x, y)
+}
+
+/* Hides the terminal's cursor once `present` ends. */
+public function hideCursor() {
+    TUI.hideCursor()
+}
+
+/* Makes the next `present` redraw every cell, for when something else has
+   written to the screen: stray output, or a user's Ctrl-L. */
+public function repaint() {
+    TUI.repaint()
+}
+
+/* Writes the cells that changed since the last `present`, in one write. A
+   present that changes no cell and no cursor writes nothing. Outside a
+   session, `ZigError.NotOpenForWriting`. */
+public function present() returns nothing | zerr.ZigError {
+    return TUI.present()
+}
+
+/* The columns `s` takes on the screen: the sum of its code points' widths, a
+   wide one two columns and a combining mark none, as a terminal that counts
+   code points draws it. */
+public function width(s :: string) returns int {
+    return TUI.width(s)
+}
+
+/* The byte length of the longest prefix of `s` that fits in `columns`,
+   ending between clusters, so `@slice(s, 0, fit(s, n))` clips `s` without
+   copying it. */
+public function fit(s :: string, columns :: int) returns int {
+    return TUI.fit(s, columns)
+}
+
+/* The first cluster boundary after byte `offset`: where a cursor at
+   `offset` moves to the right. `@length(s)` from the last cluster on. */
+public function nextBoundary(s :: string, offset :: int) returns int {
+    return TUI.nextBoundary(s, offset)
+}
+
+/* The last cluster boundary before byte `offset`: where a cursor at
+   `offset` moves to the left. 0 from the first cluster back. */
+public function previousBoundary(s :: string, offset :: int) returns int {
+    return TUI.previousBoundary(s, offset)
+}
+
+/* Every event that is ready, waiting up to `timeout_ms` for the first: 0
+   does not wait, and a negative timeout waits indefinitely. The array is
+   empty when the time passes with none. `nothing` is the end of input,
+   returned by the call after the events before it. Outside a session,
+   `ZigError.NotOpenForReading`. */
+public function poll(timeout_ms :: int) returns Event[] | nothing | zerr.ZigError {
+    const polled is TUI.poll(timeout_ms) as Polled else {
+        return polled
+    }
+    if polled.ended then return nothing
+    var events :: Event[]
+    each kind at i in polled.kinds {
+        match kind {
+            .Key then @push(events, $Key {
+                code is polled.codes[i],
+                text is polled.texts[i],
+                shift is polled.shifts[i],
+                ctrl is polled.ctrls[i],
+                alt is polled.alts[i],
+            }),
+            .Paste then @push(events, $Paste { text is polled.texts[i] }),
+            .Mouse then @push(events, $Mouse {
+                x is polled.xs[i],
+                y is polled.ys[i],
+                button is polled.buttons[i],
+                action is polled.actions[i],
+                shift is polled.shifts[i],
+                ctrl is polled.ctrls[i],
+                alt is polled.alts[i],
+            }),
+            .Resize then @push(events, $Resize { width is polled.xs[i], height is polled.ys[i] }),
+        }
+    }
+    return events
+}
+
+/* What `poll` returns. */
+public group Event {
+    Key,
+    Paste,
+    Mouse,
+    Resize,
+}
+
+/* A key press. `text` is the cluster typed for `KeyCode.Char`, or the key a
+   control chord names (`a` for Ctrl-A), and empty for every other code. In a
+   session Ctrl-C is a key, not a signal. Without the kitty keyboard
+   protocol, chords the legacy encoding cannot tell apart arrive as one key:
+   Ctrl-I as Tab, Ctrl-M and Ctrl-J as Enter, Ctrl-H as Backspace. */
+public struct Key {
+    public code :: KeyCode,
+    public text :: string,
+    public shift :: tetra,
+    public ctrl :: tetra,
+    public alt :: tetra,
+}
+
+/* Which key a `Key` is: `Char` for one that types. */
+public enum KeyCode {
+    Char,
+    Enter,
+    Tab,
+    Backspace,
+    Escape,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Delete,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+}
+
+/* A bracketed paste's text, its line endings made `\n`, so pasted lines
+   never arrive as Enter keys. */
+public struct Paste {
+    public text :: string,
+}
+
+/* A mouse report, once `mouse(true)` turns reporting on. `x` and `y` are the
+   cell, counted from 0. */
+public struct Mouse {
+    public x :: int,
+    public y :: int,
+    public button :: MouseButton,
+    public action :: MouseAction,
+    public shift :: tetra,
+    public ctrl :: tetra,
+    public alt :: tetra,
+}
+
+/* Which button a `Mouse` report is about. A wheel turns, so its reports are
+   presses; `None` is a move, or a release a terminal does not say the button
+   of. */
+public enum MouseButton {
+    Left,
+    Middle,
+    Right,
+    WheelUp,
+    WheelDown,
+    WheelLeft,
+    WheelRight,
+    None,
+}
+
+/* What a `Mouse` report says the button did: `Drag` is a move with it held,
+   `Move` one with none held. */
+public enum MouseAction {
+    Press,
+    Release,
+    Drag,
+    Move,
+}
+
+/* The terminal changed size. The screen already has, and the next `present`
+   redraws every cell. */
+public struct Resize {
+    public width :: int,
+    public height :: int,
+}
+
+/* An area of the screen in cells. Drawing clips to the screen, so an area may
+   reach past any edge, and a negative width or height is an empty area,
+   which every method counts as 0. A `cut` method takes a strip off one side,
+   returns it, and shrinks this rect to the rest, so a `var` rect is laid out
+   a strip at a time. */
+public struct Rect {
+    public x :: int,
+    public y :: int,
+    public width :: int,
+    public height :: int,
+
+    /* The `w` × `h` rect whose top-left cell is column `x` of row `y`. */
+    public function new(x :: int, y :: int, w :: int, h :: int) returns Rect {
+        return $Rect { x is x, y is y, width is w, height is h }
+    }
+
+    /* Whether the cell at column `x` of row `y` is inside this rect: where
+       a `Mouse` report landed, say. */
+    public method contains(x :: int, y :: int) returns tetra {
+        return x >= this.x and x < this.x + this.width and y >= this.y and y < this.y + this.height
+    }
+
+    /* The top `n` rows, or as many as there are; this rect keeps the rest. */
+    public method cutTop(n :: int) returns Rect {
+        const taken is clamp(n, 0, positive(this.height))
+        const strip is $Rect { x is this.x, y is this.y, width is this.width, height is taken }
+        this.y is this.y + taken
+        this.height is positive(this.height) - taken
+        return strip
+    }
+
+    /* The bottom `n` rows, or as many as there are; this rect keeps the rest. */
+    public method cutBottom(n :: int) returns Rect {
+        const taken is clamp(n, 0, positive(this.height))
+        this.height is positive(this.height) - taken
+        return $Rect { x is this.x, y is this.y + this.height, width is this.width, height is taken }
+    }
+
+    /* The left `n` columns, or as many as there are; this rect keeps the rest. */
+    public method cutLeft(n :: int) returns Rect {
+        const taken is clamp(n, 0, positive(this.width))
+        const strip is $Rect { x is this.x, y is this.y, width is taken, height is this.height }
+        this.x is this.x + taken
+        this.width is positive(this.width) - taken
+        return strip
+    }
+
+    /* The right `n` columns, or as many as there are; this rect keeps the
+       rest. */
+    public method cutRight(n :: int) returns Rect {
+        const taken is clamp(n, 0, positive(this.width))
+        this.width is positive(this.width) - taken
+        return $Rect { x is this.x + this.width, y is this.y, width is taken, height is this.height }
+    }
+
+    /* This rect with `n` cells off every side, and nothing left once `n`
+       reaches its middle; a negative `n` grows it. */
+    public method inset(n :: int) returns Rect {
+        const wide is positive(this.width)
+        const tall is positive(this.height)
+        return $Rect {
+            x is this.x + lesser(n, wide // 2),
+            y is this.y + lesser(n, tall // 2),
+            width is positive(wide - 2 * n),
+            height is positive(tall - 2 * n),
+        }
+    }
+
+    /* A `w` × `h` rect centered in this one, each at most this rect's own. */
+    public method center(w :: int, h :: int) returns Rect {
+        const wide is positive(this.width)
+        const tall is positive(this.height)
+        const across is clamp(w, 0, wide)
+        const down is clamp(h, 0, tall)
+        return $Rect {
+            x is this.x + (wide - across) // 2,
+            y is this.y + (tall - down) // 2,
+            width is across,
+            height is down,
+        }
+    }
+
+    /* `count` rows, top to bottom, row `i` starting `i × height / count`
+       rows down, rounded down, so their heights differ by at most one; none
+       when `count` is not positive. */
+    public method rows(count :: int) returns Rect[] {
+        var parts :: Rect[]
+        if count <= 0 then return parts
+        const total is positive(this.height)
+        for i while i < count do i += 1 {
+            const top is partStart(total, count, i)
+            @push(parts, $Rect {
+                x is this.x,
+                y is this.y + top,
+                width is this.width,
+                height is partStart(total, count, i + 1) - top,
+            })
+        }
+        return parts
+    }
+
+    /* `count` columns, left to right, column `i` starting `i × width /
+       count` columns across, rounded down, so their widths differ by at most
+       one; none when `count` is not positive. */
+    public method columns(count :: int) returns Rect[] {
+        var parts :: Rect[]
+        if count <= 0 then return parts
+        const total is positive(this.width)
+        for i while i < count do i += 1 {
+            const left is partStart(total, count, i)
+            @push(parts, $Rect {
+                x is this.x + left,
+                y is this.y,
+                width is partStart(total, count, i + 1) - left,
+                height is this.height,
+            })
+        }
+        return parts
+    }
+}
+
+/* The lines `box` draws an edge in: `Single` ┌─┐, `Double` ╔═╗, `Rounded`
+   ╭─╮, `Heavy` ┏━┓, and `Ascii` +-+. */
+public enum Border {
+    Single,
+    Double,
+    Rounded,
+    Heavy,
+    Ascii,
+}
+
+/* A color: the terminal's own, one of the sixteen named colors, an entry of
+   the 256-color palette, or 24-bit RGB. A terminal that cannot show 24-bit
+   color shows the nearest palette entry. */
+public struct Color {
+    value :: int,
+
+    /* The terminal's own foreground or background. */
+    public function default() returns Color {
+        return $Color { value is -1 }
+    }
+
+    public function black() returns Color {
+        return $Color { value is 0 }
+    }
+
+    public function red() returns Color {
+        return $Color { value is 1 }
+    }
+
+    public function green() returns Color {
+        return $Color { value is 2 }
+    }
+
+    public function yellow() returns Color {
+        return $Color { value is 3 }
+    }
+
+    public function blue() returns Color {
+        return $Color { value is 4 }
+    }
+
+    public function magenta() returns Color {
+        return $Color { value is 5 }
+    }
+
+    public function cyan() returns Color {
+        return $Color { value is 6 }
+    }
+
+    public function white() returns Color {
+        return $Color { value is 7 }
+    }
+
+    /* Bright black. */
+    public function gray() returns Color {
+        return $Color { value is 8 }
+    }
+
+    public function brightRed() returns Color {
+        return $Color { value is 9 }
+    }
+
+    public function brightGreen() returns Color {
+        return $Color { value is 10 }
+    }
+
+    public function brightYellow() returns Color {
+        return $Color { value is 11 }
+    }
+
+    public function brightBlue() returns Color {
+        return $Color { value is 12 }
+    }
+
+    public function brightMagenta() returns Color {
+        return $Color { value is 13 }
+    }
+
+    public function brightCyan() returns Color {
+        return $Color { value is 14 }
+    }
+
+    public function brightWhite() returns Color {
+        return $Color { value is 15 }
+    }
+
+    /* Entry `n` of the 256-color palette, whose first sixteen are the named
+       colors. A number outside 0–255 is the nearer end. */
+    public function index(n :: int) returns Color {
+        return $Color { value is clamp(n, 0, 255) }
+    }
+
+    /* 24-bit color, each channel 0–255; a channel outside it is the nearer
+       end. */
+    public function rgb(r :: int, g :: int, b :: int) returns Color {
+        return $Color { value is 16777216 + clamp(r, 0, 255) * 65536 + clamp(g, 0, 255) * 256 + clamp(b, 0, 255) }
+    }
+
+    /* How the engine reads the color: -1 for the terminal's own, 0–255 for a
+       palette entry, and 2²⁴ + 0xRRGGBB for 24-bit color. */
+    public method code() returns int {
+        return this.value
+    }
+}
+
+/* How a cell is drawn: two colors and the attributes on them. A style is
+   built from `Style.plain()`, each method returning a changed copy, so
+   `Style.plain().bold().fg(Color.red())` is bold red. */
+public struct Style {
+    fg_code :: int,
+    bg_code :: int,
+    flags :: int,
+
+    /* The terminal's own colors and no attribute. */
+    public function plain() returns Style {
+        return $Style { fg_code is -1, bg_code is -1, flags is 0 }
+    }
+
+    public method fg(color :: Color) returns Style {
+        return $Style { fg_code is color.code(), bg_code is this.bg_code, flags is this.flags }
+    }
+
+    public method bg(color :: Color) returns Style {
+        return $Style { fg_code is this.fg_code, bg_code is color.code(), flags is this.flags }
+    }
+
+    public method bold() returns Style {
+        return this.withFlag(1)
+    }
+
+    public method dim() returns Style {
+        return this.withFlag(2)
+    }
+
+    public method italic() returns Style {
+        return this.withFlag(4)
+    }
+
+    public method underline() returns Style {
+        return this.withFlag(8)
+    }
+
+    public method reverse() returns Style {
+        return this.withFlag(16)
+    }
+
+    public method strike() returns Style {
+        return this.withFlag(32)
+    }
+
+    /* How the engine reads the style, in one `int`: the attribute flags (1
+       bold, 2 dim, 4 italic, 8 underline, 16 reverse, 32 strike), plus 2⁶ ×
+       (background code + 1), plus 2³² × (foreground code + 1), each code a
+       `Color.code()`. */
+    public method code() returns int {
+        return this.flags + 64 * (this.bg_code + 1) + 4294967296 * (this.fg_code + 1)
+    }
+
+    method withFlag(flag :: int) returns Style {
+        if (this.flags // flag) % 2 == 1 then return this
+        return $Style { fg_code is this.fg_code, bg_code is this.bg_code, flags is this.flags + flag }
+    }
+}
+
+/* `n`, or the nearer of `low` and `high` when it is outside them. */
+function clamp(n :: int, low :: int, high :: int) returns int {
+    if n < low then return low
+    if n > high then return high
+    return n
+}
+
+function positive(n :: int) returns int {
+    if n < 0 then return 0
+    return n
+}
+
+function lesser(a :: int, b :: int) returns int {
+    if a < b then return a
+    return b
+}
+
+/* Where part `part` of `count` starts in `total`: `part × total / count`,
+   rounded down, without forming `part × total`, which could overflow. */
+function partStart(total :: int, count :: int, part :: int) returns int {
+    return part * (total // count) + (part * (total % count)) // count
+}

@@ -30,6 +30,7 @@ pub fn run(init: std.process.Init) !void {
     defer command.deinit(init.gpa);
 
     switch (command) {
+        .version => try std.Io.File.stdout().writeStreamingAll(init.io, @import("build_options").version ++ "\n"),
         .init => |name| std.process.exit(runInit(init.io, name)),
         .report => |args| std.process.exit(report.command(init.io, init.arena.allocator(), args, constants.DEFAULT_CACHE_DIR)),
         .lsp_stdio => |opts| std.process.exit(try LspServer.run(init.io, init.gpa, .{

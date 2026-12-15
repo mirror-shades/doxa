@@ -84,6 +84,8 @@ Every way a program fails at run time is a *fault*: it writes one line to stderr
 | `int` or `byte` `+`, `-`, `*` or `**`, or unary `-`, whose result leaves the type: `int` overflow, `255 + 1`, `0 - 1` on a `byte`; `minInt // -1`; `@byte` of a number with no byte; `@int` of a float with no int | `Integer overflow at main.doxa:2:12` | 1 |
 | An array or string index out of bounds, read or written; an `@insert` or `@remove` index out of bounds | `Index out of bounds at main.doxa:5:9: index 7, length 3` | 1 |
 | `@pop` of an empty array | `Pop from an empty array at main.doxa:6:5` | 1 |
+| A dynamic array converted to a fixed array of a different length | `Array length mismatch at main.doxa:5:9: expected 3, got 2` | 1 |
+| A fixed array lent to a dynamic `^` parameter whose callee changed its length ([alias](alias.md)) | `Lent fixed array changed length at main.doxa:9:5: expected 3, got 4` | 1 |
 | `@int`, `@float` or `@byte` of text that names no such number | `Not a valid int at main.doxa:2:14: "abc"` | 1 |
 | The system has no memory left for an allocation | `Out of memory` (no location: see below) | 1 |
 | The program's stack runs out (recursion too deep) | `Stack overflow` (no location: see below) | 1 |

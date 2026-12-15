@@ -14,6 +14,11 @@ pub const STD_ERROR_HANDLE: DWORD = @bitCast(@as(i32, -12));
 pub extern "kernel32" fn SetThreadStackGuarantee(StackSizeInBytes: *u32) callconv(.winapi) BOOL;
 pub extern "kernel32" fn SetUnhandledExceptionFilter(filter: ?*const fn (*std.os.windows.EXCEPTION_POINTERS) callconv(.winapi) c_long) callconv(.winapi) ?*const anyopaque;
 
+/// Adds `HandlerRoutine` to the console's control-event handlers, which run
+/// newest first on a thread of their own until one returns TRUE
+/// (`exit_hooks.installTerminationHandlers`).
+pub extern "kernel32" fn SetConsoleCtrlHandler(HandlerRoutine: ?*const fn (DWORD) callconv(.winapi) BOOL, Add: BOOL) callconv(.winapi) BOOL;
+
 pub extern "kernel32" fn GetStdHandle(nStdHandle: DWORD) callconv(.winapi) HANDLE;
 
 pub extern "kernel32" fn WriteFile(

@@ -100,7 +100,7 @@ const Script = struct {
             const broken = try script.build();
             defer broken.deinit(script.gpa);
             if (broken.succeeded()) try script.failure.note("the build with a broken src/lib.doxa succeeded", .{});
-            const diagnostic = "Cannot access field on non-struct type String";
+            const diagnostic = "Cannot access field on non-struct type string";
             if (std.mem.indexOf(u8, broken.stderr, diagnostic) == null) {
                 try script.failure.note("its stderr lacks `{s}`", .{diagnostic});
             }

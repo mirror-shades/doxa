@@ -60,6 +60,33 @@ pub const expected_by_value_b008_nested_results = [_]print_result{
     .{ .value = "1 1" },
 };
 
+pub const expected_function_names_results = [_]print_result{
+    .{ .value = "3 7 10" },
+    .{ .value = "hi!" },
+    .{ .value = "[1, 2]" },
+    .{ .value = "8 10 12" },
+    .{ .value = "function" },
+};
+
+pub const expected_alias_fixed_loans_results = [_]print_result{
+    .{ .value = "[2, 4, 6] [10, 4, 6, 8, 2]" },
+    .{ .value = "[[7, 2], [3, 9]]" },
+    .{ .value = "[[0, 2], [3, 9]]" },
+};
+
+pub const expected_by_value_b080_results = [_]print_result{
+    .{ .value = "direct [1, 2, 3, 4]" },
+    .{ .value = "nested [1, 2, 3, 4]" },
+    .{ .value = "row [1, 2]" },
+    .{ .value = "struct 1 [1]" },
+    .{ .value = "lent global [1, 2, 3, 4]" },
+    .{ .value = "global receiver 1 [1]" },
+    .{ .value = "loan and row [1, 2]" },
+    .{ .value = "loan and whole [5, 6]" },
+    .{ .value = "receiver [1, 2]" },
+    .{ .value = "after [0, 2, 3, 4] [50, 2] [99, 6] [50, 2]" },
+};
+
 pub const expected_by_value_b039_results = [_]print_result{
     .{ .value = "0 1" },
 };
@@ -356,6 +383,31 @@ pub const expected_copy_free_return_results = [_]print_result{
     .{ .value = "3 4 9" },
     .{ .value = "4 5" },
     .{ .value = "2 y" },
+};
+
+pub const expected_fixed_array_intrinsics_results = [_]print_result{
+    .{ .value = "1 -1 1" },
+    .{ .value = "ABC ZBC" },
+};
+
+pub const expected_string_write_back_results = [_]print_result{
+    .{ .value = "ac [\"ac\", \"\"] d b 1" },
+    .{ .value = "left! right 1" },
+    .{ .value = "[\"yes\", \"no?\"]" },
+};
+
+pub const expected_each_borrow_string_results = [_]print_result{
+    .{ .value = "first+! first+!+!" },
+    .{ .value = "second+! second+!+!" },
+    .{ .value = "[\"first+!+!\", \"second+!+!\"]" },
+};
+
+pub const expected_dynamic_to_fixed_results = [_]print_result{
+    .{ .value = "[7, 2, 3] [1, 8, 3] [1, 2, 3]" },
+    .{ .value = "[\"a\", \"bc\"] 4" },
+    .{ .value = "5 2" },
+    .{ .value = "2 2 42" },
+    .{ .value = "[1, 8, 3]" },
 };
 
 pub const expected_fixed_struct_array_results = [_]print_result{
@@ -750,6 +802,19 @@ pub const expected_inline_zig_nested_arrays_results = [_]print_result{
     .{ .value = "bb ccc" },
     .{ .value = "6" },
     .{ .value = "42" },
+};
+
+pub const expected_inline_zig_tetra_arrays_results = [_]print_result{
+    .{ .value = "mask 5" },
+    .{ .value = "mask of empty 0" },
+    .{ .value = "mask of fixed 2" },
+    .{ .value = "alternate true false true" },
+    .{ .value = "alternate(0) has 0" },
+    .{ .value = "diagonal true false false true" },
+    .{ .value = "held 2" },
+    .{ .value = "flags false true of 2" },
+    .{ .value = "nonEmpty true false true false" },
+    .{ .value = "nonEmpty of empty .Empty" },
 };
 
 pub const expected_inline_zig_enums_results = [_]print_result{
@@ -1583,4 +1648,119 @@ pub const expected_bigfile_results = [_]peek_result{
     .{ .type = "string", .value = "\"hello\"" },
 
     .{ .type = "string", .value = "\"end\"" },
+};
+
+// `std.tui`'s headless stream (`std/tui/tui.zig`): what `enter` writes, and
+// what `leave` and the exit hook write.
+const tui_enter = "\x1b[?1049h\x1b[?25l\x1b[?2004h";
+const tui_restore = "\x18\x1b[?2026l\x1b[0m\x1b[?1006l\x1b[?1002l\x1b[?2004l\x1b[?25h\x1b[?1049l";
+
+pub const expected_tui_events_results = [_]print_result{
+    .{ .value = tui_enter ++ "\x1b[?1002h\x1b[?1006h" ++ tui_restore },
+    .{ .value = "key .Char 'h'" },
+    .{ .value = "key .Char 'i'" },
+    .{ .value = "key .Char 'a' ctrl" },
+    .{ .value = "key .Up '' ctrl" },
+    .{ .value = "key .Char 'x' alt" },
+    .{ .value = "key .Char 'a' shift ctrl" },
+    .{ .value = "key .Char 'A' shift alt" },
+    .{ .value = "key .F1 ''" },
+    .{ .value = "key .F5 ''" },
+    .{ .value = "key .Tab '' shift" },
+    .{ .value = "key .Enter ''" },
+    .{ .value = "key .Backspace ''" },
+    .{ .value = "key .Char '日'" },
+    .{ .value = "key .Char '本'" },
+    .{ .value = "paste 'one" },
+    .{ .value = "two'" },
+    .{ .value = "mouse .Left .Press 4,2" },
+    .{ .value = "mouse .Left .Release 4,2" },
+    .{ .value = "mouse .None .Move 9,5" },
+    .{ .value = "mouse .WheelDown .Press 0,0" },
+    .{ .value = "key .Escape ''" },
+    .{ .value = "the end of input, again" },
+};
+
+/// The whole screen of `tui_frames.doxa`, from an erase: the first present's
+/// frame, and the one after `repaint`.
+fn tuiWholeFrame(comptime title: []const u8) []const u8 {
+    return "\x1b[?2026h\x1b[?25l\x1b[0m\x1b[2J" ++
+        "\x1b[1;1H\x1b[1m" ++ title ++ "\x1b[1C\x1b[0;31m日本" ++
+        "\x1b[2;1H\x1b[39m┌──┐\x1b[3;1H│\x1b[2C│\x1b[4;1H└──┘" ++
+        "\x1b[24;79H\x1b[48;2;1;2;3m##" ++
+        "\x1b[3;2H\x1b[?25h\x1b[0m\x1b[?2026l";
+}
+
+pub const expected_tui_frames_results = [_]print_result{
+    .{
+        .value = tui_enter ++
+            tuiWholeFrame("Doxa") ++
+            // One cell changes; the cursor hides while it does.
+            "\x1b[?2026h\x1b[?25l\x1b[1;2H\x1b[1mO\x1b[3;2H\x1b[?25h\x1b[0m\x1b[?2026l" ++
+            // A present that changes nothing writes nothing; then `repaint`.
+            tuiWholeFrame("DOxa") ++
+            // `hideCursor`.
+            "\x1b[?2026h\x1b[?25l\x1b[?2026l" ++
+            tui_restore,
+    },
+    .{ .value = "text returned 4, the rest is 23 rows from row 1" },
+};
+
+pub const expected_tui_quiet_results = [_]print_result{
+    .{ .value = "screen 0x0" },
+    .{ .value = "text 3" },
+    .{ .value = "leave nothing" },
+    .{ .value = "present .NotOpenForWriting" },
+    .{ .value = "mouse .NotOpenForWriting" },
+    .{ .value = "poll .NotOpenForReading" },
+    .{ .value = "width 3 fit 6 0" },
+    .{ .value = "next 3 0 4" },
+    .{ .value = "previous 0 3 4" },
+    .{ .value = tui_enter ++ "\x1b[?2026h\x1b[?25l\x1b[0m\x1b[2J\x1b[?2026l" ++ tui_restore },
+    .{ .value = "screen 80x24" },
+    .{ .value = "poll nothing" },
+    .{ .value = "poll nothing" },
+    .{ .value = "mouse nothing" },
+};
+
+pub const expected_tui_layout_results = [_]print_result{
+    .{ .value = "cutTop(2) 0,0 10x2, rest 0,2 10x4" },
+    .{ .value = "cutBottom(1) 0,5 10x1, rest 0,2 10x3" },
+    .{ .value = "cutLeft(3) 0,2 3x3, rest 3,2 7x3" },
+    .{ .value = "cutRight(9) 3,2 7x3, rest 3,2 0x3" },
+    .{ .value = "cutTop(-1) 3,2 0x0, rest 3,2 0x3" },
+    .{ .value = "inset(1) 1,1 8x4" },
+    .{ .value = "inset(4) 4,3 2x0" },
+    .{ .value = "inset(-2) -2,-2 14x10" },
+    .{ .value = "center(4, 2) 3,2 4x2" },
+    .{ .value = "center(40, 9) 0,0 10x6" },
+    .{ .value = "rows(3) [0,0 4x3, 0,3 4x3, 0,6 4x4]" },
+    .{ .value = "columns(3) [0,0 26x1, 26,0 27x1, 53,0 27x1]" },
+    .{ .value = "columns(4) [0,0 0x1, 0,0 1x1, 1,0 1x1, 2,0 1x1]" },
+    .{ .value = "columns(4) [0,0 1x1, 1,0 2x1, 3,0 1x1, 4,0 2x1]" },
+    .{ .value = "rows(0) [], columns(-1) []" },
+    .{ .value = "contains true true false false false" },
+    .{ .value = "hollow inset(0) 5,5 0x0" },
+    .{ .value = "hollow inset(-1) 4,4 2x2" },
+    .{ .value = "hollow center(2, 2) 5,5 0x0" },
+    .{ .value = "hollow contains false false" },
+    .{ .value = "hollow cutBottom(3) 5,5 -4x0, rest 5,5 -4x0" },
+};
+
+pub const expected_tui_styles_results = [_]print_result{
+    .{
+        .value = tui_enter ++
+            "\x1b[?2026h\x1b[?25l\x1b[0m\x1b[2J" ++
+            // Each attribute alone, all six, then none: an attribute that
+            // turns off resets first.
+            "\x1b[1;1H\x1b[1mB\x1b[0;2mD\x1b[0;3mI\x1b[0;4mU\x1b[0;7mR\x1b[0;9mS\x1b[1;2;3;4;7ma\x1b[0mp" ++
+            // A named color, a bright one, palette entries (one clamped),
+            // 24-bit color (one clamped), gray, and the default.
+            "\x1b[2;1H\x1b[31mr\x1b[39;104mb\x1b[38;5;200;49mi\x1b[39;40mk" ++
+            "\x1b[38;2;255;0;128;49mc\x1b[39;48;2;1;2;3mg\x1b[90;49my\x1b[39md" ++
+            // The five borders.
+            "\x1b[3;1H┌─┐╔═╗╭─╮┏━┓+-+\x1b[4;1H└─┘╚═╝╰─╯┗━┛+-+" ++
+            "\x1b[?2026l" ++
+            tui_restore,
+    },
 };

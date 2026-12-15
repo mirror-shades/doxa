@@ -35,7 +35,7 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             getLocationFromBase(expr.base),
             ErrorCode.INVALID_CONDITION_TYPE,
             "Condition must be tetra, got {s}",
-            .{@tagName(condition_type.base)},
+            .{try helpers.typeSpelling(self, condition_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -255,7 +255,7 @@ fn checkQuantifier(
             getLocationFromBase(expr.base),
             ErrorCode.INVALID_ARRAY_TYPE,
             "{s} requires array type, got {s}",
-            .{ quantifierTitle(kind), @tagName(array_type.base) },
+            .{ quantifierTitle(kind), try helpers.typeSpelling(self, array_type) },
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -267,7 +267,7 @@ fn checkQuantifier(
             getLocationFromBase(expr.base),
             ErrorCode.INVALID_CONDITION_TYPE,
             "{s} condition must be tetra, got {s}",
-            .{ quantifierTitle(kind), @tagName(condition_type.base) },
+            .{ quantifierTitle(kind), try helpers.typeSpelling(self, condition_type) },
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -285,7 +285,7 @@ pub fn assertExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Type
             getLocationFromBase(expr.base),
             ErrorCode.INVALID_CONDITION_TYPE,
             "Assert condition must be tetra, got {s}",
-            .{@tagName(condition_type.base)},
+            .{try helpers.typeSpelling(self, condition_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -408,7 +408,7 @@ pub fn rangeExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
             getLocationFromBase(expr.base),
             ErrorCode.RANGE_REQUIRES_NUMERIC_OPERANDS,
             "Range start value must be numeric, got {s}",
-            .{@tagName(start_type.base)},
+            .{try helpers.typeSpelling(self, start_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -420,7 +420,7 @@ pub fn rangeExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
             getLocationFromBase(expr.base),
             ErrorCode.RANGE_REQUIRES_NUMERIC_OPERANDS,
             "Range end value must be numeric, got {s}",
-            .{@tagName(end_type.base)},
+            .{try helpers.typeSpelling(self, end_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;

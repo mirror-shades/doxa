@@ -1,0 +1,84 @@
+# A Doxa struct crosses into Zig as a parameter (plan/inline-zig-structs.md,
+# plan/c-header-wrapping.md step 3): the emitter reads each leaf field, the
+# wrapper reassembles the Zig mirror, and every leaf is borrowed for the call.
+enum Level { Low, High }
+
+struct Inner {
+    public level :: Level,
+    public weight :: float,
+}
+
+# Same-typed fields with distinct values, read by name, so a field landing in
+# its neighbour's place cannot pass.
+struct Order {
+    public a :: int,
+    public b :: int,
+    public c :: int,
+}
+
+struct Job {
+    public name :: string,
+    # Private: the struct is declared beside the `zig` block, so the wrapper
+    # reads it on this file's behalf.
+    secret :: int,
+    public tags :: string[],
+    public ok :: tetra,
+    public flag :: byte,
+    public inner :: Inner,
+    public order :: Order,
+
+    public function make(secret :: int) returns Job {
+        return $Job {
+            name is "build",
+            secret is secret,
+            tags is ["ab", "c"],
+            ok is both,
+            flag is 2,
+            inner is $Inner { level is Level.High, weight is 2.5 },
+            order is $Order { a is 1, b is 2, c is 3 },
+        }
+    }
+}
+
+# A struct with no fields crosses as no argument at all.
+struct Empty {}
+
+zig Z {
+    pub fn describe(j: DoxaStruct_Job) i64 {
+        var n: i64 = j.secret;
+        n += @intCast(j.name.len);
+        for (j.tags) |tag| n += @intCast(tag.len * 100);
+        if (j.ok) n += 1000;
+        n += @as(i64, j.flag) * 10000;
+        n += j.inner.level * 100000;
+        if (j.inner.weight == 2.5) n += 1000000;
+        return n;
+    }
+    pub fn order(o: DoxaStruct_Order) i64 {
+        return o.a * 100 + o.b * 10 + o.c;
+    }
+    pub fn between(before: i64, o: DoxaStruct_Order, after: []const u8) i64 {
+        return before + order(o) + @as(i64, @intCast(after.len)) * 1000;
+    }
+    pub fn swap(o: DoxaStruct_Order) DoxaStruct_Order {
+        return .{ .a = o.c, .b = o.b, .c = o.a };
+    }
+    pub fn label(j: DoxaStruct_Job) []const u8 {
+        return j.name;
+    }
+    pub fn around(a: i64, e: DoxaStruct_Empty, b: i64) i64 {
+        _ = e;
+        return a * 10 + b;
+    }
+}
+
+const job is Job.make(4)
+@print("{Z.describe(job)}\n")
+@print("{Z.order(job.order)} {Z.order($Order { a is 7, b is 8, c is 9 })}\n")
+@print("{Z.between(5, job.order, "xy")}\n")
+const swapped is Z.swap(job.order)
+@print("{swapped.a} {swapped.b} {swapped.c}\n")
+@print("{Z.label(job)}\n")
+@print("{Z.around(2, $Empty {}, 3)}\n")
+# The argument is borrowed: the caller's struct is unchanged.
+@print("{job.order.a} {job.tags}\n")

@@ -26,8 +26,16 @@ pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
     }
 
     const callee_type = try infer_type.inferTypeFromExpr(self, function_call.callee);
+    if (callee_type.base == .Error) {
+        type_info.* = .{ .base = .Error };
+        return;
+    }
     if (callee_type.base == .Function) {
-        if (callee_type.function_type) |func_type| {
+        const signature = (try calledSignature(self, function_call.callee, callee_type.function_type)) orelse {
+            type_info.* = .{ .base = .Error };
+            return;
+        };
+        if (signature) |func_type| {
             if (!try validateFunctionCallArguments(self, expr, function_call.arguments, func_type)) return;
             type_info.* = func_type.return_type.*;
         } else {
@@ -45,11 +53,34 @@ pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
             getLocationFromBase(expr.base),
             ErrorCode.INVALID_FUNCTION_CALL,
             "Cannot call non-function type {s}",
-            .{@tagName(callee_type.base)},
+            .{try helpers.typeSpelling(self, callee_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
     }
+}
+
+/// The signature a call through `callee`, typed `as_typed`, is checked
+/// against. A call names the function it calls: by its own name, or through
+/// a `const` bound to it, which is checked against that function's own
+/// signature, so what analysis learned of its body applies. A `var` may hold
+/// another function by the time of the call, and a function value has no
+/// other way to be called: that is reported, and null returned.
+fn calledSignature(self: *SemanticAnalyzer, callee: *ast.Expr, as_typed: ?*ast.FunctionType) SemanticError!??*ast.FunctionType {
+    const target = (try names.functionNamed(self, callee)) orelse {
+        self.reporter.reportCompileError(
+            getLocationFromBase(callee.base),
+            ErrorCode.INVALID_FUNCTION_CALL,
+            "A function value cannot be called: call the function by its name, or bind it with `const`, which names that one function",
+            .{},
+        );
+        self.fatal_error = true;
+        return null;
+    };
+    const resolved = self.resolutions.get(callee.base.id);
+    if (resolved != null and (resolved.? == .function or resolved.? == .zig_function)) return as_typed;
+    try names.retarget(self, callee, target);
+    return (try names.signatureOf(self, target)) orelse as_typed;
 }
 
 pub fn internalCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
@@ -89,11 +120,15 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
             type_info.base = .Nothing;
             return type_info;
         }
-        if (!try validateFunctionCallArguments(self, expr, arguments, function_type.function_type.?)) {
+        const signature = (try calledSignature(self, callee, function_type.function_type)) orelse {
+            type_info.* = .{ .base = .Error };
+            return type_info;
+        };
+        if (!try validateFunctionCallArguments(self, expr, arguments, signature.?)) {
             type_info.base = .Nothing;
             return type_info;
         }
-        type_info.* = function_type.function_type.?.return_type.*;
+        type_info.* = signature.?.return_type.*;
         return type_info;
     }
 
@@ -196,7 +231,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
                 getLocationFromBase(expr.base),
                 ErrorCode.CANNOT_CALL_METHOD_ON_TYPE,
                 "Cannot call method '{s}' on type {s}",
-                .{ method_name, @tagName(object_type.base) },
+                .{ method_name, try helpers.typeSpelling(self, object_type) },
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -206,6 +241,9 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
 }
 
 pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, arguments: []const ast.CallArgument, func_type: *const ast.FunctionType) SemanticError!bool {
+    // Every call to a Doxa body reaches here: the caller writes the
+    // globals its callee writes.
+    try effects.call(self, func_type);
     const expected_arg_count: usize = func_type.params.len;
     var provided_arg_count: usize = 0;
     var has_placeholders: bool = false;
@@ -346,7 +384,7 @@ pub fn checkAliasArgument(self: *SemanticAnalyzer, arg: *ast.Expr, signature: *c
     // `Undefined variable`.
     const target = self.getStoreTarget(arg.base.id) orelse return true;
     const lent_to: ParamRef = .{ .signature = signature, .index = @intCast(index) };
-    if (helpers.typesEqual(self, target.slot, param)) {
+    if (helpers.typesEqual(self, target.slot, param) and helpers.fixedLengthsAgree(self, target.slot, param)) {
         // Lending a union `^` parameter on: it preserves its member only if
         // the parameter it is lent to does.
         if (self.union_alias_params.get(target.storage)) |from| {
@@ -356,7 +394,7 @@ pub fn checkAliasArgument(self: *SemanticAnalyzer, arg: *ast.Expr, signature: *c
     }
     if (param.base == .Union and target.slot.base != .Union) {
         for (param.union_type.?.types) |member| {
-            if (!helpers.typesEqual(self, target.slot, member)) continue;
+            if (!helpers.typesEqual(self, target.slot, member) or !helpers.fixedLengthsAgree(self, target.slot, member)) continue;
             try self.member_loans.append(self.allocator, .{ .param = lent_to, .location = getLocationFromBase(arg.base) });
             return true;
         }

@@ -78,6 +78,12 @@ pub const TargetTriple = struct {
         return false;
     }
 
+    /// WebAssembly, which keeps no return addresses a program can read. A
+    /// native build is never one, so the cross triple's arch decides.
+    pub fn isWasm(self: TargetTriple) bool {
+        return std.mem.startsWith(u8, self.triple, "wasm");
+    }
+
     /// Append `-target <triple>` to `args`. Native builds still pass an
     /// explicit host triple so the bundled Zig resolves its own C runtime
     /// objects instead of the host's; some host `crt1.o` files carry

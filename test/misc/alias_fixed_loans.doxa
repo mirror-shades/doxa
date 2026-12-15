@@ -1,0 +1,39 @@
+# B082: a fixed array may be lent to a dynamic `^` parameter. Its elements
+# are written back; its length is checked when the call returns.
+function double(^xs :: int[]) {
+    for i while i < @length(xs) do i += 1 {
+        xs[i] is xs[i] * 2
+    }
+}
+
+function swapEnds(^xs :: int[]) {
+    const last is @length(xs) - 1
+    const first is xs[0]
+    xs[0] is xs[last]
+    xs[last] is first
+}
+
+function markCorners(^m :: int[][]) {
+    m[0][0] is 7
+    const r is @length(m) - 1
+    m[r][@length(m[r]) - 1] is 9
+}
+
+function zeroFirst(^m :: int[2][2]) {
+    m[0][0] is 0
+}
+
+entry function main() {
+    var three :: int[3] is [1, 2, 3]
+    var five :: int[5] is [1, 2, 3, 4, 5]
+    double(^three)
+    double(^five)
+    swapEnds(^five)
+    @print("{three} {five}\n")
+
+    var grid :: int[2][2] is [[1, 2], [3, 4]]
+    markCorners(^grid)
+    @print("{grid}\n")
+    zeroFirst(^grid)
+    @print("{grid}\n")
+}

@@ -1,0 +1,47 @@
+# The calls that do nothing, and the ones that need a session, outside one and
+# in one. Text is measured with no session at all.
+import tui from @std()
+import zerr from @std()
+
+function outcome(result :: nothing | zerr.ZigError) returns string {
+    result as zerr.ZigError then return "{result}" else {}
+    return "nothing"
+}
+
+function polled(result :: tui.Event[] | nothing | zerr.ZigError) returns string {
+    result as tui.Event[] then return "{@length(result)} events" else {}
+    result as zerr.ZigError then return "{result}" else {}
+    return "nothing"
+}
+
+entry function main() {
+    const outside is tui.screen()
+    @print("screen {outside.width}x{outside.height}\n")
+    @print("text {tui.text(3, 0, "abc", tui.Style.plain())}\n")
+    tui.clear()
+    tui.repaint()
+    @print("leave {outcome(tui.leave())}\n")
+    @print("present {outcome(tui.present())}\n")
+    @print("mouse {outcome(tui.mouse(true))}\n")
+    @print("poll {polled(tui.poll(0))}\n")
+    @print("width {tui.width("a日\u{301}")} fit {tui.fit("日本語", 5)} {tui.fit("ab", -1)}\n")
+    @print("next {tui.nextBoundary("e\u{301}x", 0)} {tui.nextBoundary("e\u{301}x", -4)} {tui.nextBoundary("e\u{301}x", 9)}\n")
+    @print("previous {tui.previousBoundary("e\u{301}x", 3)} {tui.previousBoundary("e\u{301}x", 4)} {tui.previousBoundary("e\u{301}x", 9)}\n")
+
+    # A second `enter` does nothing: the stream holds one enter sequence.
+    tui.enter()
+    tui.enter()
+    const inside is tui.screen()
+    tui.present()
+    var lines :: string[]
+    @push(lines, "screen {inside.width}x{inside.height}")
+    @push(lines, "poll {polled(tui.poll(-1))}")
+    @push(lines, "poll {polled(tui.poll(0))}")
+    @push(lines, "mouse {outcome(tui.mouse(false))}")
+    tui.leave()
+    tui.leave()
+    @print("\n")
+    each line in lines {
+        @print("{line}\n")
+    }
+}

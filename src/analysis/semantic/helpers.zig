@@ -15,6 +15,7 @@ const HIRType = HIRTypeModule.HIRType;
 const StructId = HIRTypeModule.StructId;
 const names = @import("names.zig");
 const infer_type = @import("infer_type.zig");
+const type_spelling = @import("../../common/type_spelling.zig");
 
 /// The resolved identity of a named type, or null for an anonymous one.
 fn refOf(type_info: *const ast.TypeInfo) ?TypeRef {
@@ -83,44 +84,64 @@ pub fn typesEqual(self: *const SemanticAnalyzer, a: *const ast.TypeInfo, b: *con
     }
 }
 
-/// The name a diagnostic shows for a type.
-pub fn typeLabel(type_info: *const ast.TypeInfo) []const u8 {
-    if (type_info.custom_type) |custom| return custom.displayName();
-    return @tagName(type_info.base);
+/// The length of a fixed array dimension, or null for a dynamic one, as the
+/// storage is laid out (`type_lowering`).
+fn fixedLength(type_info: *const ast.TypeInfo) ?usize {
+    return if (type_info.array_storage == .fixed) type_info.array_size else null;
 }
 
-/// `type_info` as a program writes it: `int`, `Point[]`, `int | string`.
-/// Allocated in the analysis allocator, which outlives every diagnostic.
-pub fn typeSpelling(self: *const SemanticAnalyzer, type_info: *const ast.TypeInfo) ![]const u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
-    try writeTypeSpelling(self, &out, type_info);
-    return out.toOwnedSlice(self.allocator);
-}
-
-fn writeTypeSpelling(self: *const SemanticAnalyzer, out: *std.ArrayListUnmanaged(u8), type_info: *const ast.TypeInfo) !void {
-    if (type_info.custom_type) |custom| return out.appendSlice(self.allocator, custom.displayName());
-    switch (type_info.base) {
+/// Whether storage of type `a` can be lent to a `^` parameter of type `b`,
+/// two types `typesEqual` already matched: no array dimension is fixed in
+/// both with two lengths. `typesEqual` compares only elements. A fixed array
+/// may be lent to a dynamic parameter, and comes back with its length
+/// checked; two fixed lengths that differ are known now (docs/alias.md).
+pub fn fixedLengthsAgree(self: *const SemanticAnalyzer, a: *const ast.TypeInfo, b: *const ast.TypeInfo) bool {
+    switch (a.base) {
         .Array => {
-            if (type_info.array_type) |element| try writeTypeSpelling(self, out, element) else try out.appendSlice(self.allocator, "nothing");
-            try out.appendSlice(self.allocator, "[]");
+            if (b.base != .Array) return true;
+            if (fixedLength(a)) |la| if (fixedLength(b)) |lb| if (la != lb) return false;
+            const ea = a.array_type orelse return true;
+            const eb = b.array_type orelse return true;
+            return fixedLengthsAgree(self, ea, eb);
         },
-        .Union => for ((type_info.union_type orelse return).types, 0..) |member, i| {
-            if (i > 0) try out.appendSlice(self.allocator, " | ");
-            try writeTypeSpelling(self, out, member);
+        .Union => {
+            const ua = a.union_type orelse return true;
+            const ub = b.union_type orelse return true;
+            for (ua.types) |am| {
+                for (ub.types) |bm| {
+                    if (typesEqual(self, am, bm) and fixedLengthsAgree(self, am, bm)) break;
+                } else return false;
+            }
+            return true;
         },
-        else => for (@tagName(type_info.base)) |c| try out.append(self.allocator, std.ascii.toLower(c)),
+        else => return true,
     }
 }
 
-/// The names a diagnostic shows for two types it compares. Two distinct types
-/// that share a declared name (`a.Node`, `b.Node`) are told apart by the
-/// stable names of the modules that declare them.
+/// `type_info` as a program writes it: `int`, `Point[]`, `int[3][2]`,
+/// `int | string` (`type_spelling`). Allocated in the analysis allocator,
+/// which outlives every diagnostic.
+pub fn typeSpelling(self: *const SemanticAnalyzer, type_info: *const ast.TypeInfo) ![]const u8 {
+    return type_spelling.alloc(self.allocator, type_info);
+}
+
+/// `typeSpelling`, for a report that cannot fail: out of memory, the type's
+/// keyword alone.
+pub fn typeName(self: *const SemanticAnalyzer, type_info: *const ast.TypeInfo) []const u8 {
+    return typeSpelling(self, type_info) catch type_spelling.baseKeyword(type_info.base);
+}
+
+/// The names a diagnostic shows for two types it compares, as a program
+/// spells them. Two distinct types that share a declared name (`a.Node`,
+/// `b.Node`) are told apart by the stable names of the modules that declare
+/// them.
 pub fn typeLabels(self: *const SemanticAnalyzer, a: *const ast.TypeInfo, b: *const ast.TypeInfo) !struct { []const u8, []const u8 } {
-    const plain = .{ typeLabel(a), typeLabel(b) };
-    const ref_a = refOf(a) orelse return plain;
-    const ref_b = refOf(b) orelse return plain;
-    if (ref_a.eql(ref_b) or !std.mem.eql(u8, ref_a.name, ref_b.name)) return plain;
-    return .{ try qualifiedLabel(self, ref_a), try qualifiedLabel(self, ref_b) };
+    const ref_a = refOf(a);
+    const ref_b = refOf(b);
+    if (ref_a != null and ref_b != null and !ref_a.?.eql(ref_b.?) and std.mem.eql(u8, ref_a.?.name, ref_b.?.name)) {
+        return .{ try qualifiedLabel(self, ref_a.?), try qualifiedLabel(self, ref_b.?) };
+    }
+    return .{ try typeSpelling(self, a), try typeSpelling(self, b) };
 }
 
 fn qualifiedLabel(self: *const SemanticAnalyzer, ref: TypeRef) ![]const u8 {
@@ -569,16 +590,48 @@ pub fn structIdFromTypeInfo(self: *SemanticAnalyzer, ti: *const ast.TypeInfo) !?
 /// Whether an array in `t` still lacks the element type an empty literal takes
 /// from its context: `[]`, or `[[]]` at any depth.
 /// What, if anything, keeps `t` from being a type codegen can lower.
-pub const Incompleteness = enum { complete, array_element, named, union_members };
+pub const Incompleteness = enum {
+    complete,
+    array_element,
+    fixed_row,
+    fixed_member,
+    named,
+    union_members,
+
+    pub fn storageError(self: Incompleteness) ?[]const u8 {
+        return switch (self) {
+            .fixed_row => "a dynamic array cannot store fixed rows; use dynamic rows or a fully fixed array",
+            .fixed_member => "a union cannot store a fixed array; use a dynamic array member",
+            else => null,
+        };
+    }
+};
+
+/// A declared destination may never be read. Check it here as well as
+/// checking inferred expression types when analysis finishes.
+pub fn checkArrayStorage(self: *SemanticAnalyzer, t: *const ast.TypeInfo, location: ?Reporting.Location) ErrorList!void {
+    const message = incompleteness(t).storageError() orelse return;
+    self.reporter.reportCompileError(location, ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{message});
+    self.fatal_error = true;
+    return error.TypeMismatch;
+}
 
 pub fn incompleteness(t: *const ast.TypeInfo) Incompleteness {
     return switch (t.base) {
-        .Array => incompleteness(t.array_type orelse return .array_element),
+        .Array => blk: {
+            const element = t.array_type orelse return .array_element;
+            // Dynamic arrays of arrays store pointers to headers. A fixed
+            // row has no header and cannot occupy one of those slots.
+            if (t.array_storage != .fixed and element.base == .Array and element.array_storage == .fixed) return .fixed_row;
+            break :blk incompleteness(element);
+        },
         .Custom, .Enum => if (t.custom_type == null) .named else .complete,
         .Union => {
             const u = t.union_type orelse return .union_members;
             if (u.types.len == 0) return .union_members;
             for (u.types) |member| {
+                // The runtime copies and renders an array payload by header.
+                if (member.base == .Array and member.array_storage == .fixed) return .fixed_member;
                 const member_state = incompleteness(member);
                 if (member_state != .complete) return member_state;
             }
@@ -759,7 +812,7 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
                                 span.location,
                                 ErrorCode.TYPE_MISMATCH,
                                 "Type mismatch: expected union ({s}), got member of kind {s}",
-                                .{ listed, typeLabel(act_m) },
+                                .{ listed, try typeSpelling(self, act_m) },
                             );
                             self.fatal_error = true;
                             return;
@@ -777,7 +830,7 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
                     span.location,
                     ErrorCode.TYPE_MISMATCH,
                     "Type mismatch: expected union ({s}), got {s}",
-                    .{ listed, typeLabel(actual) },
+                    .{ listed, try typeSpelling(self, actual) },
                 );
                 self.fatal_error = true;
                 return;
@@ -794,6 +847,15 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
             "{s} is not assignable to type {s}; use 'as' or 'match' to narrow the union",
             try typeLabels(self, actual, expected),
         );
+        self.fatal_error = true;
+        return;
+    }
+
+    if (expected.base == .Array and actual.base == .Array and
+        expected.array_storage == .fixed and actual.array_storage == .fixed and
+        expected.array_size != actual.array_size)
+    {
+        self.reporter.reportCompileError(span.location, ErrorCode.TYPE_MISMATCH, "Array length mismatch: expected {d}, got {d}", .{ expected.array_size.?, actual.array_size.? });
         self.fatal_error = true;
         return;
     }
@@ -951,7 +1013,7 @@ fn unionLabel(self: *SemanticAnalyzer, union_type: *const ast.UnionType) ![]u8 {
     var list: std.ArrayListUnmanaged(u8) = .empty;
     for (union_type.types, 0..) |m, i| {
         if (i > 0) try list.appendSlice(self.allocator, " | ");
-        try list.appendSlice(self.allocator, typeLabel(m));
+        try list.appendSlice(self.allocator, try typeSpelling(self, m));
     }
     return list.toOwnedSlice(self.allocator);
 }

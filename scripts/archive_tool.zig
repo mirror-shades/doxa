@@ -3,7 +3,6 @@ const std = @import("std");
 const usage_text =
     \\Usage:
     \\  archive_tool unpack-zig-dep <archive> <dest-lib-dir>
-    \\  archive_tool compress-releases --cwd <prefix-dir> <target-dir> [<target-dir> ...]
 ;
 
 /// Marks a `lib/zig` tree as fully extracted. Written only after the extractor
@@ -19,12 +18,10 @@ fn fatal(comptime fmt: []const u8, args: anytype) noreturn {
 fn runCommand(
     io: std.Io,
     argv: []const []const u8,
-    cwd: []const u8,
 ) !void {
     var child = try std.process.spawn(io, .{
         .argv = argv,
         .expand_arg0 = .expand,
-        .cwd = .{ .path = cwd },
         .stdout = .inherit,
         .stderr = .inherit,
     });
@@ -39,23 +36,26 @@ fn runCommand(
     }
 }
 
-fn runAnyCommand(
-    io: std.Io,
-    candidates: []const []const []const u8,
-    cwd: ?[]const u8,
-) !void {
-    const effective_cwd = cwd orelse ".";
-    for (candidates) |candidate| {
-        runCommand(io, candidate, effective_cwd) catch |err| switch (err) {
-            error.FileNotFound => continue,
-            else => return err,
-        };
-        return;
-    }
-    return error.FileNotFound;
+fn checkToolchain(io: std.Io, dir: std.Io.Dir, is_zip: bool) !void {
+    try dir.access(io, if (is_zip) "zig.exe" else "zig", .{});
+    try dir.access(io, "lib/std/std.zig", .{});
+    try dir.access(io, "LICENSE", .{});
+}
+
+fn alreadyExtracted(io: std.Io, lib: std.Io.Dir, archive_name: []const u8, is_zip: bool) !bool {
+    var dir = try lib.openDir(io, "zig", .{});
+    defer dir.close(io);
+    var buffer: [std.Io.Dir.max_name_bytes]u8 = undefined;
+    const name = try dir.readFile(io, extraction_sentinel, &buffer);
+    if (!std.mem.eql(u8, name, archive_name)) return false;
+    try checkToolchain(io, dir, is_zip);
+    return true;
 }
 
 fn unpackZigDependency(io: std.Io, allocator: std.mem.Allocator, archive_path: []const u8, destination_lib_dir: []const u8) !void {
+    const is_zip = std.mem.endsWith(u8, archive_path, ".zip");
+    if (!is_zip and !std.mem.endsWith(u8, archive_path, ".tar.xz")) return error.UnsupportedArchiveFormat;
+    const archive_name = std.fs.path.basename(archive_path);
     const cwd = std.Io.Dir.cwd();
     // The whole path: on a fresh output directory nothing above `lib` exists
     // yet, since the target's binary may not have been installed first.
@@ -66,31 +66,18 @@ fn unpackZigDependency(io: std.Io, allocator: std.mem.Allocator, archive_path: [
     // archive's versioned folder and renaming it afterwards. On Windows the
     // rename of a freshly written ~20k-file tree is transiently denied by
     // antivirus/indexers, which made repeated builds fail until the lock
-    // cleared. The sentinel tells a complete tree from one interrupted
-    // mid-extraction, so only the latter is cleaned up and redone.
-    if (destination_dir.openDir(io, "zig", .{})) |zig_dir_handle| {
-        var zig_dir = zig_dir_handle;
-        defer zig_dir.close(io);
-        if (zig_dir.access(io, extraction_sentinel, .{})) |_| {
-            return;
-        } else |err| switch (err) {
-            error.FileNotFound => {},
-            else => return err,
-        }
-    } else |err| switch (err) {
-        error.FileNotFound => {},
+    // cleared. Reuse only a complete tree from the requested archive.
+    const ready = alreadyExtracted(io, destination_dir, archive_name, is_zip) catch |err| switch (err) {
+        error.FileNotFound => false,
         else => return err,
-    }
+    };
+    if (ready) return;
 
     try destination_dir.deleteTree(io, "zig");
     destination_dir.createDir(io, "zig", .default_dir) catch |err| switch (err) {
         error.PathAlreadyExists => {},
         else => return err,
     };
-
-    const is_zip = std.mem.endsWith(u8, archive_path, ".zip");
-    const is_tar_xz = std.mem.endsWith(u8, archive_path, ".tar.xz");
-    if (!is_zip and !is_tar_xz) return error.UnsupportedArchiveFormat;
 
     const zig_dir_path = try std.fs.path.join(allocator, &.{ destination_lib_dir, "zig" });
     defer allocator.free(zig_dir_path);
@@ -105,17 +92,15 @@ fn unpackZigDependency(io: std.Io, allocator: std.mem.Allocator, archive_path: [
     } else {
         const tar_cmd = [_][]const u8{ "tar", "--strip-components=1", "-xf", archive_path, "-C", zig_dir_path };
         const bsdtar_cmd = [_][]const u8{ "bsdtar", "--strip-components=1", "-xf", archive_path, "-C", zig_dir_path };
-        try runAnyCommand(io, &[_][]const []const u8{
-            &tar_cmd,
-            &bsdtar_cmd,
-        }, null);
+        runCommand(io, &tar_cmd) catch |err| switch (err) {
+            error.FileNotFound => try runCommand(io, &bsdtar_cmd),
+            else => return err,
+        };
     }
 
-    // The sentinel must mean "the toolchain is actually here", so refuse to
-    // write it unless the extractor produced the compiler binary.
-    if (!try containsZigBinary(io, zig_dir)) return error.MissingZigBinary;
-    var sentinel = try zig_dir.createFile(io, extraction_sentinel, .{});
-    sentinel.close(io);
+    // A different target or version must never reuse the previous install.
+    try checkToolchain(io, zig_dir, is_zip);
+    try zig_dir.writeFile(io, .{ .sub_path = extraction_sentinel, .data = archive_name });
 }
 
 /// Extracts the zip at `archive_path` into `dest` without its top-level
@@ -188,54 +173,6 @@ fn unzipStripped(io: std.Io, archive_path: []const u8, dest: std.Io.Dir) !void {
     }
 }
 
-fn containsZigBinary(io: std.Io, zig_dir: std.Io.Dir) !bool {
-    for ([_][]const u8{ "zig", "zig.exe" }) |name| {
-        if (zig_dir.access(io, name, .{})) |_| return true else |err| switch (err) {
-            error.FileNotFound => {},
-            else => return err,
-        }
-    }
-    return false;
-}
-
-fn compressReleaseDir(
-    io: std.Io,
-    allocator: std.mem.Allocator,
-    cwd: []const u8,
-    target_dir_name: []const u8,
-) !void {
-    const zip_filename = try std.fmt.allocPrint(allocator, "{s}.zip", .{target_dir_name});
-    defer allocator.free(zip_filename);
-
-    var root_dir = try std.Io.Dir.cwd().openDir(io, cwd, .{});
-    defer root_dir.close(io);
-    root_dir.deleteFile(io, zip_filename) catch |err| switch (err) {
-        error.FileNotFound => {},
-        else => return err,
-    };
-
-    const seven_zip_cmd = [_][]const u8{ "7z", "a", "-tzip", "-mx=9", zip_filename, target_dir_name };
-    const zip_cmd = [_][]const u8{ "zip", "-r", "-q", zip_filename, target_dir_name };
-    try runAnyCommand(io, &[_][]const []const u8{
-        &seven_zip_cmd,
-        &zip_cmd,
-    }, cwd);
-}
-
-fn compressReleases(
-    io: std.Io,
-    allocator: std.mem.Allocator,
-    cwd: []const u8,
-    target_dirs: []const []const u8,
-) !void {
-    if (target_dirs.len == 0) {
-        return error.InvalidArgument;
-    }
-    for (target_dirs) |target_dir_name| {
-        try compressReleaseDir(io, allocator, cwd, target_dir_name);
-    }
-}
-
 pub fn main(init: std.process.Init) !void {
     const allocator = std.heap.page_allocator;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
@@ -248,16 +185,6 @@ pub fn main(init: std.process.Init) !void {
         if (args.len != 4) fatal("{s}", .{usage_text});
         unpackZigDependency(init.io, allocator, args[2], args[3]) catch |err| {
             fatal("unpack-zig-dep failed: {s}", .{@errorName(err)});
-        };
-        return;
-    }
-
-    if (std.mem.eql(u8, args[1], "compress-releases")) {
-        if (args.len < 5 or !std.mem.eql(u8, args[2], "--cwd")) {
-            fatal("{s}", .{usage_text});
-        }
-        compressReleases(init.io, allocator, args[3], args[4..]) catch |err| {
-            fatal("compress-releases failed: {s}", .{@errorName(err)});
         };
         return;
     }

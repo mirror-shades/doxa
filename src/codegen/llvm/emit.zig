@@ -51,12 +51,8 @@ pub const Emitter = struct {
     fault: ?[]const u8 = null,
     /// Debug metadata, unless `--strip`.
     debug: ?debug.Debug = null,
-    /// Every function keeps a frame record (`"frame-pointer"="non-leaf"`):
-    /// the platform ABI requires it on Darwin, where unwinders, profilers
-    /// and the runtime's backtrace walk the frame-pointer chain. Clang sets
-    /// the same for C there. Elsewhere it is off: it cost a call-bound
-    /// benchmark about 5% (`plan/diagnostics-follow-up.md` step 7).
-    frame_pointers: bool = false,
+    /// What the target's code generation allows.
+    target: Target,
     /// What `--instrument=` asks the program to count.
     instrument: instrument.Members = .{},
     /// The instrumented sites, one `.profmap` line each, numbered by their
@@ -64,12 +60,27 @@ pub const Emitter = struct {
     sites: std.Io.Writer.Allocating,
     site_count: u32 = 0,
 
+    /// The target traits the emitted IR depends on.
+    pub const Target = struct {
+        /// Every function keeps a frame record (`"frame-pointer"="non-leaf"`):
+        /// the platform ABI requires it on Darwin, where unwinders, profilers
+        /// and the runtime's backtrace walk the frame-pointer chain. Clang
+        /// sets the same for C there. Elsewhere it is off: it cost a
+        /// call-bound benchmark about 5% (`plan/diagnostics-follow-up.md`
+        /// step 7).
+        frame_pointers: bool,
+        /// The program can read a return address (`llvm.returnaddress`),
+        /// which `__doxa_enter` records so a backtrace stops at the entry.
+        /// WebAssembly keeps none, and has no frames for a backtrace to walk.
+        return_addresses: bool,
+    };
+
     const BoxKey = struct { group: bool, id: u32 };
     const FaultSiteKey = struct { kind: rt.FaultKind, module: ir.ModuleId, line: u32, column: u32 };
 
     /// `debug_options` asks for debug metadata (`-g`); without it the IR
     /// carries none. Without an `instrument` member it carries no counter.
-    pub fn init(alloc: std.mem.Allocator, module: *const ir.Module, debug_options: ?debug.Options, members: instrument.Members, frame_pointers: bool) !Emitter {
+    pub fn init(alloc: std.mem.Allocator, module: *const ir.Module, debug_options: ?debug.Options, members: instrument.Members, target: Target) !Emitter {
         const entry = module.functions[@intFromEnum(module.init)].span.module;
         const layout = try Layout.init(alloc, module);
         return .{
@@ -79,10 +90,17 @@ pub const Emitter = struct {
             .ranges = Ranges.init(alloc, module),
             .globals = std.Io.Writer.Allocating.init(alloc),
             .instrument = members,
-            .frame_pointers = frame_pointers,
+            .target = target,
             .sites = std.Io.Writer.Allocating.init(alloc),
             .debug = if (debug_options) |options| try debug.Debug.init(alloc, &module.program, layout, entry, options) else null,
         };
+    }
+
+    /// Whether a fault prints the program's frames: they carry lines only
+    /// under `-g`, and the walk stops at the entry only where `__doxa_enter`
+    /// can record its return address. Without it a fault prints its line.
+    pub fn backtraces(self: *const Emitter) bool {
+        return self.debug != null and self.target.return_addresses;
     }
 
     pub fn emit(self: *Emitter, w: *std.Io.Writer) Error!void {
@@ -103,7 +121,7 @@ pub const Emitter = struct {
         try w.writeAll(self.globals.written());
         if (self.uses_int_pow) try w.writeAll(int_pow);
         if (self.uses_byte_pow) try w.writeAll(byte_pow);
-        try w.writeAll(if (self.frame_pointers)
+        try w.writeAll(if (self.target.frame_pointers)
             "\nattributes #0 = { \"tune-cpu\"=\"generic\" \"frame-pointer\"=\"non-leaf\" }\n"
         else
             "\nattributes #0 = { \"tune-cpu\"=\"generic\" }\n");
@@ -142,7 +160,7 @@ pub const Emitter = struct {
     /// program's frames, which only then carry their lines.
     fn emitMain(self: *Emitter, w: *std.Io.Writer) Error!void {
         try w.writeAll("\ndefine void @doxa_program_main() #0 {\nentry:\n");
-        if (self.debug != null) try w.writeAll("  call void @doxa_enable_backtrace()\n");
+        if (self.backtraces()) try w.writeAll("  call void @doxa_enable_backtrace()\n");
         if (self.instrument.any()) {
             try w.print("  call void @doxa_instrument_register(ptr @.doxa.counts, i64 {d}, i64 {d})\n", .{ self.site_count, @as(i64, @bitCast(self.buildHash())) });
         }
@@ -157,7 +175,7 @@ pub const Emitter = struct {
     /// compiler's. It has no debug information of its own, so it shows no
     /// frame, and the entry is called out of line so it keeps its own.
     fn emitEnter(self: *Emitter, w: *std.Io.Writer) Error!void {
-        if (self.debug == null) return;
+        if (!self.backtraces()) return;
         const entry = self.module.entry orelse return;
         const sig = self.module.program.functions[@intFromEnum(entry)];
         const ret = layout_mod.returnType(sig.ret);
@@ -535,8 +553,7 @@ const prelude =
     \\declare i64 @doxa_find_array(ptr, i64)
     \\declare i64 @doxa_find_array_str(ptr, ptr, i64)
     \\declare void @doxa_fixed_structs_default(ptr, ptr, i64, ptr)
-    \\declare void @doxa_array_copy_to_fixed(ptr, ptr, ptr, i64, i64)
-    \\declare void @doxa_array_copy_to_fixed_structs(ptr, ptr, i64, i64)
+    \\declare void @doxa_array_copy_to_fixed(ptr, ptr, ptr, i64, i64, i64, ptr)
     \\declare ptr @doxa_struct_new(ptr, ptr)
     \\declare ptr @doxa_struct_clone(ptr, ptr)
     \\declare ptr @doxa_struct_clone_scalar(ptr, i64, ptr)

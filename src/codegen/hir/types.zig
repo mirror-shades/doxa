@@ -61,6 +61,20 @@ pub const HIRType = union(enum) {
         };
     }
 
+    /// The runtime walks an ArrayHeader at every dimension of the dynamic
+    /// side. Equal fixed inner types would instead hand it inline bytes.
+    pub fn hasDynamicForm(fixed: HIRType, dynamic: HIRType) bool {
+        if (fixed != .Array or fixed.Array.size == null) return false;
+        var a = fixed;
+        var b = dynamic;
+        while (a == .Array) {
+            if (b != .Array or b.Array.size != null) return false;
+            a = a.Array.element.*;
+            b = b.Array.element.*;
+        }
+        return a.eql(b);
+    }
+
     /// A value of this type is a `%DoxaValue` box naming its member.
     pub fn isBoxed(self: HIRType) bool {
         return self == .Union or self == .Group;

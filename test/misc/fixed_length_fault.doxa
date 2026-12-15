@@ -1,0 +1,3 @@
+var rows is [[1, 2], [3]]
+var matrix :: int[2][2] is rows
+@print("{matrix}\n")

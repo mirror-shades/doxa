@@ -168,7 +168,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         .array_clear => |u| try self.line("call void @doxa_array_clear(ptr {s})", .{self.name(u.operand)}),
         .array_slice => |a| try self.def(inst, "call ptr @doxa_array_slice(ptr {s}, ptr {s}, i64 {s}, i64 {s})", .{ self.name(a.arena), self.name(a.array), self.name(a.start), self.name(a.length) }),
         .array_concat => |a| try self.def(inst, "call ptr @doxa_array_concat(ptr {s}, ptr {s}, ptr {s})", .{ self.name(a.arena), self.name(a.lhs), self.name(a.rhs) }),
-        .array_copy_to_fixed => |c| try arrays.arrayCopyToFixed(self, c.fixed, c.array, c.arena),
+        .array_copy_to_fixed => |c| try arrays.arrayCopyToFixed(self, c.fixed, c.array, c.arena, c.mode == .exact),
         .array_find => |a| {
             const element = self.doxaOf(a.array).Array.element.*;
             if (element == .String) {

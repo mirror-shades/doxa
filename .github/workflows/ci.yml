@@ -5,6 +5,14 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -15,7 +23,6 @@ jobs:
         include:
           - { os: ubuntu-latest,    arch: x86_64 }   # x86_64 Linux
           - { os: ubuntu-24.04-arm, arch: aarch64 }  # aarch64 Linux
-          # - { os: macos-13,         arch: x86_64 }   # Intel macOS lack of github runners blocks CI
           - { os: macos-15,         arch: aarch64 }  # Apple Silicon macOS
           - { os: windows-latest,   arch: x86_64 }   # x86_64 Windows
 
@@ -23,7 +30,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Setup Zig
         uses: mlugg/setup-zig@v2
@@ -44,7 +53,30 @@ jobs:
       - name: Test
         run: zig build test
 
-      # Cross-builds the release binaries for every platform.
+      # The release workflow runs these same checks on the tagged commit.
+      # compress depends on release, so the binaries are built only once.
       - name: Release build
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && !inputs.release_tag
         run: zig build release -Doutput-dir=release-out
+
+      - name: Build release archives and checksums
+        if: matrix.os == 'ubuntu-latest' && inputs.release_tag
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          # Zig validates the semantic version. Avoid '+' in asset names.
+          if [[ "$TAG" != v[0-9]* || "$TAG" == *+* ]]; then
+            echo "Expected vMAJOR.MINOR.PATCH with an optional prerelease suffix" >&2
+            exit 1
+          fi
+          zig build compress "-Dversion=${TAG#v}" -Doutput-dir=release-out
+
+      - name: Save the exact packages to test and publish
+        if: matrix.os == 'ubuntu-latest' && inputs.release_tag
+        uses: actions/upload-artifact@v7
+        with:
+          name: doxa-release
+          path: release-out/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

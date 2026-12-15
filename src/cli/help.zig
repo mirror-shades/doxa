@@ -5,6 +5,7 @@ const std = @import("std");
 pub fn print() void {
     std.debug.print("Doxa Programming Language\n", .{});
     std.debug.print("\nUsage:\n", .{});
+    std.debug.print("  doxa --version                  # Print the compiler version\n", .{});
     std.debug.print("  doxa init [project-name]        # Scaffold a new Doxa project\n", .{});
     std.debug.print("  doxa run [general options] <file.doxa>\n", .{});
     std.debug.print("  doxa compile [general options] <file.doxa> -o <output> [compile options]\n", .{});

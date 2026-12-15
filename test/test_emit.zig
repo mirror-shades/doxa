@@ -49,6 +49,22 @@ fn compileProbe(
     flags: []const []const u8,
     artifact: []const u8,
 ) ![]u8 {
+    return probeArtifact(allocator, tmp, files, flags, artifact, .must_build);
+}
+
+/// Whether a probe's compile must succeed. The `.ll` is written before the
+/// native build starts, so a target whose build fails later still shows its
+/// IR.
+const ProbeBuild = enum { must_build, ir_only };
+
+fn probeArtifact(
+    allocator: std.mem.Allocator,
+    tmp: *std.testing.TmpDir,
+    files: []const ProbeFile,
+    flags: []const []const u8,
+    artifact: []const u8,
+    build: ProbeBuild,
+) ![]u8 {
     const io = testing.io;
     var hasher = std.hash.Wyhash.init(0);
     for (files) |file| {
@@ -77,7 +93,7 @@ fn compileProbe(
 
     const capture = try doxa.run(allocator, io, .{ .args = args, .cwd = cwd });
     defer capture.deinit(allocator);
-    if (!capture.succeeded()) {
+    if (build == .must_build and !capture.succeeded()) {
         std.debug.print("doxa compile failed ({any}):\n{s}\n{s}\n{s}", .{ capture.end, capture.stdout, capture.stderr, capture.stuck });
         return error.ProbeDidNotCompile;
     }
@@ -686,6 +702,45 @@ test "param effects: a read-only heap parameter is not copied, a written one is"
     try testing.expect(std.mem.indexOf(u8, helper, "@doxa_struct_clone") != null);
     const pusher = functionBody(ir_text, "pushes") orelse return error.FunctionNotEmitted;
     try testing.expect(std.mem.indexOf(u8, pusher, "@doxa_array_clone") != null);
+}
+
+// A struct argument to Zig crosses as its leaf fields, read where it lives:
+// the call copies nothing and hands the bridge no pointer into the struct
+// (`plan/inline-zig-structs.md`, struct parameters).
+const zigStructParamSource =
+    \\struct Inner { public x :: int, public y :: float }
+    \\struct Pair { public left :: Inner, public name :: string }
+    \\zig Z {
+    \\    pub fn sum(p: DoxaStruct_Pair) i64 {
+    \\        return p.left.x + @as(i64, @intCast(p.name.len));
+    \\    }
+    \\}
+    \\function sends(p :: Pair) returns int { return Z.sum(p) }
+    \\public entry function main() {
+    \\    @print("{sends($Pair { left is $Inner { x is 1, y is 2.0 }, name is "ab" })}\n")
+    \\}
+;
+
+test "inline zig: a struct argument crosses as its leaves, uncopied" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, zigStructParamSource, "--opt=0");
+    defer allocator.free(ir_text);
+
+    const sender = functionBody(ir_text, "sends") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, sender, "_clone") == null);
+    const call = std.mem.indexOf(u8, sender, "$sum(") orelse return error.CallNotEmitted;
+    const args_end = std.mem.indexOfScalarPos(u8, sender, call, ')') orelse return error.CallNotEmitted;
+    // `left.x`, `left.y`, then `name` as its `(ptr, len)` pair.
+    const args = sender[call + "$sum(".len .. args_end];
+    var parts = std.mem.splitSequence(u8, args, ", ");
+    for ([_][]const u8{ "i64 ", "double ", "ptr ", "i64 " }) |expected| {
+        const part = parts.next() orelse return error.TooFewArguments;
+        try testing.expect(std.mem.startsWith(u8, part, expected));
+    }
+    try testing.expect(parts.next() == null);
 }
 
 // Lending a by-value parameter as `^` writes it only if the callee writes
@@ -1361,12 +1416,22 @@ test "fault: with debug info a backtrace names each Doxa frame, under --strip th
     defer allocator.free(bare);
     try testing.expect(std.mem.indexOf(u8, bare, "doxa_enable_backtrace") == null);
     try testing.expect(std.mem.indexOf(u8, bare, "__doxa_enter") == null);
+
+    // WebAssembly keeps no return addresses for `__doxa_enter` to record
+    // (B072): the entry is called directly and a fault prints its line alone,
+    // while the debug information stays. The runtime does not build for a
+    // 32-bit target yet, so only the IR is read.
+    const wasm = try probeArtifact(allocator, &tmp, &.{.{ .path = "probe.doxa", .data = faultSource }}, &.{ "--arch=wasm32", "--os=wasi" }, "ll", .ir_only);
+    defer allocator.free(wasm);
+    try expectContains(wasm, "!DILocation(");
+    try testing.expect(std.mem.indexOf(u8, wasm, "@__doxa_enter(") == null);
+    try testing.expect(std.mem.indexOf(u8, wasm, "call void @doxa_enable_backtrace()") == null);
 }
 
 test "fault: a stack overflow is a fault with a bounded, folded backtrace" {
     // Each platform traps differently: Windows raises EXCEPTION_STACK_OVERFLOW
     // to a vectored handler, Linux and macOS a SIGSEGV or SIGBUS told apart by
-    // its address (`fault.handleSegfault`). The fault is the same on all of
+    // its address (`fault.handlePosixTrap`). The fault is the same on all of
     // them, so CI's runners check each.
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

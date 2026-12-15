@@ -73,6 +73,37 @@ test "register hir: straight-line code" {
     , try text(a, &no_program, &f));
 }
 
+fn typeText(alloc: std.mem.Allocator, t: ir.HIRType) ![]const u8 {
+    var out = std.Io.Writer.Allocating.init(alloc);
+    try print.writeHIRType(&out.writer, &no_program, t);
+    return out.written();
+}
+
+test "register hir: an array type is written with its outer dimension first (B079)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const int_t: ir.HIRType = .Int;
+    const row2: ir.HIRType = .{ .Array = .{ .element = &int_t, .size = 2 } };
+    const dyn_row: ir.HIRType = .{ .Array = .{ .element = &int_t } };
+    // `int[3][2]`: three rows of two.
+    try testing.expectEqualStrings("int[3][2]", try typeText(a, .{ .Array = .{ .element = &row2, .size = 3 } }));
+    // `int[3][]`: three dynamic rows.
+    try testing.expectEqualStrings("int[3][]", try typeText(a, .{ .Array = .{ .element = &dyn_row, .size = 3 } }));
+    // `int[][2]`: the shape E6001 rejects, still spelled as written.
+    try testing.expectEqualStrings("int[][2]", try typeText(a, .{ .Array = .{ .element = &row2 } }));
+    const grid: ir.HIRType = .{ .Array = .{ .element = &row2, .size = 3 } };
+    try testing.expectEqualStrings("int[4][3][2]", try typeText(a, .{ .Array = .{ .element = &grid, .size = 4 } }));
+    try testing.expectEqualStrings("int[2]", try typeText(a, row2));
+
+    const string_t: ir.HIRType = .String;
+    const members = [_]*const ir.HIRType{ &int_t, &string_t };
+    const either: ir.HIRType = .{ .Union = .{ .id = 0, .members = &members } };
+    const either_row: ir.HIRType = .{ .Array = .{ .element = &either, .size = 2 } };
+    try testing.expectEqualStrings("(int | string)[5][2]", try typeText(a, .{ .Array = .{ .element = &either_row, .size = 5 } }));
+}
+
 test "register hir: an if value is a block parameter" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -370,6 +401,28 @@ test "register hir verifier: a slot outlives what is stored in it" {
         } else {
             try expectFault(a, &no_program, &f, "rehome or clone");
         }
+    }
+}
+
+test "register hir verifier: pack and find require array headers" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const byte: ir.HIRType = .Byte;
+    const fixed: Type = .of(.{ .Array = .{ .element = &byte, .size = 3 } });
+    for ([_]bool{ false, true }) |pack| {
+        var fx = try ArenaFixture.init(a, "header", .Nothing);
+        const bytes = try fx.b.define(.{ .array_new = .{ .arena = fx.body, .length = null } }, fixed);
+        if (pack) {
+            _ = try fx.b.define(.{ .str_pack = .{ .arena = fx.body, .bytes = bytes } }, string);
+        } else {
+            const needle = try fx.b.define(.{ .constant = .{ .byte = 0 } }, .of(.Byte));
+            _ = try fx.b.define(.{ .array_find = .{ .array = bytes, .value = needle } }, int);
+        }
+        try fx.b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+        try fx.b.ret(null);
+        const f = try fx.b.finish();
+        try expectFault(a, &no_program, &f, "expected a dynamic array");
     }
 }
 
