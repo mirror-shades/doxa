@@ -66,6 +66,18 @@ fn installDoxa(
     return null;
 }
 
+/// Runs a test executable directly in terminal mode rather than through Zig's
+/// test-server protocol. Zig 0.16.0's build runner leaves the failed command
+/// set on successful test steps and prints it whenever the test wrote to
+/// stderr, producing misleading "failed command" output.
+fn addTestRunStep(b: *std.Build, test_exe: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = std.Build.Step.Run.create(b, "run test");
+    run.addFileArg(test_exe.getEmittedBin());
+    run.stdio = .inherit;
+    run.skip_foreign_checks = true;
+    return run;
+}
+
 pub fn build(b: *std.Build) void {
     const output_dir = b.option([]const u8, "output-dir", "Install output directory (default: doxa)") orelse "doxa";
     b.resolveInstallPrefix(output_dir, .{});
@@ -231,13 +243,17 @@ pub fn build(b: *std.Build) void {
     const exe_name = if (target.result.os.tag == .windows) "doxa.exe" else "doxa";
     const test_doxa_path = b.getInstallPath(.{ .custom = "test-bin" }, exe_name);
 
-    // Three test executables, each run from the build root. The unit and LSP
-    // roots are in-process tests on the test runner's protocol. The program
+    // Three test executables, each run from the build root as a plain process
+    // in terminal mode. Zig 0.16.0's build runner leaves the failed command set
+    // on successful test steps and prints it whenever a test wrote to stderr,
+    // producing misleading "failed command" output, so the unit and LSP roots
+    // also avoid the test runner's protocol (`addTestRunStep`). The program
     // suites drive the installed binary for about a minute, so they run as a
-    // plain process (`test/suites.zig` says why). Every run is marked as having
-    // side effects: the unit root reads `std/` and fixtures at runtime and the
-    // suites drive a binary built elsewhere, so no result is a function of its
-    // executable alone, and a cached pass would be a claim nothing re-checked.
+    // plain process for `test/suites.zig`'s reasons too. Every run is marked as
+    // having side effects: the unit root reads `std/` and fixtures at runtime
+    // and the suites drive a binary built elsewhere, so no result is a function
+    // of its executable alone, and a cached pass would be a claim nothing
+    // re-checked.
     const unit_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("test.zig"),
@@ -245,9 +261,8 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
-    const run_unit_tests = b.addRunArtifact(unit_tests);
+    const run_unit_tests = addTestRunStep(b, unit_tests);
     run_unit_tests.has_side_effects = true;
-    run_unit_tests.skip_foreign_checks = true;
     run_unit_tests.setCwd(b.path("."));
 
     const lsp_tests = b.addTest(.{
@@ -258,9 +273,8 @@ pub fn build(b: *std.Build) void {
         }),
     });
     lsp_tests.root_module.addImport("reporting", reporting_module);
-    const run_lsp_tests = b.addRunArtifact(lsp_tests);
+    const run_lsp_tests = addTestRunStep(b, lsp_tests);
     run_lsp_tests.has_side_effects = true;
-    run_lsp_tests.skip_foreign_checks = true;
     run_lsp_tests.setCwd(b.path("."));
 
     const program_suites = b.addTest(.{
@@ -285,23 +299,16 @@ pub fn build(b: *std.Build) void {
     run_program_suites.setEnvironmentVariable("DOXA_BIN", test_doxa_path);
 
     // Unit, then LSP, then the program suites: run steps never spawn
-    // concurrently. On Windows, Zig creates each child's pipe ends inheritable
-    // and spawns with `bInheritHandles` and no handle list, so a child spawned
-    // while another spawn is in flight inherits that sibling's stdout, and a
-    // short protocol root whose pipe a long-lived sibling captured sees no EOF
-    // until the sibling exits ("test runner failed to respond"). Zig has no
-    // order-only edge, so the chain is also a success gate: a failing root
-    // skips the roots after it. The cheap, precise roots go first so the
-    // minute-long suites never hide them.
-    // TODO: drop this chain once Zig spawns with
-    // `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`.
+    // concurrently, keeping their inherited output in order. The chain is also
+    // a success gate: a failing root skips the roots after it. The cheap,
+    // precise roots go first so the minute-long suites never hide them.
     run_lsp_tests.step.dependOn(&run_unit_tests.step);
     run_program_suites.step.dependOn(&run_lsp_tests.step);
 
     const wiring = TestWiring.create(b, &.{
-        .{ .path = "test.zig", .cached = true },
-        .{ .path = "test/test_lsp.zig", .cached = true },
-        .{ .path = "test/suites.zig", .cached = false },
+        .{ .path = "test.zig", .in_process = true },
+        .{ .path = "test/test_lsp.zig", .in_process = true },
+        .{ .path = "test/suites.zig", .in_process = false },
     }, &.{
         .{ .name = "answers", .path = "test/answers.zig" },
         .{ .name = "platform", .path = "src/utils/platform.zig" },
@@ -332,9 +339,9 @@ pub fn build(b: *std.Build) void {
     test_lsp_step.dependOn(&run_lsp_tests.step);
 }
 
-/// Fails `zig build test` when a test would silently never run, or a cached
-/// root could drive the installed binary. It reads the sources on every
-/// invocation, so unlike a test it can never be served from a cache.
+/// Fails `zig build test` when a test would silently never run, or an
+/// in-process root could drive the installed binary. It reads the sources on
+/// every invocation, so unlike a test it can never be served from a cache.
 ///
 /// Zig compiles a file's tests only when a `test` block names the file, as in
 /// `test { _ = @import("x.zig"); }`; a top-level import compiles the file but
@@ -345,9 +352,9 @@ pub fn build(b: *std.Build) void {
 ///   is a root or is named in a `test` block of a file whose tests run, within
 ///   the same module (a named module's tests never run from another module's
 ///   root);
-/// - no cached root reaches `test/process.zig`, the suites' only spawner: a
-///   cached root's result is a function of its own executable, which knows
-///   nothing of the binary under test.
+/// - no in-process root reaches `test/process.zig`, the suites' only spawner:
+///   those roots cover compiler internals and must not drive the installed
+///   binary.
 const TestWiring = struct {
     step: std.Build.Step,
     roots: []const Root,
@@ -355,8 +362,8 @@ const TestWiring = struct {
 
     const Root = struct {
         path: []const u8,
-        /// Run through the test runner's protocol.
-        cached: bool,
+        /// In-process tests; must not reach `test/process.zig`.
+        in_process: bool,
     };
 
     /// A named module (`b.createModule`) one of the roots imports.
@@ -404,14 +411,15 @@ const TestWiring = struct {
         const arena = arena_state.allocator();
 
         var files: Files = .empty;
-        // Files reached through any import; through any import from a cached
-        // root; and through test-block imports alone, whose tests therefore run.
+        // Files reached through any import; through any import from an
+        // in-process root; and through test-block imports alone, whose tests
+        // therefore run.
         var reached: Paths = .empty;
-        var cached_reach: Paths = .empty;
+        var in_process_reach: Paths = .empty;
         var tested: Paths = .empty;
         for (wiring.roots) |root| {
             try wiring.walk(arena, io, &files, &reached, root.path, .any);
-            if (root.cached) try wiring.walk(arena, io, &files, &cached_reach, root.path, .any);
+            if (root.in_process) try wiring.walk(arena, io, &files, &in_process_reach, root.path, .any);
             try wiring.walk(arena, io, &files, &tested, root.path, .tests);
         }
 
@@ -447,8 +455,8 @@ const TestWiring = struct {
             }
         }
 
-        if (cached_reach.contains(spawner)) {
-            try step.addError("a cached test root reaches {s}; suites that drive the installed binary belong under test/suites.zig", .{spawner});
+        if (in_process_reach.contains(spawner)) {
+            try step.addError("an in-process test root reaches {s}; suites that drive the installed binary belong under test/suites.zig", .{spawner});
         }
         if (step.result_error_msgs.items.len != 0) return error.MakeFailed;
     }
