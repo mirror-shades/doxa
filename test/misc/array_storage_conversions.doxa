@@ -1,0 +1,65 @@
+# A mutable copy of a const array gets its own dynamic storage.
+const consts is [1, 2, 3]
+var grown is consts
+@push(grown, 4)
+grown[0] is 99
+@print("{@string(consts[0])} {@string(@length(consts))} {@string(grown[0])} {@string(@length(grown))}\n")
+
+# A const snapshot of a var does not follow later writes to the var.
+var source is [1, 2, 3]
+const frozen is source
+source[0] is 42
+@print("{@string(frozen[0])} {@string(source[0])}\n")
+
+# dynamic -> fixed conversion copies.
+var dyn is [1, 2, 3]
+var fixed :: int[3] is dyn
+fixed[1] is 77
+@print("{@string(dyn[1])} {@string(fixed[1])}\n")
+
+# fixed -> dynamic conversion materialises real heap storage.
+var buf :: int[3]
+var grow :: int[] is buf
+@push(grow, 4)
+grow[0] is 8
+@print("{@string(buf[0])} {@string(@length(grow))} {@string(grow[0])}\n")
+
+function local() {
+    const lc is [1, 2, 3]
+    var lm is lc
+    @push(lm, 4)
+    lm[0] is 9
+    var lfx :: int[4] is lm
+    lfx[0] is 1
+    var gm is consts
+    @push(gm, 4)
+    gm[0] is 8
+    @print("{@string(lc[0])} {@string(@length(lc))} {@string(@length(lm))} {@string(lm[0])} {@string(consts[0])} {@string(@length(gm))} {@string(gm[0])}\n")
+}
+
+local()
+
+# Whole-array assignment of a fixed array copies into the target, even from a
+# loop body whose buffer is reused by later iterations.
+function pick() {
+    var best :: int[3]
+    var picked :: int[] is [0]
+    for i while i < 3 do i += 1 {
+        var row :: int[3] is [i, i, i]
+        if i == 1 {
+            best is row
+            picked is row
+        }
+    }
+    @push(picked, 9)
+    @print("{best} {picked}\n")
+}
+
+pick()
+
+var a :: int[2]
+a[0] is 4
+var b :: int[2]
+b is a
+a[0] is 5
+@print("{a} {b}\n")

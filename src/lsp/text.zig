@@ -3,7 +3,6 @@
 
 const std = @import("std");
 const model = @import("model.zig");
-const transport = @import("transport.zig");
 
 pub const MethodRange = struct {
     start: usize,
@@ -106,8 +105,8 @@ pub fn extractDocumentContext(env: model.FeatureContext, params: ?model.JsonValu
 
     const line_value = position_obj.get("line") orelse return null;
     const char_value = position_obj.get("character") orelse return null;
-    const line = parsePositionComponent(env.allocator, line_value) orelse return null;
-    const character = parsePositionComponent(env.allocator, char_value) orelse return null;
+    const line = parsePositionComponent(line_value) orelse return null;
+    const character = parsePositionComponent(char_value) orelse return null;
 
     const offset = computeOffsetFromPosition(document.text, line, character);
     return .{
@@ -116,11 +115,17 @@ pub fn extractDocumentContext(env: model.FeatureContext, params: ?model.JsonValu
     };
 }
 
-fn parsePositionComponent(allocator: std.mem.Allocator, value: model.JsonValue) ?usize {
-    const repr = transport.jsonStringifyAlloc(allocator, value, .{}) catch return null;
-    defer allocator.free(repr);
-    const parsed = std.fmt.parseInt(usize, repr, 10) catch return null;
-    return parsed;
+fn parsePositionComponent(value: model.JsonValue) ?usize {
+    return switch (value) {
+        .integer => |i| std.math.cast(usize, i),
+        .float => |f| blk: {
+            if (!std.math.isFinite(f) or f < 0) break :blk null;
+            const max_f: f64 = @floatFromInt(std.math.maxInt(usize));
+            if (f >= max_f) break :blk null;
+            break :blk @intFromFloat(f);
+        },
+        else => null,
+    };
 }
 
 fn computeOffsetFromPosition(text: []const u8, line: usize, character: usize) usize {

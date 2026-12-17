@@ -14,10 +14,11 @@ Doxa is a simple to write, highly readible language based on four corned logical
 
 ## Documentation
 
+- [Getting started](getstarted/1-hello.md) — hello world, variables, types, and functions
 - [Language syntax](syntax.md) — primitives, operators, and core language rules
 - [Arithmetic](math.md) — operators, type promotion, division semantics
 - [Alias parameters](alias.md) — `^` parameters for explicit, stack-bound caller mutation
-- [Arrays](arrays.md) — dynamic and fixed-size arrays
+- [Arrays](arrays.md) — dynamic, fixed, and const array storage
 - [Control flow](control.md) — `if`, `match`, `as`, and related branching
 - [Loops](loops.md) — composable `for` / `while` / `do` loop forms
 - [Memory management](memory.md) — arena scopes and how allocation is tied to blocks
@@ -26,6 +27,7 @@ Doxa is a simple to write, highly readible language based on four corned logical
 - [Standard Library](stdlib.md) — standard library functions
 - [Standard Library API](stdlib-api.md) — generated reference for every public `std` declaration
 - [Modules](modules.md) — files, `module` / `import`, re-exports, and resolution
+- [Strings](strings.md) — UTF-8 strings, interpolation, escapes, and byte arrays
 - [Structs](struct.md) — composition-based records, visibility, and `$` construction
 - [Tetras](tetras.md) — four-valued logic in place of booleans
 - [Typed unions](unions.md) — `A | B` unions and narrowing

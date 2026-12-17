@@ -62,6 +62,21 @@ fail.
 
 ## Host
 
+`std.host` reports the target and host platform and joins paths with the
+platform's separator.
+
+- `os()`, `arch()`, and `abi()` return the compiler target's names, such as
+  `"linux"`, `"x86_64"`, and `"gnu"`. `isWindows()`, `isLinux()`, and `isMac()`
+  test the target OS and return a `tetra`.
+- `cpu()` returns the model of the CPU running the program (`"znver4"`, for
+  example), detected when called rather than fixed at compile time. It returns
+  `string | zerr.ZigError`; the error is the `ZigError` Zig's target detection
+  reports when the host cannot be probed.
+- `path(parts)` joins `parts` with the host OS's separator. `pathFor(platform,
+  parts)` does the same for a platform name returned by `os()` (for example
+  `"windows"`). Empty segments are skipped, an absolute segment resets the
+  result, and a separator already at the join point is not doubled. Neither
+  function fails.
 
 ## HTTP
 
@@ -313,8 +328,8 @@ else {
   }
   ```
 
-- Client WebSockets (dialing out to `ws://` / `wss://`) are not available yet;
-  see phase R4 of `plan/http-robustness.md`.
+- Client WebSockets (dialing out to `ws://` / `wss://`) are not available yet.
+  The WebSocket surface described above is server-side only.
 
 
 ## IO
@@ -410,7 +425,32 @@ function inRange(x :: int, delta :: int) returns tetra {
 
 ## Methods
 
+`std.methods` wraps the collection intrinsics with bounds and empty-collection
+checks, and parses or validates numeric conversions. Failures use
+`error.Method`. See
+[Standard-library wrappers](methods.md#standard-library-wrappers) for the
+wrapper overview.
 
+- `push(^collection, value)` appends to a `string` or scalar/string array. A
+  value that does not match the collection's element type panics rather than
+  being ignored.
+- `insert(^collection, index, value)` returns `nothing | error.Method`:
+  `OutOfBounds` outside `0..length`, and `Unexpected` when the value's type
+  does not match the collection.
+- `clear(^collection)` empties a string or array. `find(collection, value)`
+  returns the first matching index or `-1`.
+- `popString`, `popInt`, `popFloat`, `popByte`, `popTetra`, and
+  `popStringArray` return the popped element or `error.Method.EmptyCollection`.
+- `removeString`, `removeInt`, `removeFloat`, `removeByte`, `removeTetra`, and
+  `removeStringArray` return the removed element or `error.Method.OutOfBounds`.
+- `sliceString`, `sliceInt`, `sliceFloat`, `sliceByte`, `sliceTetra`, and
+  `sliceStringArray` return the requested range or `error.Method.OutOfBounds`.
+- `toInt(value)`, `toFloat(value)`, and `toByte(value)` accept
+  `int | float | byte | string`. `toInt` treats a non-integer string as `0`;
+  a NaN float is `error.Method.InvalidNumber` and an out-of-range float is
+  `error.Method.Overflow`. `toFloat` returns `error.Method.InvalidNumber` for
+  invalid text or NaN. `toByte` returns `error.Method.InvalidNumber` for invalid
+  text or NaN and `error.Method.Overflow` for a numeric value outside `0..255`.
 
 ## Process
 
@@ -465,11 +505,26 @@ const built is process.execOk("make all")
 
 ## Random
 
+`std.random.random()` returns a random `float` in `[0, 1)`. It has no error
+result and exposes no seed or mutable state handle.
 
 ## Time
 
+`std.time` reads the clocks and sleeps. Its functions return `int` or
+`nothing` and have no error result.
+
+- `unix()` is the number of seconds since the Unix epoch and `unixMs()` the
+  number of milliseconds; both use the wall clock.
+- `tick()` is the wall clock in nanoseconds. `monotonic()` is a monotonic clock
+  in nanoseconds for measuring elapsed time and is not tied to the date.
+- `sleep(ms)` and `sleepSeconds(s)` pause the program for that many
+  milliseconds or seconds. A non-positive duration returns immediately.
 
 ## TUI
+
+> **Experimental in beta.** Only headless sessions under pipes are supported;
+> real-terminal backends (POSIX termios/size/SIGWINCH and Windows console) are
+> deferred. Do not rely on terminal UI as a stable beta surface.
 
 `std.tui` draws a terminal UI: a session on the alternate screen, a screen
 of styled cells written by difference, and key, paste and mouse events. A
@@ -516,8 +571,8 @@ entry function main() {
   headless: it changes no terminal mode, sizes the screen 80×24, reads
   stdin's bytes as typed input, and writes the screen's stream to stdout, so
   a TUI program can run under pipes. With a terminal on either stream,
-  `enter` is `ZigError.Unsupported` for now: the terminal backends are not
-  written yet.
+  `enter` is `ZigError.Unsupported` because the terminal backends are deferred
+  in beta; a target with no terminal backend also returns `ZigError.Unsupported`.
 - **Drawing.** `clear()`, `text(x, y, s, style)`, `fill(area, s, style)` and
   `box(area, border, style)` draw into the screen, clipped to it, and
   `showCursor(x, y)` or `hideCursor()` set where the terminal's cursor shows.

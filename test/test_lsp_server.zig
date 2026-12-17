@@ -628,3 +628,306 @@ test "inlay hint payload is valid JSON and honors the requested range" {
     try std.testing.expectEqualStrings(":: int", hint.get("label").?.string);
     try std.testing.expectEqual(@as(i64, 1), hint.get("kind").?.integer);
 }
+
+test "transport reads frames across short reads and ignores content-type" {
+    const input = "Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: 5\r\n\r\nhelloContent-Length: 5\r\n\r\nworld";
+    var source = std.Io.Reader.fixed(input);
+    var tiny: [2]u8 = undefined;
+    var indirect = std.testing.ReaderIndirect.init(&source, &tiny);
+    const reader = &indirect.interface;
+
+    const first = try transport.readMessage(std.testing.allocator, false, reader);
+    defer std.testing.allocator.free(first);
+    try std.testing.expectEqualStrings("hello", first);
+
+    const second = try transport.readMessage(std.testing.allocator, false, reader);
+    defer std.testing.allocator.free(second);
+    try std.testing.expectEqualStrings("world", second);
+
+    try std.testing.expectError(error.EndOfStream, transport.readMessage(std.testing.allocator, false, reader));
+}
+
+test "transport rejects malformed, oversized, and truncated frames" {
+    var bad_length = std.Io.Reader.fixed("Content-Length: nope\r\n\r\n");
+    try std.testing.expectError(error.InvalidMessage, transport.readMessage(std.testing.allocator, false, &bad_length));
+
+    var missing_length = std.Io.Reader.fixed("Content-Type: application/json\r\n\r\n");
+    try std.testing.expectError(error.InvalidMessage, transport.readMessage(std.testing.allocator, false, &missing_length));
+
+    var duplicate_length = std.Io.Reader.fixed("Content-Length: 1\r\nContent-Length: 2\r\n\r\n");
+    try std.testing.expectError(error.InvalidMessage, transport.readMessage(std.testing.allocator, false, &duplicate_length));
+
+    var long_header_buffer = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer long_header_buffer.deinit();
+    try long_header_buffer.writer.writeAll("X-Long: ");
+    try long_header_buffer.writer.splatByteAll('a', transport.max_header_line_bytes + 1);
+    try long_header_buffer.writer.writeAll("\r\n\r\n");
+    var long_header = std.Io.Reader.fixed(long_header_buffer.written());
+    try std.testing.expectError(error.HeaderTooLarge, transport.readMessage(std.testing.allocator, false, &long_header));
+
+    var many_headers_buffer = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer many_headers_buffer.deinit();
+    var header_index: usize = 0;
+    while (header_index <= transport.default_max_header_count) : (header_index += 1) {
+        try many_headers_buffer.writer.writeAll("X-A: 1\r\n");
+    }
+    try many_headers_buffer.writer.writeAll("\r\n");
+    var many_headers = std.Io.Reader.fixed(many_headers_buffer.written());
+    try std.testing.expectError(error.HeaderTooLarge, transport.readMessage(std.testing.allocator, false, &many_headers));
+
+    var too_large = std.Io.Reader.fixed("Content-Length: 100\r\n\r\n");
+    try std.testing.expectError(
+        error.MessageTooLarge,
+        transport.readMessageWithLimits(std.testing.allocator, false, &too_large, .{ .max_message_bytes = 8 }),
+    );
+
+    var truncated = std.Io.Reader.fixed("Content-Length: 5\r\n\r\nabc");
+    try std.testing.expectError(error.EndOfStream, transport.readMessage(std.testing.allocator, false, &truncated));
+
+    var header_bytes_buffer = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer header_bytes_buffer.deinit();
+    try header_bytes_buffer.writer.writeAll("X-A: 1234567890\r\nX-B: 1234567890\r\n\r\n");
+    var too_many_bytes = std.Io.Reader.fixed(header_bytes_buffer.written());
+    try std.testing.expectError(
+        error.HeaderTooLarge,
+        transport.readMessageWithLimits(std.testing.allocator, false, &too_many_bytes, .{ .max_header_bytes = 16 }),
+    );
+}
+
+fn stringifyJson(allocator: std.mem.Allocator, value: anytype) ![]u8 {
+    var out = std.Io.Writer.Allocating.init(allocator);
+    errdefer out.deinit();
+    try std.json.Stringify.value(value, .{}, &out.writer);
+    return out.toOwnedSlice();
+}
+
+fn tmpDocumentUri(allocator: std.mem.Allocator, io: std.Io, tmp: *std.testing.TmpDir, name: []const u8) ![]u8 {
+    try tmp.dir.writeFile(io, .{ .sub_path = name, .data = "" });
+    var dir_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const dir = dir_buffer[0..try tmp.dir.realPath(io, &dir_buffer)];
+    const path = try std.fs.path.join(allocator, &.{ dir, name });
+    defer allocator.free(path);
+    return reporting.convertPathToUri(allocator, path);
+}
+
+test "handlePayload recovers from parse and semantic errors and keeps the session" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const uri = try tmpDocumentUri(allocator, io, &tmp, "recovery.doxa");
+    defer allocator.free(uri);
+
+    var reporter = Reporter.init(io, allocator, .{ .log_to_stderr = false }, null);
+    defer reporter.deinit();
+    var sink = CaptureSink.init(allocator);
+    defer sink.deinit();
+    var server = server_mod.Server.init(allocator, &reporter, test_std_dir, sink.asResponseSink(), false);
+    defer server.deinit();
+
+    const Change = struct { text: []const u8 };
+
+    const broken = "public function broken( returns int {\n";
+    const open_payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .method = "textDocument/didOpen",
+        .params = .{ .textDocument = .{
+            .uri = uri,
+            .languageId = "doxa",
+            .version = @as(i64, 1),
+            .text = broken,
+        } },
+    });
+    defer allocator.free(open_payload);
+    try server.handlePayload(io, open_payload);
+
+    const broken_diag = sink.responses.items[sink.responses.items.len - 1];
+    try std.testing.expect(std.mem.indexOf(u8, broken_diag, "textDocument/publishDiagnostics") != null);
+    try std.testing.expect(std.mem.indexOf(u8, broken_diag, "\"diagnostics\":[]") == null);
+
+    const symbols_payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .id = @as(i64, 1),
+        .method = "textDocument/documentSymbol",
+        .params = .{ .textDocument = .{ .uri = uri } },
+    });
+    defer allocator.free(symbols_payload);
+    try server.handlePayload(io, symbols_payload);
+    try std.testing.expect(std.mem.indexOf(u8, sink.responses.items[sink.responses.items.len - 1], "\"result\":[]") != null);
+
+    const valid = "public function recovered() returns int {\n    return 1\n}\n";
+    const change_payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .method = "textDocument/didChange",
+        .params = .{
+            .textDocument = .{ .uri = uri, .version = @as(i64, 2) },
+            .contentChanges = &[_]Change{.{ .text = valid }},
+        },
+    });
+    defer allocator.free(change_payload);
+    try server.handlePayload(io, change_payload);
+
+    const fixed_diag = sink.responses.items[sink.responses.items.len - 1];
+    try std.testing.expect(std.mem.indexOf(u8, fixed_diag, "\"severity\":1") == null);
+
+    try server.handlePayload(io, symbols_payload);
+    const recovered_symbols = sink.responses.items[sink.responses.items.len - 1];
+    try std.testing.expect(std.mem.indexOf(u8, recovered_symbols, "\"name\":\"recovered\"") != null);
+
+    const semantic_error = "public function bad() returns int {\n    return \"x\"\n}\n";
+    const semantic_payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .method = "textDocument/didChange",
+        .params = .{
+            .textDocument = .{ .uri = uri, .version = @as(i64, 3) },
+            .contentChanges = &[_]Change{.{ .text = semantic_error }},
+        },
+    });
+    defer allocator.free(semantic_payload);
+    try server.handlePayload(io, semantic_payload);
+    const semantic_diag = sink.responses.items[sink.responses.items.len - 1];
+    try std.testing.expect(std.mem.indexOf(u8, semantic_diag, "\"severity\":1") != null);
+
+    const final_source = "public function finalName() returns int {\n    return 1\n}\n";
+    const final_payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .method = "textDocument/didChange",
+        .params = .{
+            .textDocument = .{ .uri = uri, .version = @as(i64, 4) },
+            .contentChanges = &[_]Change{.{ .text = final_source }},
+        },
+    });
+    defer allocator.free(final_payload);
+    try server.handlePayload(io, final_payload);
+
+    try server.handlePayload(io, symbols_payload);
+    const final_symbols = sink.responses.items[sink.responses.items.len - 1];
+    try std.testing.expect(std.mem.indexOf(u8, final_symbols, "\"name\":\"finalName\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, final_symbols, "\"name\":\"recovered\"") == null);
+}
+
+test "oversized documents are rejected with a diagnostic and session stays responsive" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const uri = try tmpDocumentUri(allocator, io, &tmp, "oversized.doxa");
+    defer allocator.free(uri);
+
+    var reporter = Reporter.init(io, allocator, .{ .log_to_stderr = false }, null);
+    defer reporter.deinit();
+    var sink = CaptureSink.init(allocator);
+    defer sink.deinit();
+    var server = server_mod.Server.init(allocator, &reporter, test_std_dir, sink.asResponseSink(), false);
+    defer server.deinit();
+
+    const big = try allocator.alloc(u8, server_mod.max_document_bytes + 1);
+    defer allocator.free(big);
+    @memset(big, '#');
+    try std.testing.expectError(error.DocumentTooLarge, server.storeDocument(uri, big));
+
+    const open_payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .method = "textDocument/didOpen",
+        .params = .{ .textDocument = .{
+            .uri = uri,
+            .languageId = "doxa",
+            .version = @as(i64, 1),
+            .text = big,
+        } },
+    });
+    defer allocator.free(open_payload);
+    try server.handlePayload(io, open_payload);
+    const diagnostic = sink.responses.items[sink.responses.items.len - 1];
+    try std.testing.expect(std.mem.indexOf(u8, diagnostic, "exceeding the language server limit") != null);
+
+    const init_payload = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}";
+    try server.handlePayload(io, init_payload);
+    try std.testing.expect(std.mem.indexOf(u8, sink.responses.items[sink.responses.items.len - 1], "\"capabilities\"") != null);
+}
+
+test "initialize advertises beta capabilities and rejects post-beta methods" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var reporter = Reporter.init(io, allocator, .{ .log_to_stderr = false }, null);
+    defer reporter.deinit();
+    var sink = CaptureSink.init(allocator);
+    defer sink.deinit();
+    var server = server_mod.Server.init(allocator, &reporter, test_std_dir, sink.asResponseSink(), false);
+    defer server.deinit();
+
+    try server.handlePayload(io, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+    const init_body = sink.responses.items[sink.responses.items.len - 1];
+    var parsed = try std.json.parseFromSlice(JsonValue, allocator, init_body, .{});
+    defer parsed.deinit();
+    const capabilities = parsed.value.object.get("result").?.object.get("capabilities").?.object;
+    try std.testing.expect(capabilities.get("textDocumentSync").?.object.get("openClose").?.bool);
+    try std.testing.expectEqual(@as(i64, 1), capabilities.get("textDocumentSync").?.object.get("change").?.integer);
+    try std.testing.expect(capabilities.get("completionProvider") != null);
+    try std.testing.expect(capabilities.get("hoverProvider").?.bool);
+    try std.testing.expect(capabilities.get("signatureHelpProvider") != null);
+    try std.testing.expect(capabilities.get("inlayHintProvider").?.bool);
+    try std.testing.expect(capabilities.get("documentSymbolProvider").?.bool);
+    try std.testing.expect(capabilities.get("definitionProvider") == null);
+    try std.testing.expect(capabilities.get("referencesProvider") == null);
+    try std.testing.expect(capabilities.get("renameProvider") == null);
+    try std.testing.expect(capabilities.get("codeActionProvider") == null);
+
+    try std.testing.expectEqual(@as(usize, 5), server_mod.post_beta_methods.len);
+    for (server_mod.post_beta_methods, 0..) |method, index| {
+        const request = try std.fmt.allocPrint(
+            allocator,
+            "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"method\":\"{s}\",\"params\":{{}}}}",
+            .{ index + 2, method },
+        );
+        defer allocator.free(request);
+        try server.handlePayload(io, request);
+        const body = sink.responses.items[sink.responses.items.len - 1];
+        var response = try std.json.parseFromSlice(JsonValue, allocator, body, .{});
+        defer response.deinit();
+        try std.testing.expectEqual(@as(i64, -32601), response.value.object.get("error").?.object.get("code").?.integer);
+    }
+}
+
+test "missing stdlib reports E7012 and still handles requests" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const uri = try tmpDocumentUri(allocator, io, &tmp, "nostd.doxa");
+    defer allocator.free(uri);
+
+    var reporter = Reporter.init(io, allocator, .{ .log_to_stderr = false }, null);
+    defer reporter.deinit();
+    var sink = CaptureSink.init(allocator);
+    defer sink.deinit();
+    var server = server_mod.Server.init(allocator, &reporter, "no-such-std", sink.asResponseSink(), false);
+    defer server.deinit();
+
+    const payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .method = "textDocument/didOpen",
+        .params = .{ .textDocument = .{
+            .uri = uri,
+            .languageId = "doxa",
+            .version = @as(i64, 1),
+            .text = "public function kept() returns int {\n    return 1\n}\n",
+        } },
+    });
+    defer allocator.free(payload);
+    try server.handlePayload(io, payload);
+    try std.testing.expect(std.mem.indexOf(u8, sink.responses.items[sink.responses.items.len - 1], "E7012") != null);
+
+    const symbols_payload = try stringifyJson(allocator, .{
+        .jsonrpc = "2.0",
+        .id = @as(i64, 1),
+        .method = "textDocument/documentSymbol",
+        .params = .{ .textDocument = .{ .uri = uri } },
+    });
+    defer allocator.free(symbols_payload);
+    try server.handlePayload(io, symbols_payload);
+    try std.testing.expect(std.mem.indexOf(u8, sink.responses.items[sink.responses.items.len - 1], "\"result\":[]") != null);
+
+    try server.handlePayload(io, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}");
+    try std.testing.expect(std.mem.indexOf(u8, sink.responses.items[sink.responses.items.len - 1], "\"result\":null") != null);
+}

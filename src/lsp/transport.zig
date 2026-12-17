@@ -88,20 +88,69 @@ pub const CaptureSink = struct {
     }
 };
 
+/// Upper bound on a single JSON-RPC frame: large enough for an escaped
+/// `MAX_LSP_FILE_BYTES` document, bounded so a hostile or broken client cannot
+/// force an unbounded allocation.
+pub const default_max_message_bytes: usize = 32 * 1024 * 1024;
+/// Upper bound on the header block of one frame.
+pub const default_max_header_bytes: usize = 8 * 1024;
+/// Upper bound on the number of header lines in one frame.
+pub const default_max_header_count: usize = 64;
+/// Upper bound on a single header line (no allocation: read into this stack
+/// buffer).
+pub const max_header_line_bytes: usize = 1024;
+
+pub const ReadLimits = struct {
+    max_message_bytes: usize = default_max_message_bytes,
+    max_header_bytes: usize = default_max_header_bytes,
+    max_header_count: usize = default_max_header_count,
+};
+
 pub fn readMessage(allocator: std.mem.Allocator, trace_io: bool, reader: anytype) ![]u8 {
+    return readMessageWithLimits(allocator, trace_io, reader, .{});
+}
+
+pub fn readMessageWithLimits(
+    allocator: std.mem.Allocator,
+    trace_io: bool,
+    reader: anytype,
+    limits: ReadLimits,
+) ![]u8 {
     var content_length: ?usize = null;
+    var header_bytes: usize = 0;
+    var header_count: usize = 0;
+    var invalid = false;
+    var saw_any_header = false;
+    var line_buffer: [max_header_line_bytes]u8 = undefined;
 
     while (true) {
-        const line = try readLineAlloc(allocator, reader);
-        defer allocator.free(line);
-
-        if (line.len == 0) {
-            if (trace_io) {
-                std.debug.print("[lsp-io] reached EOF while reading headers\n", .{});
+        var len: usize = 0;
+        var reached_eof = false;
+        while (true) {
+            const byte = std.Io.Reader.takeByte(@constCast(reader)) catch |err| switch (err) {
+                error.EndOfStream => {
+                    reached_eof = true;
+                    break;
+                },
+                error.ReadFailed => return error.ReadFailed,
+            };
+            header_bytes += 1;
+            if (header_bytes > limits.max_header_bytes) return error.HeaderTooLarge;
+            if (byte == '\n') break;
+            if (len >= line_buffer.len) return error.HeaderTooLarge;
+            line_buffer[len] = byte;
+            len += 1;
+        }
+        if (reached_eof) {
+            if (!saw_any_header and len == 0) {
+                if (trace_io) std.debug.print("[lsp-io] reached EOF while reading headers\n", .{});
+            } else if (trace_io) {
+                std.debug.print("[lsp-io] reached EOF mid-header\n", .{});
             }
             return error.EndOfStream;
         }
-        const trimmed = trimLine(line);
+
+        const trimmed = trimLine(line_buffer[0..len]);
         if (trace_io) {
             if (trimmed.len == 0) {
                 std.debug.print("[lsp-io] header terminator detected\n", .{});
@@ -109,51 +158,60 @@ pub fn readMessage(allocator: std.mem.Allocator, trace_io: bool, reader: anytype
                 std.debug.print("[lsp-io] header line: '{s}'\n", .{trimmed});
             }
         }
-        if (trimmed.len == 0) {
-            break;
-        }
+        if (trimmed.len == 0) break;
+
+        saw_any_header = true;
+        header_count += 1;
+        if (header_count > limits.max_header_count) return error.HeaderTooLarge;
 
         if (std.ascii.startsWithIgnoreCase(trimmed, "content-length:")) {
-            const parts = std.mem.trim(u8, trimmed["content-length:".len..], " \t");
-            content_length = std.fmt.parseInt(usize, parts, 10) catch {
-                return error.InvalidMessage;
-            };
-            if (trace_io) {
-                std.debug.print("[lsp-io] parsed Content-Length: {d}\n", .{content_length.?});
+            const raw = std.mem.trim(u8, trimmed["content-length:".len..], " \t");
+            var numeric = raw.len > 0;
+            for (raw) |c| {
+                if (!std.ascii.isDigit(c)) {
+                    numeric = false;
+                    break;
+                }
             }
+            if (!numeric) {
+                invalid = true;
+                continue;
+            }
+            const parsed = std.fmt.parseInt(usize, raw, 10) catch {
+                invalid = true;
+                continue;
+            };
+            if (content_length != null) {
+                invalid = true;
+                continue;
+            }
+            content_length = parsed;
+            if (trace_io) {
+                std.debug.print("[lsp-io] parsed Content-Length: {d}\n", .{parsed});
+            }
+        } else if (std.ascii.startsWithIgnoreCase(trimmed, "content-type:")) {
+            // Accepted and ignored; LSP defaults to UTF-8 JSON.
+        } else if (std.mem.indexOfScalar(u8, trimmed, ':') == null) {
+            invalid = true;
         }
     }
 
+    if (invalid) return error.InvalidMessage;
     const length = content_length orelse return error.InvalidMessage;
+    if (length > limits.max_message_bytes) return error.MessageTooLarge;
     if (trace_io) {
         std.debug.print("[lsp-io] reading payload ({d} bytes)\n", .{length});
     }
     const payload = try allocator.alloc(u8, length);
-    _ = try std.Io.Reader.readSliceShort(@constCast(reader), payload);
+    errdefer allocator.free(payload);
+    std.Io.Reader.readSliceAll(@constCast(reader), payload) catch |err| switch (err) {
+        error.EndOfStream => return error.EndOfStream,
+        error.ReadFailed => return error.ReadFailed,
+    };
     if (trace_io) {
         std.debug.print("[lsp-io] << {s}\n", .{payload});
     }
     return payload;
-}
-
-fn readLineAlloc(allocator: std.mem.Allocator, reader: anytype) ![]u8 {
-    var buffer: [4096]u8 = undefined;
-    var len: usize = 0;
-
-    while (true) {
-        if (len >= buffer.len) return error.StreamTooLong;
-
-        const byte = std.Io.Reader.takeByte(@constCast(reader)) catch |err| switch (err) {
-            error.EndOfStream => break,
-            error.ReadFailed => return error.ReadFailed,
-        };
-
-        if (byte == '\n') break;
-        buffer[len] = byte;
-        len += 1;
-    }
-
-    return allocator.dupe(u8, buffer[0..len]);
 }
 
 fn trimLine(line: []const u8) []const u8 {

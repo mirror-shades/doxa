@@ -4,6 +4,7 @@
 const std = @import("std");
 const source_cache = @import("../utils/source_cache.zig");
 const reporting = @import("../utils/reporting.zig");
+const constants = @import("../common/constants.zig");
 const Reporter = reporting.Reporter;
 const ReporterOptions = reporting.ReporterOptions;
 const MemoryImport = @import("../utils/memory.zig");
@@ -34,6 +35,54 @@ pub const RunOptions = struct {
     trace_io: bool = false,
 };
 
+/// Beta LSP surface (advertised in `initialize`):
+///   - full-document synchronization (`textDocument/didOpen`, `didChange`,
+///     `didClose`)
+///   - completion, hover, signature help, inlay hints, document symbols
+///
+/// Post-beta (deliberately not advertised; requests receive JSON-RPC
+/// `Method not found` -32601):
+///   - textDocument/definition
+///   - textDocument/references
+///   - textDocument/rename
+///   - textDocument/codeAction
+///   - textDocument/semanticTokens/full
+///
+/// The language server is a beta/preview surface: this subset is intentional
+/// and covered by end-to-end tests.
+pub const supported_methods = [_][]const u8{
+    "initialize",
+    "initialized",
+    "shutdown",
+    "exit",
+    "textDocument/didOpen",
+    "textDocument/didChange",
+    "textDocument/didClose",
+    "textDocument/completion",
+    "textDocument/hover",
+    "textDocument/signatureHelp",
+    "textDocument/inlayHint",
+    "textDocument/documentSymbol",
+};
+
+/// Methods explicitly deferred to post-beta. Requests are answered with
+/// -32601 (`Method not found`) rather than advertised in capabilities.
+pub const post_beta_methods = [_][]const u8{
+    "textDocument/definition",
+    "textDocument/references",
+    "textDocument/rename",
+    "textDocument/codeAction",
+    "textDocument/semanticTokens/full",
+};
+
+const initialize_result_json =
+    \\{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"completionProvider":{"triggerCharacters":["@","."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"inlayHintProvider":true,"hoverProvider":true,"documentSymbolProvider":true},"serverInfo":{"name":"Doxa"}}
+;
+
+/// Maximum document text held in memory. Larger documents are not analyzed
+/// and get a single diagnostic instead of unbounded memory/work.
+pub const max_document_bytes: usize = constants.MAX_LSP_FILE_BYTES;
+
 /// Serve the protocol over stdio until the client sends `exit` or closes the
 /// stream. Returns the exit status the protocol prescribes: 0 when the client
 /// sent `shutdown` first, 1 otherwise (an `exit` without `shutdown`, or a
@@ -41,7 +90,11 @@ pub const RunOptions = struct {
 pub fn run(io: std.Io, allocator: std.mem.Allocator, options: RunOptions) !u8 {
     var cache = source_cache.SourceCache.init(allocator);
     defer cache.deinit();
-    var reporter = Reporter.init(io, allocator, options.reporter_options, &cache);
+    // Protocol mode never writes human diagnostics to stderr; the client reads
+    // diagnostics from textDocument/publishDiagnostics.
+    var reporter_options = options.reporter_options;
+    reporter_options.log_to_stderr = false;
+    var reporter = Reporter.init(io, allocator, reporter_options, &cache);
     defer reporter.deinit();
 
     const std_dir = try install.stdDir(io, allocator);
@@ -114,7 +167,6 @@ pub const Server = struct {
         if (self.stdlib != null) return;
 
         self.stdlib = stdlib.load(self.stdlib_arena.allocator(), io, self.std_dir) catch blk: {
-            std.debug.print("doxa-lsp: standard library catalog not found at '{s}'; std completion disabled\n", .{self.std_dir});
             break :blk .{ .modules = &.{} };
         };
     }
@@ -124,15 +176,31 @@ pub const Server = struct {
         var stdin_reader = std.Io.File.stdin().reader(io, &stdin_buffer);
         const reader = &stdin_reader.interface;
 
+        // Notifications are handled synchronously, so there is at most one
+        // analysis job in flight; `max_document_bytes` bounds its work and the
+        // per-frame transport limits bound memory.
         while (!self.should_exit) {
             const payload = transport.readMessage(self.allocator, self.trace_io, reader) catch |err| switch (err) {
                 // The client closed its end: there is nothing left to serve.
                 error.EndOfStream => return,
-                else => return err,
+                // A malformed or oversized frame cannot be trusted for framing:
+                // report it and end the session cleanly (no crash, no hang).
+                error.InvalidMessage, error.HeaderTooLarge, error.MessageTooLarge => {
+                    self.sendErrorResponse(null, -32700, "Parse error") catch {};
+                    return;
+                },
+                // I/O and allocation failures end the session without a Zig
+                // stack trace on stderr.
+                else => return,
             };
 
             defer self.allocator.free(payload);
-            try self.handlePayload(io, payload);
+            self.handlePayload(io, payload) catch |err| switch (err) {
+                // Responses the client stopped reading mean the session is
+                // over; keep the exit graceful.
+                error.OutOfMemory => return,
+                else => return,
+            };
         }
     }
 
@@ -164,7 +232,6 @@ pub const Server = struct {
             const id = obj.get("id");
 
             if (std.mem.eql(u8, method, "initialize")) {
-                std.debug.print("INIT: Received initialize request\n", .{});
                 if (id == null) {
                     try self.sendErrorResponse(null, -32600, "Invalid request");
                     return;
@@ -216,6 +283,11 @@ pub const Server = struct {
                 // No-op
             } else if (std.mem.eql(u8, method, "exit")) {
                 self.should_exit = true;
+            } else if (isPostBetaMethod(method)) {
+                // Explicitly post-beta: never advertised, answered as not found.
+                if (id) |req_id| {
+                    try self.sendErrorResponse(req_id, -32601, "Method not found");
+                }
             } else {
                 if (id) |req_id| {
                     try self.sendErrorResponse(req_id, -32601, "Method not found");
@@ -238,16 +310,14 @@ pub const Server = struct {
 
         try writer.writeAll("{\"jsonrpc\":\"2.0\",\"id\":");
         try transport.writeJsonValue(writer, id);
-        try writer.writeAll(
-            ",\"result\":{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1},\"completionProvider\":{\"triggerCharacters\":[\"@\",\".\"]},\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},\"inlayHintProvider\":true,\"hoverProvider\":true,\"documentSymbolProvider\":true},\"serverInfo\":{\"name\":\"Doxa\"}}}",
-        );
+        try writer.writeAll(",\"result\":");
+        try writer.writeAll(initialize_result_json);
+        try writer.writeAll("}");
 
         const payload = try buffer.toOwnedSlice();
         defer self.allocator.free(payload);
 
         try self.sendMessage(payload);
-
-        std.debug.print("INIT: Sent initialize response\n", .{});
     }
 
     fn handleShutdown(self: *Server, id: JsonValue) !void {
@@ -281,6 +351,10 @@ pub const Server = struct {
         const text_value = doc_obj.get("text") orelse return;
         if (uri_value != .string or text_value != .string) return;
 
+        if (text_value.string.len > max_document_bytes) {
+            try self.reportOversizedDocument(io, uri_value.string, text_value.string.len);
+            return;
+        }
         try self.storeDocument(uri_value.string, text_value.string);
         try self.analyzeAndPublish(io, uri_value.string);
     }
@@ -305,6 +379,13 @@ pub const Server = struct {
         const text_value = change_obj.get("text") orelse return;
         if (text_value != .string) return;
 
+        if (self.documents.getPtr(uri_value.string)) |existing| {
+            if (std.mem.eql(u8, existing.text, text_value.string)) return;
+        }
+        if (text_value.string.len > max_document_bytes) {
+            try self.reportOversizedDocument(io, uri_value.string, text_value.string.len);
+            return;
+        }
         try self.storeDocument(uri_value.string, text_value.string);
         try self.analyzeAndPublish(io, uri_value.string);
     }
@@ -320,6 +401,7 @@ pub const Server = struct {
         if (uri_value != .string) return;
 
         self.removeDocument(uri_value.string);
+        self.symbol_index.clear();
         self.reporter.clearByFile(uri_value.string);
         self.reporter.dropPublishedDiagnostics(uri_value.string);
         try self.publishDiagnostics(io, uri_value.string);
@@ -361,6 +443,7 @@ pub const Server = struct {
     }
 
     pub fn storeDocument(self: *Server, uri: []const u8, text: []const u8) !void {
+        if (text.len > max_document_bytes) return error.DocumentTooLarge;
         const text_copy = try self.allocator.alloc(u8, text.len);
         @memcpy(text_copy, text);
 
@@ -401,11 +484,37 @@ pub const Server = struct {
 
     fn analyzeAndPublish(self: *Server, io: std.Io, uri: []const u8) !void {
         const doc = self.documents.getPtr(uri) orelse return;
+        // Never leave symbols from a previous successful analysis behind when
+        // this edit fails to lex, parse, or analyze.
+        self.symbol_index.clear();
         self.reporter.clearByFile(uri);
         self.reporter.clearByFile(doc.path);
 
         self.performAnalysis(io, doc, uri) catch {};
 
+        try self.publishDiagnostics(io, uri);
+    }
+
+    /// A document over the session limit is not stored or analyzed. Publish a
+    /// bounded diagnostic so the client still sees why the document is inert,
+    /// and keep the session alive.
+    fn reportOversizedDocument(self: *Server, io: std.Io, uri: []const u8, text_len: usize) !void {
+        self.removeDocument(uri);
+        self.symbol_index.clear();
+        self.reporter.clearByFile(uri);
+        self.reporter.dropPublishedDiagnostics(uri);
+
+        const owned_path = reporting.convertUriToPath(self.allocator, uri) catch null;
+        defer if (owned_path) |path| self.allocator.free(path);
+        const path = owned_path orelse uri;
+        self.reporter.clearByFile(path);
+
+        const location = reporting.Location{
+            .file = path,
+            .file_uri = uri,
+            .range = .{ .start_line = 1, .start_col = 1, .end_line = 1, .end_col = 1 },
+        };
+        self.reporter.reportCompileError(location, null, "document is {d} bytes, exceeding the language server limit of {d} bytes; analysis skipped", .{ text_len, max_document_bytes });
         try self.publishDiagnostics(io, uri);
     }
 
@@ -471,6 +580,13 @@ pub const Server = struct {
 
     fn sendMessage(self: *Server, payload: []const u8) !void {
         try self.sink.sendFn(self.sink.context, payload);
+    }
+
+    fn isPostBetaMethod(method: []const u8) bool {
+        for (post_beta_methods) |unsupported| {
+            if (std.mem.eql(u8, method, unsupported)) return true;
+        }
+        return false;
     }
 
     fn sendErrorResponse(

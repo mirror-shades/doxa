@@ -44,6 +44,11 @@ plugins:
 
 nav:
   - Home: index.md
+  - Getting Started:
+      - Hello World: getstarted/1-hello.md
+      - Variables: getstarted/2-variables.md
+      - Types: getstarted/3-types.md
+      - Functions: getstarted/4-functions.md
   - Syntax: syntax.md
   - Alias: alias.md
   - Arrays: arrays.md
@@ -53,9 +58,13 @@ nav:
   - Math: math.md
   - Memory: memory.md
   - Methods: methods.md
-  - Standard Library: stdlib.md
-  - Standard Library API: stdlib-api.md
+  - Modules: modules.md
+  - Strings: strings.md
   - Structs: struct.md
   - Tetras: tetras.md
   - Unions: unions.md
   - Zig: zig.md
+  - Standard Library: stdlib.md
+  - Standard Library API: stdlib-api.md
+  - Debugging: debugging.md
+  - Performance: performance.md

@@ -257,6 +257,7 @@ pub fn compoundAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.
                 self.fatal_error = true;
                 return;
             }
+            if (rejectConstIndexWrite(self, idx.array, expr)) return;
             if (array_type.array_type) |element| try helpers.unifyElement(self, element, value_type, compound.operation, location);
         },
         .FieldAccess => |fa| {
@@ -297,6 +298,13 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
         return;
     }
 
+    // An element write into a `const` array, directly or through nested
+    // indexing (`grid[0][1] is 1`), would mutate the constant.
+    if (rejectConstIndexWrite(self, index_assign.array, expr)) {
+        type_info.base = .Nothing;
+        return;
+    }
+
     if (index_type.base != .Int) {
         self.reporter.reportCompileError(
             getLocationFromBase(expr.base),
@@ -314,4 +322,42 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     }
 
     type_info.* = .{ .base = .Nothing };
+}
+
+fn rejectConstIndexWrite(self: *SemanticAnalyzer, array: *const ast.Expr, at: *const ast.Expr) bool {
+    const root_name = constIndexRoot(self, array) orelse return false;
+    self.reporter.reportCompileError(
+        getLocationFromBase(at.base),
+        ErrorCode.INVALID_ASSIGNMENT_TARGET,
+        "Cannot assign to an element of immutable array '{s}'",
+        .{root_name},
+    );
+    self.fatal_error = true;
+    return true;
+}
+
+/// The name of the `const` binding an analyzed index path is rooted at,
+/// beneath its indexing, field accesses and groupings; null when the root is
+/// anything else.
+fn constIndexRoot(self: *SemanticAnalyzer, path: *const ast.Expr) ?[]const u8 {
+    var at = path;
+    var field_name: ?[]const u8 = null;
+    while (true) switch (at.data) {
+        .Index => |idx| at = idx.array,
+        .Grouping => |g| at = g orelse return null,
+        .FieldAccess => |fa| {
+            if (self.getStoreTarget(at.base.id)) |target| {
+                const storage = self.memory.scope_manager.value_storage.get(target.storage) orelse return null;
+                if (storage.constant) return fa.field.lexeme;
+            }
+            if (field_name == null) field_name = fa.field.lexeme;
+            at = fa.object;
+        },
+        .Variable => |name| {
+            const target = self.getStoreTarget(at.base.id) orelse return null;
+            const storage = self.memory.scope_manager.value_storage.get(target.storage) orelse return null;
+            return if (storage.constant) field_name orelse name.lexeme else null;
+        },
+        else => return null,
+    };
 }

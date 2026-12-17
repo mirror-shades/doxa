@@ -28,9 +28,9 @@ the platform:
   with Xcode's command-line tools), in a `.dSYM` beside the binary
   (`bin/main.dSYM`), which lldb, Instruments and crash reporters find by the
   binary's UUID on any machine. A fault's backtrace reads only the cache's
-  objects, so a binary moved to another machine, or run after its cache is
-  cleared, prints its fault line without one. (TODO: read the `.dSYM` too,
-  once Zig's reader can.)
+  objects, not the `.dSYM`, so a binary moved to another machine, or run after
+  its cache is cleared, prints its fault line without one. Reading the `.dSYM`
+  in fault backtraces is a known beta limitation.
 
 It costs the program nothing: the machine code is the same with and without
 it, but for the start-up that turns backtraces on. Nor does it cost
