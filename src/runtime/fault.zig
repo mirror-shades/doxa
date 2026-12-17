@@ -369,8 +369,8 @@ pub export fn doxa_fault(site: *const DoxaFaultSite, text_ptr: ?[*]const u8, tex
 // stack). A thread with a stack of its own then reports, symbols and all,
 // while the trapped thread waits for it.
 //
-// Linux and macOS run the handler on the thread's alternate signal stack
-// (`std.options.signal_stack_size`), which holds a symbolized backtrace. The
+// Linux and macOS run the handler on the main thread's alternate signal
+// stack (`attachMainSignalStack`), which holds a symbolized backtrace. The
 // trap is a SIGSEGV or SIGBUS like any other bad access, told apart by its
 // address: inside the main thread's stack or just past its end.
 //
@@ -428,6 +428,7 @@ pub fn installHandlers() void {
         },
         .linux, .macos => {
             main_stack = StackRange.ofCurrentThread();
+            attachMainSignalStack();
             const action: std.posix.Sigaction = .{
                 .handler = .{ .sigaction = handlePosixTrap },
                 .mask = std.posix.sigemptyset(),
@@ -439,6 +440,34 @@ pub fn installHandlers() void {
         },
         else => {},
     }
+}
+
+/// The main thread's alternate signal stack. Zig's start code gives every
+/// thread `std.options.signal_stack_size` (256 KiB), which holds a
+/// symbolized backtrace on x86_64 but not on aarch64 Linux: there the first
+/// read of the debug information overflowed it, and the handler died with a
+/// bare SIGSEGV before a line printed. Only the main thread's traps are
+/// reported (`installHandlers`), so only it gets the larger stack. Anonymous
+/// memory is committed as it is touched, so the size costs nothing unused.
+const main_signal_stack_size: usize = 8 * 1024 * 1024;
+
+/// Replace the main thread's signal stack with `main_signal_stack_size`
+/// bytes. On failure Zig's stack stays, which still reports without a
+/// backtrace's worth of room.
+fn attachMainSignalStack() void {
+    const memory = std.posix.mmap(
+        null,
+        main_signal_stack_size,
+        .{ .READ = true, .WRITE = true },
+        .{ .TYPE = .PRIVATE, .ANONYMOUS = true },
+        -1,
+        0,
+    ) catch return;
+    std.posix.sigaltstack(&.{
+        .sp = memory.ptr,
+        .flags = 0,
+        .size = memory.len,
+    }, null) catch std.posix.munmap(memory);
 }
 
 /// Windows' traps a crash names; anything else is left to the system alone.
