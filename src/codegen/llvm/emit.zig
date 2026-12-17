@@ -65,7 +65,8 @@ pub const Emitter = struct {
         /// Every function keeps a frame record (`"frame-pointer"="non-leaf"`):
         /// the platform ABI requires it on Darwin, where unwinders, profilers
         /// and the runtime's backtrace walk the frame-pointer chain. Clang
-        /// sets the same for C there. Elsewhere it is off: it cost a
+        /// sets the same for C there. Linux arm64 needs the chain for
+        /// overflow reports. Elsewhere it is off: it cost a
         /// call-bound benchmark about 5% (`plan/diagnostics-follow-up.md`
         /// step 7).
         frame_pointers: bool,
