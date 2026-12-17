@@ -102,7 +102,10 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
             then_type = inferred_then;
         }
 
-        if (cast_decl_name) |name| then_scope.propagateUsedToParent(name);
+        if (cast_decl_name) |name| {
+            if (declBindingUsed(then_scope, name)) expr.data.Cast.decl_used = true;
+            then_scope.propagateUsedToParent(name);
+        }
         if (narrowedViewName(cast.value)) |name| then_scope.propagateUsedToParent(name);
     }
 
@@ -131,7 +134,10 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
             else_type = nothing_type;
         }
 
-        if (cast_decl_name) |name| else_scope.propagateUsedToParent(name);
+        if (cast_decl_name) |name| {
+            if (declBindingUsed(else_scope, name)) expr.data.Cast.decl_used = true;
+            else_scope.propagateUsedToParent(name);
+        }
         if (narrowedViewName(cast.value)) |name| else_scope.propagateUsedToParent(name);
     }
 
@@ -254,6 +260,12 @@ pub fn bindCastDeclName(scope: *Scope, name: []const u8, narrowed_type: *ast.Typ
         else => |e| return e,
     };
     return .{ .storage = binding.storage_id, .type_info = narrowed_type };
+}
+
+/// Whether a branch's binding for the cast's declared name was read.
+fn declBindingUsed(scope: *Scope, name: []const u8) bool {
+    const binding = scope.lookupLocalVariable(name) orelse return false;
+    return binding.used;
 }
 
 /// Whether an expression unconditionally transfers control away and therefore

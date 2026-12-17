@@ -8,6 +8,7 @@ const install = @import("../install.zig");
 const instrument = @import("../runtime/instrument.zig");
 const hashing = @import("../utils/hashing.zig");
 const paths = @import("paths.zig");
+const config = @import("config.zig");
 
 const MAX_RUNTIME_SOURCE_BYTES = 4 * 1024 * 1024;
 
@@ -33,7 +34,7 @@ pub fn compile(build: *const Build) ![]u8 {
         build.config.opt.zigFlag(),
         build.include_dirs,
     );
-    if (build.artifacts.contains(key, build.obj_ext)) return build.artifacts.pathAlloc(key, build.obj_ext);
+    if (build.artifacts.containsValidObject(key, build.obj_ext)) return build.artifacts.pathAlloc(key, build.obj_ext);
 
     build.profiler.begin("runtime-stage");
     const runtime_dst = try stageRuntimeSources(io, allocator, runtime_sources, build.cache_dir);
@@ -55,6 +56,7 @@ pub fn compile(build: *const Build) ![]u8 {
     try build.target.appendTargetArg(&args);
     try build.target.appendCpuArg(&args);
     try args.append(build.config.opt.zigFlag());
+    try args.append(config.zig_object_backend_flag);
     try args.append("-lc");
     var include_flags = std.array_list.Managed([]const u8).init(allocator);
     defer {
@@ -83,7 +85,13 @@ pub fn compile(build: *const Build) ![]u8 {
             return error.Unexpected;
         },
     }
-    return build.artifacts.publish(key, build.obj_ext);
+    return build.artifacts.publishObject(key, build.obj_ext) catch |err| switch (err) {
+        error.InvalidObjectArtifact => {
+            build.reporter.reportBuildArtifactInvalid("compiling the runtime object");
+            return error.Unexpected;
+        },
+        else => return err,
+    };
 }
 
 // A single runtime `.zig` source held in memory. The closure is read once so
@@ -208,11 +216,12 @@ pub fn runtimeObjectKey(
     opt_flag: []const u8,
     include_dirs: []const []const u8,
 ) hashing.Digest {
-    var kb = hashing.KeyBuilder.init("doxa-runtime-object-v2");
+    var kb = hashing.KeyBuilder.init("doxa-runtime-object-v3");
     kb.addBytes(toolchain);
     kb.addBytes(target_arg);
     kb.addBytes(cpu_key);
     kb.addBytes(opt_flag);
+    kb.addBytes(config.zig_object_backend_flag);
     kb.addBytes(root_source);
     for (include_dirs) |dir| kb.addBytes(dir);
     for (sources) |s| kb.addSource(.{ .name = s.name, .content = s.content });

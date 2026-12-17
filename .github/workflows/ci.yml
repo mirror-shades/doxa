@@ -24,6 +24,7 @@ jobs:
           - { os: ubuntu-latest,    arch: x86_64 }   # x86_64 Linux
           - { os: ubuntu-24.04-arm, arch: aarch64 }  # aarch64 Linux
           - { os: macos-15,         arch: aarch64 }  # Apple Silicon macOS
+          - { os: macos-15-intel,   arch: x86_64 }   # Intel macOS
           - { os: windows-latest,   arch: x86_64 }   # x86_64 Windows
 
     runs-on: ${{ matrix.os }}
@@ -51,6 +52,10 @@ jobs:
       # `zig build test` also checks that std/zerr/zerr.doxa and
       # docs/stdlib-api.md are current.
       - name: Test
+        env:
+          # A cold Windows runner builds mingw's libc on first link for each
+          # optimize mode, with every test worker waiting on it at once.
+          DOXA_TEST_TIMEOUT: ${{ runner.os == 'Windows' && '900' || '' }}
         run: zig build test
 
       # The release workflow runs these same checks on the tagged commit.

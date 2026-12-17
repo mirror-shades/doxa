@@ -1,5 +1,6 @@
 const std = @import("std");
 const hashing = @import("hashing.zig");
+const object_file = @import("object_file.zig");
 
 /// Content-addressed store for compiled artifacts (object files, archives).
 ///
@@ -8,7 +9,8 @@ const hashing = @import("hashing.zig");
 /// a sibling `<name>.tmp` and call `publish`, which renames it into place; a
 /// partial or crashed write can therefore never be observed under the published
 /// name. `contains` treats any non-empty file at the published name as valid,
-/// which is sound because only atomic renames publish it.
+/// while `containsValidObject` also checks the object magic and discards a
+/// corrupt entry so it is rebuilt.
 pub const ArtifactCache = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
@@ -87,6 +89,29 @@ pub const ArtifactCache = struct {
         defer self.allocator.free(name);
         const stat = self.dir.statFile(self.io, name, .{}) catch return false;
         return stat.kind == .file and stat.size > 0;
+    }
+
+    /// True when a complete, structurally valid object for `key` is present.
+    /// A corrupt entry is deleted so the next compile can publish a fresh one.
+    pub fn containsValidObject(self: *const ArtifactCache, key: hashing.Digest, ext: []const u8) bool {
+        if (!self.contains(key, ext)) return false;
+        const name = self.nameAlloc(key, ext) catch return false;
+        defer self.allocator.free(name);
+        if (object_file.isValidFile(self.io, self.dir, name)) return true;
+        self.dir.deleteFile(self.io, name) catch {};
+        return false;
+    }
+
+    /// Publish a staged object only if it starts with a recognized object
+    /// header, discarding the staging file otherwise.
+    pub fn publishObject(self: *const ArtifactCache, key: hashing.Digest, ext: []const u8) ![]u8 {
+        const staging_name = try self.stagingNameAlloc(key, ext);
+        defer self.allocator.free(staging_name);
+        if (!object_file.isValidFile(self.io, self.dir, staging_name)) {
+            self.dir.deleteFile(self.io, staging_name) catch {};
+            return error.InvalidObjectArtifact;
+        }
+        return self.publish(key, ext);
     }
 
     /// Atomically publish the staged file for `key` and return its cwd-relative

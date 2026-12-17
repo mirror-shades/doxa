@@ -8,6 +8,8 @@ const ErrorCode = @import("../utils/errors.zig").ErrorCode;
 const MemoryManager = @import("../utils/memory.zig").MemoryManager;
 const Profiler = @import("../utils/profiler.zig").Profiler;
 const hashing = @import("../utils/hashing.zig");
+const object_file = @import("../utils/object_file.zig");
+const build_config = @import("../build/config.zig");
 const module_graph = @import("../module/graph.zig");
 const inline_zig = @import("../parser/inline_zig.zig");
 const ModuleGraph = module_graph.ModuleGraph;
@@ -960,6 +962,7 @@ pub fn shimObjectKey(inputs: ShimKeyInputs) hashing.ShortHex {
     kb.addBytes(inputs.target_triple);
     kb.addBytes(inputs.cpu_key);
     kb.addBytes(inputs.zig_opt_flag);
+    kb.addBytes(build_config.zig_object_backend_flag);
     for (inputs.include_dirs) |dir| {
         kb.addBytes(dir);
     }
@@ -1024,10 +1027,9 @@ pub fn compileInlineZigObjects(
         out_paths.appendAssumeCapacity(obj_path);
 
         const obj_already_compiled = blk: {
-            const f = std.Io.Dir.cwd().openFile(io, obj_path, .{}) catch break :blk false;
-            defer f.close(io);
-            const stat = f.stat(io) catch break :blk false;
-            break :blk stat.kind == .file and stat.size > 0;
+            if (object_file.isValidFile(io, std.Io.Dir.cwd(), obj_path)) break :blk true;
+            std.Io.Dir.cwd().deleteFile(io, obj_path) catch {};
+            break :blk false;
         };
 
         if (!obj_already_compiled) {
@@ -1050,6 +1052,7 @@ pub fn compileInlineZigObjects(
                 // The full trace, so an error raised inside Zig's std still
                 // reaches the unit's call into it. It costs only on failure.
                 "-freference-trace",
+                build_config.zig_object_backend_flag,
             });
 
             // A module's options precede the `-M` that declares it. The

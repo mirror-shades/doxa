@@ -90,9 +90,26 @@ pub fn build(b: *std.Build) void {
     const options = b.addOptions();
     options.addOption([]const u8, "version", version);
 
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
     const host_target = b.graph.host;
+    const host = host_target.result;
+    // An explicit target triple stops Zig from probing the host's libc for a
+    // native Linux build. That host detection can pick up a system `crt1.o`
+    // carrying relocations (such as `.sframe` on GCC 16) the self-hosted
+    // linker does not handle; an explicit triple uses Zig's own libc stubs and
+    // CRT. Normalize any query that left the OS native (including
+    // `-Dtarget=native` and `-Dcpu=...`) to the explicit host arch/OS/ABI,
+    // preserving the requested CPU model and tuning.
+    var target_query = b.standardTargetOptionsQueryOnly(.{});
+    if (host.os.tag == .linux and target_query.os_tag == null) {
+        if (target_query.cpu_arch == null) {
+            target_query.cpu_arch = host.cpu.arch;
+            if (target_query.cpu_model == .determined_by_arch_os) target_query.cpu_model = .native;
+        }
+        target_query.os_tag = host.os.tag;
+        if (target_query.abi == null) target_query.abi = host.abi;
+    }
+    const target = b.resolveTargetQuery(target_query);
+    const optimize = b.standardOptimizeOption(.{});
     const can_run_target =
         target.result.os.tag == host_target.result.os.tag and
         target.result.cpu.arch == host_target.result.cpu.arch;
