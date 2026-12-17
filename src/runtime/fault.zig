@@ -466,7 +466,7 @@ fn attachMainSignalStack() void {
     std.posix.sigaltstack(&.{
         .sp = memory.ptr,
         .flags = 0,
-        .size = memory.len,
+        .size = @intCast(memory.len),
     }, null) catch std.posix.munmap(memory);
 }
 
