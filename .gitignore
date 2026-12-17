@@ -16,6 +16,7 @@
 !/mkdocs.yml
 !/pipeline.png
 !/README.md
+!/BETA_PLAN.md
 !/test/**
 test/benchmark/c-bin/**
 test/benchmark/d-bin/**

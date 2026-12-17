@@ -41,16 +41,23 @@ Usage:
   doxa init [project-name]        # Scaffold a new Doxa project
   doxa run [general options] <file.doxa>
   doxa compile [general options] <file.doxa> -o <output> [compile options]
+  doxa report <binary> [--json]   # Show what --instrument / --emit-* found
   doxa --lsp [--lsp-debug-io]     # Start the Language Server Protocol loop
   doxa --lsp-debug <file.doxa>    # Run the in-process LSP debug harness
 
 General options:
-  --profile                         # Enable profiling
+  --profile                         # Print a per-phase compilation profile
+  --profile-out=<path>              # Also write the profile as JSON to <path>
   --help, -h                        # Show this help message
   --debug-[stage]                   # Enable debug output for [stage]
                                     # lexer, parser, semantic, hir, memory
   --debug-verbose                   # Enable all debug output
   --cache-dir=<dir>                 # Build cache directory (default: .doxa-cache)
+  --strip                           # Omit debug info (on by default: debugger, profiler, backtraces)
+  --instrument=calls,lines,memtrace # Count calls / statements / memory by site; read with doxa report
+  --instrument=memcheck             # Fault on a read of memory an arena reclaimed
+  --emit-complexity                 # Write static loop findings; read with doxa report
+  --emit-memory                     # Write where allocations live and every copy; read with doxa report
 
 Compile options:
   -o, --output <path>               # Output executable path (required)
@@ -65,6 +72,7 @@ Compile options:
   -O0..-O3 | --opt=0..3             # clang -O level for the program (-O2 == zig cc -O2)
   --emit-opt-ir                     # Also write optimized LLVM IR (<stem>.opt.ll) to cache
   --emit-asm                        # Also write target assembly (<stem>.s) to cache
+  --emit-hir                        # Also write the register HIR (<stem>.hir) to cache
   --lsp-debug-io                    # Trace raw LSP I/O when used with --lsp
 
 Examples:
@@ -164,18 +172,44 @@ Doxa is based upon a very small number of types with enums, structs, and type un
 - group
 - union
 
-## TODO:
+## Known limitations
 
-- flesh out standard lib
-- sandbox zig execution
-- add better bounding to lsp mode
-- break up remaining monolith files
-- error recovery for better LSP diagnostics
-- expand tests
-- improve error logging with better messages
-- improve effiency literally everywhere
-- improve semantic analysis around negative cases (return statements in void return functions/methods, improper use of symbols (functions used as values), etc.)
-- make escape/rehome fully compile-time (decide every .rehome statically (definite region analysis/clone-on-edge))
+- `std.tui` is **experimental** in beta. Only headless sessions under pipes
+  are supported; when stdin or stdout is a real terminal, `tui.enter()` returns
+  `ZigError.Unsupported` because the POSIX and Windows terminal backends are
+  deferred. See [Standard Library](docs/stdlib.md#tui).
+- The LSP server is a **beta preview** supporting incremental sync, completion,
+  hover, signature help, inlay hints, and document symbols. Definition,
+  references, rename, code actions, and semantic tokens are not implemented.
+- On macOS, fault backtraces read the cache's object files rather than the
+  `.dSYM`, so a binary moved to another machine or run after its cache is
+  cleared prints its fault line without a backtrace. See
+  [Debugging](docs/debugging.md).
+- Inline `zig` blocks are compiled into the program as native code and are not
+  sandboxed. The supported signature matrix is documented in
+  [Zig blocks](docs/zig.md); unsupported composite and fallible edge cases are
+  outside the beta surface.
+- Client WebSockets (`ws://` / `wss://`) are not available yet; server-side
+  WebSockets are supported (see [Standard Library](docs/stdlib.md#http)).
+- WASI-only standard-library gaps and debug-info formats beyond the documented
+  ones are deferred.
+
+## Roadmap
+
+Deferred to post-beta:
+
+- Structural performance work: contiguous array-of-struct storage, typed struct
+  layouts, static escape/rehome analysis, copy-free returns, and further LLVM
+  visibility work. See [Performance](docs/performance.md).
+- Advanced LSP features: go-to-definition, references, rename, code actions,
+  and semantic tokens.
+- Full terminal backends for `std.tui` (POSIX termios/size/SIGWINCH and
+  Windows console/code page/input).
+- Remaining inline-Zig composite and fallible edge cases beyond the documented
+  matrix.
+- WASI-only standard-library gaps and additional debug-info formats, including
+  reading `.dSYM` in fault backtraces.
+- Broader standard-library failure-path tests and documentation coverage.
 
 
 ## Example
@@ -279,7 +313,7 @@ function interpret(scan :: string) returns byte[] {
 }
 
 public entry function main() {
-    const argc is std.process.argc() as int else 0
+    const argc is std.process.argc()
     if argc < 2 then @panic("usage: bf <source>")
 
     const source is std.process.argv(1) as string else {

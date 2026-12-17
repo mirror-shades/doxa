@@ -1,0 +1,3 @@
+const counts is [1, 2]
+
+counts[0] += 1

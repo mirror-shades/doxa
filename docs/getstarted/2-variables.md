@@ -15,7 +15,7 @@ x?
 ```
 If we tried to reassign the variable `y`, which is marked constant, we would get the following error:
 ```
-DoxVM: [CompileTime][Error][E1015] ./my_file.doxa:3:1: Cannot assign to immutable variable 'y'
+Doxa: [CompileTime][Error][E1015] ./my_file.doxa:3:1: Cannot assign to immutable variable 'y'
    2 | const y is 10
    3 | y is x + y
      | ^ Error: Cannot assign to immutable variable 'y'

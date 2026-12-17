@@ -2,7 +2,7 @@
 
 Doxa was designed to have a minimal number of native types which can be composed into higher more complex data structures. Here are the scalar types and their default values.
 
-When we talk about **size** below, we mean what a value of that type *occupies as its own payload* in the native compiler path (roughly: what you would expect in a local or on the operand stack after lowering): fixed-width numbers, a **discriminant** for enums, or a **reference** for heap-backed data. **It is not the byte length of string contents**, array storage, or struct fields—those live on the heap (or in separate storage) and grow with your data.
+When we talk about **size** below, we mean what a value of that type *occupies as its own payload* in the native compiler path (roughly: what you would expect in a local or register after lowering): fixed-width numbers, a **discriminant** for enums, or a **reference** for heap-backed data. **It is not the byte length of string contents**, array storage, or struct fields—those live on the heap (or in separate storage) and grow with your data.
 
 **Scalars**
 
@@ -16,7 +16,7 @@ When we talk about **size** below, we mean what a value of that type *occupies a
 | `enum` | **Discriminant** as an integer index |
 | `nothing` | No payload  | `nothing` |
 
-The `doxa run` VM represents values with more bookkeeping than the table above (for example enum variants carry type names for introspection), but the **logical** sizes and defaults match the native path. If you embed Doxa and exchange values through the C-facing runtime, values are passed as a tagged `DoxaValue` (tag + reserved flags + 64-bit payload); see `doxa_rt.zig` in the repo for the exact ABI.
+The runtime represents enum variants with type names for introspection, but the **logical** sizes and defaults match the table above. If you embed Doxa and exchange values through the C-facing runtime, values are passed as a tagged `DoxaValue` (tag + reserved flags + 64-bit payload); see `src/runtime/doxa_rt.zig` in the repo for the exact ABI.
 
 
 ### Array

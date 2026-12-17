@@ -159,6 +159,11 @@ const shared_cases = [_]Case{
         .expect_stderr = "Index out of bounds at array_storage_migration.doxa:4:1: index 2, length 2",
     },
     .{
+        .name = "array conversions between const, fixed and dynamic storage copy",
+        .path = "./test/misc/array_storage_conversions.doxa",
+        .expected_print = answers.expected_array_storage_conversions_results[0..],
+    },
+    .{
         .name = "alias arrays",
         .path = "./test/misc/alias_arrays.doxa",
         .expected_print = answers.expected_alias_arrays_results[0..],
@@ -2642,6 +2647,27 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E6018",
         .expect_stderr = "cannot be used with @push",
+    },
+    .{
+        .name = "an element of a const array cannot be assigned",
+        .path = "./test/syntax/const_array_element_assign_flat_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1015",
+        .expect_stderr = "Cannot assign to an element of immutable array 'primes'",
+    },
+    .{
+        .name = "an element of a nested const array cannot be assigned",
+        .path = "./test/syntax/const_array_element_assign_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1015",
+        .expect_stderr = "Cannot assign to an element of immutable array 'grid'",
+    },
+    .{
+        .name = "an element of a const array cannot be compound-assigned",
+        .path = "./test/syntax/const_array_element_compound_assign_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1015",
+        .expect_stderr = "Cannot assign to an element of immutable array 'counts'",
     },
     .{
         .name = "const literal array push requires dynamic storage",

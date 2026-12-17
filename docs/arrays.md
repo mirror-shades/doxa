@@ -24,6 +24,40 @@ A `const` binding can hold an array literal.
 const medals is ["gold", "silver", "bronze"]
 ```
 
+The elements of a `const` array are read-only. `medals[0] is "tin"` is a compile error (E1015), and so is a write through nested indexing such as `grid[0][1] is 5`. A `var` initialised from a `const` array gets its own dynamic copy, which can be changed and grown freely.
+
+### Storage kinds
+
+Doxa tracks three array storage kinds:
+
+- **Dynamic** (`int[]`, the default): heap-backed and growable or shrinkable.
+- **Fixed** (`int[N]`): a constant length in a flat buffer in the owning arena.
+  Stack-sized fixed buffers and 1-D scalar `const` literals are hoisted into
+  the function's entry block, so declaring one inside a loop does not grow the
+  stack on every iteration; buffers of 64 KiB or more use the scope arena.
+- **Const literal** (`const x is [...]`): a compile-time literal whose elements
+  are read-only. A `const` binding that aliases it keeps the same kind.
+
+Dynamic-only builtins — `@push`, `@pop`, `@insert`, `@remove`, `@slice`, and
+`@clear` — on a fixed or const literal array are compile errors (E6018).
+Element writes into a `const` array, including nested writes, are compile
+errors (E1015). A mutable binding initialised from a const literal is re-typed
+as dynamic and owns an independent copy.
+
+Conversions copy rather than alias:
+
+- `var dyn :: int[] is literal` (or an inferred `var copy is literal`) copies a
+  const literal into fresh dynamic storage.
+- `const snapshot is arr` snapshots a `var` array; later writes to `arr` do not
+  change `snapshot`.
+- `var fixed :: int[N] is dyn` converts dynamic storage to fixed storage; the
+  lengths must agree or the program raises a runtime fault.
+- `var dyn :: int[] is fixed` materialises fresh dynamic storage, so growing
+  `dyn` does not change the fixed source.
+- Whole-array assignment copies. Assigning a fixed array declared inside a loop
+  to an outer variable copies out of the hoisted loop buffer, so later
+  iterations do not change the outer value.
+
 Intrinsic methods such as `@push` and `@pop` change the length of a dynamic array. An index out of bounds or a pop from an empty array causes a [runtime fault](methods.md#runtime-faults).
 
 An array can be copied between fixed and dynamic storage when the element types agree. When a dynamic array is converted to a fixed array, the length must match the declared size. A mismatch raises an [array length fault](methods.md#runtime-faults). For a matrix, the check applies to each row as well.

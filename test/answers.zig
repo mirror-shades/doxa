@@ -44,6 +44,16 @@ pub const expected_fixed_field_array_results = [_]print_result{
     .{ .value = "3 0 9 0" },
 };
 
+pub const expected_array_storage_conversions_results = [_]print_result{
+    .{ .value = "1 3 99 4" },
+    .{ .value = "1 42" },
+    .{ .value = "2 77" },
+    .{ .value = "0 4 8" },
+    .{ .value = "1 3 4 9 1 4 8" },
+    .{ .value = "[1, 1, 1] [1, 1, 1, 9]" },
+    .{ .value = "[5, 0] [4, 0]" },
+};
+
 pub const expected_alias_arrays_results = [_]print_result{
     .{ .value = "1 3 5 7" },
     .{ .value = "20.0" },

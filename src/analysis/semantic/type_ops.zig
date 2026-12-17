@@ -167,6 +167,15 @@ pub fn resolveArraySizes(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, type
     }
 }
 
+/// A mutable binding initialized from a const literal array owns a fresh
+/// copy: dynamic storage, so `@push` and friends apply.
+pub fn promoteMutableConstLiteralArray(type_info: *ast.TypeInfo) void {
+    if (type_info.base != .Array or !type_info.is_mutable) return;
+    if (type_info.array_storage != .const_literal) return;
+    type_info.array_storage = .dynamic;
+    type_info.array_size = null;
+}
+
 pub fn tryTagConstLiteralArray(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, initializer: *ast.Expr) void {
     if (type_info.base != .Array) return;
     if (type_info.is_mutable) return;

@@ -89,6 +89,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                         self.fatal_error = true;
                         type_info.* = .{ .base = .Error, .is_mutable = decl.type_info.is_mutable };
                     }
+                    type_ops.promoteMutableConstLiteralArray(type_info);
 
                     if (decl.initializer != null) {
                         if (helpers.hasUninferredElement(type_info)) {

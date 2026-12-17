@@ -1,0 +1,309 @@
+# Doxa Beta Plan
+
+**Goal:** ship a beta compiler and toolchain that is reproducible, well-diagnosed,
+documented, and honest about its supported surface.
+
+**Feature-lock rule:** during beta preparation accept only correctness fixes,
+diagnostics/UX, docs, tests, packaging, and release-blocking stdlib/LSP work.
+New language features go to the post-beta list. Anything unfinished must be
+finished or explicitly marked experimental/deferred and removed from beta
+promises.
+
+**Tracking:**
+- Cutoff commit: _TBD — record the full SHA here when Phase 0 closes_
+- Beta owner: _TBD — assign one owner before starting Phase 0_
+- Target date: _TBD_
+- Last updated: 2026-12-16
+
+**Status snapshot (present on the branch; verify in Phase 0, do not rebuild):**
+- Release workflow (`.github/workflows/release.yml`, `.github/workflows/ci.yml`)
+  with five archive targets and `SHA256SUMS`; vendored Zig 0.16 archives in
+  `external/`.
+- Stdlib reference generation/currentness check (`docs/stdlib-api.md`,
+  `scripts/gen_stdlib_docs.zig`), module graph, artifact cache, expanded stdlib.
+- LSP subset: incremental sync, completion, hover, signature help, inlay hints,
+  document symbols.
+- Array-storage semantics and docs, inline-Zig binding rules (`docs/zig.md`),
+  and the README Known limitations/Roadmap rewrite.
+- Uncommitted work in the tree covers parts of Phases 2, 4, and 5. Commit and
+  verify it before ticking any box below.
+
+---
+
+## Beta surface decisions (resolve in Phase 0; these are the defaults)
+
+| Surface | Beta decision |
+| --- | --- |
+| Language | Freeze current scalar/composite types, arrays/storage kinds, structs/methods, unions, groups, alias parameters, loops/control flow, modules, inline Zig, stdlib, LSP subset. No new features. |
+| `std.tui` | **Experimental/deferred**: headless sessions under pipes only. A real terminal returns `ZigError.Unsupported`; POSIX/Windows terminal backends are post-beta. Do not advertise terminal UI as supported. |
+| Uninitialized struct/group declarations | **Reject** with a located compile diagnostic; no placeholder defaults. |
+| Discarded-value / unused-variable warnings | **Deferred** to post-beta. |
+| Inline Zig | Freeze the matrix documented in `docs/zig.md`; unsupported signatures/forms must produce located compile errors, never `NotImplemented`. |
+| LSP | **Beta preview** with the documented capability subset; definition/references/rename/code actions/semantic tokens are post-beta. |
+| Targets | Beta targets: Linux x64/arm64, macOS arm64/x64, Windows x64. WASI, big-endian, and `.dSYM` fault backtraces are deferred. |
+| Performance | Correctness and usability only; performance work beyond preventing regressions is post-beta. |
+
+---
+
+## Phase 0 — Reconciliation baseline and freeze
+
+**Owner:** _TBD_ · **Target:** _TBD_
+
+- [ ] Commit/land the reconciled tree, including the current uncommitted LSP,
+      array-storage, semantic, docs, and test changes; record the cutoff commit.
+- [ ] Record the Phase 0 decisions above and confirm the supported beta matrix
+      in `docs/supported-surface.md` (new file): types, arrays/storage kinds,
+      structs/methods, unions, groups, alias parameters, control flow, modules,
+      inline Zig, stdlib modules, LSP capabilities, targets.
+- [ ] Run clean-checkout verification on the cutoff commit:
+  - [ ] `zig fmt --check src test scripts std build.zig`
+  - [ ] `zig build`
+  - [ ] `zig build test`
+  - [ ] clean `-Doutput-dir` release build with vendored `external/` archives
+- [x] Triage every remaining `TODO` / `FIXME` / `error.NotImplemented` / docs
+      stub into **Beta blocker**, **Deferred**, or **Delete**; record the list
+      in this file with file:line references. No unclassified entries remain.
+      (Done 2026-12-16; see [Phase 0 triage](#phase-0-triage) below.)
+- [ ] Make CI matrix match the target decision: add macOS x64 (`macos-15-intel`)
+      to the CI test matrix, or record it as release-smoke-only in
+      `docs/supported-surface.md`.
+
+**Exit:** canonical cutoff commit recorded; clean baseline passes; feature-lock
+matrix published; every open stub classified and owned.
+
+### Phase 0 triage
+
+Taken 2026-12-16 on the uncommitted working tree (parent `bdc2a2cc`). Sweep:
+`TODO|FIXME` in `src/` and `std/` (21 hits), `NotImplemented` in `src/`
+(8 return sites), empty/stub sections in `docs/` (none found), and
+`plan/*.md` references (the `plan/` directory is not in the repo).
+Repro programs were run with `doxa/bin/doxa run`.
+
+**Beta blockers** (each one is a crash, an internal error, or a silently
+accepted invalid program; all go to Phase 2):
+
+| # | Location | Problem | Repro / observed | Fix direction |
+| --- | --- | --- | --- | --- |
+| B1 | `src/codegen/hir/lower_control.zig:137` (struct default) | `var p :: P` for a struct type reaches HIR lowering | `[Internal] ... a Struct declaration without an initializer has no default value` then `E8001 internal compiler error` | Reject in semantic analysis the way enums already are (`E1030 Enum variables must be initialized`); delete the TODO |
+| B2 | `src/codegen/hir/lower_control.zig:155` (group default) | `var g :: G` for a group boxes `nothing` into the group | `the register HIR failed verification ... boxes a Nothing as a type that has no such member` | Reject in semantic analysis (same diagnostic family as B1); delete the TODO |
+| B3 | semantic (no TODO marker) | A function used as a value is accepted | `var x is f` then `@print("{x}\n")` compiles and prints `<function>` | Reject with a located diagnostic; this is the README's "improper use of functions as values" case |
+| B4 | `src/inline_zig/compiler.zig:782-786`, emitter | A `DoxaError_X!f64` (also byte/tetra) fallible payload passes semantic checks and fails in the emitter | `[Internal] build/emit_ir.zig:39 ... a fallible Zig call has an unsupported Float payload ... compilation failed: EmitFault` | Either implement the out-param for float/byte/tetra (small) or reject in `src/analysis/semantic/zig_interop.zig` with a located error; keep `docs/zig.md` in step |
+| B5 | `src/parser/inline_zig.zig:431` (defaults/modifiers) and every `return error.InlineZigNotValid` in that file | A default param, a `comptime` param, or an unsupported return type such as `[2]i64` is rejected, but the diagnostic only says `parse error: InlineZigNotValid; found ZIG_BLOCK` at the block name | Error points at `zig Z {`, not at the bad parameter, and leaks the Zig error name | Report a located message for each rejection ("default parameter values are not supported in inline zig", etc.); keep rejecting the feature (no new features) |
+| B6 | `src/inline_zig/compiler.zig:675, 724, 751, 824, 844, 863` | Native-bridge `NotImplemented` returns | Each reports `NOT_IMPLEMENTED` with the module and function name, but only at the block's location | Verify the semantic checks in `zig_interop.zig` reject each of these first, so they become unreachable; add a negative test per form. Any that are reachable get the same treatment as B4 |
+| B7 | `src/codegen/hir/lower_expr.zig:1011` | Unknown `@intrinsic` reaches lowering | Reports `E_NOT_IMPLEMENTED unimplemented built-in method` (located) | Confirm semantic analysis rejects unknown intrinsics first; if so, turn this into `reportInternal`. Add a negative test |
+
+**Deferred** (not on the beta surface, or behavior is correct and only a
+better implementation is pending; each is listed in README Known limitations
+or Roadmap, or needs no user-facing note):
+
+| Location | Item | Why deferred |
+| --- | --- | --- |
+| `src/analysis/semantic/infer/cast.zig:75-76` | Discarded-value and unused-variable warnings | Beta decision table: warnings are post-beta |
+| `src/analysis/semantic/infer/cast.zig:217` | Narrowing through `a.b.c` and `this.field` | Not narrowing gives a type error, not a miscompile; post-beta language improvement. Note it in `docs/unions.md` |
+| `src/codegen/hir/lower_expr.zig:675` | Flat struct literal built in the arena and then copied instead of written in place | Correct today; performance only. Goes with the performance roadmap |
+| `std/tui/tui.zig:17, 66`, `std/tui/posix.zig:5`, `std/tui/windows.zig:6` | Terminal backends and kitty-keyboard cleanup | `std.tui` is experimental/headless in beta |
+| `std/tui/text.zig:17` | Unicode-generated width tables and UAX #29 segmentation | Experimental module; rename "Phase 7" to a post-beta label so it is not read as a phase of this plan |
+| `src/build/debug_info.zig:79`, `src/debug_split.zig:19` | Big-endian debug info | Big-endian is not a beta target |
+| `std/io/io.doxa:82` | WASI stdin read | WASI is not a beta target |
+| `src/inline_zig/compiler.zig:570` | Zig 0.16 `netReadWindows` lacks `STATUS_LOCAL_DISCONNECT` (B058) | Upstream Zig; revisit on the next Zig bump |
+| `src/codegen/llvm/emit.zig:221`, `src/runtime/instrument.zig:75` | Per-thread instrumentation counters | The language has no threads; reword as a design note |
+| `src/instrument/complexity.zig:161` | Allocation summary for inline-Zig calls | Instrumentation accuracy only; document in `docs/debugging.md` |
+
+**Delete** (stale markers or references; do with the Phase 5 hygiene pass):
+
+| Location | Item | Action |
+| --- | --- | --- |
+| `src/runtime/print.zig:291` | "render Nothing with proper textual payload" | `nothing` is the documented rendering; remove the TODO |
+| 114 references to `plan/*.md` across 42 files in `src/` and `std/` | The `plan/` directory is not in the repo (19 distinct files, most often `plan/strings.md`, `plan/plain-store-copies.md`, `plan/register-hir.md`) | Rewrite each as a self-contained comment or point it at `docs/`; or check the plan files in if they are meant to stay |
+| `plan.md` (repo root, ignored by `.gitignore`) | Array-storage plan; all four steps are done | Its one follow-up is already in Phase 2C and the Deferred list; delete the file |
+
+**Docs stubs:** none. Every section in `docs/` and `docs/getstarted/` has
+content or subsections, and the `std.host` section that earlier drafts called
+empty is filled in.
+
+---
+
+## Phase 1 — Build, CLI, and release reproducibility
+
+Mostly verification of existing code; close gaps found in Phase 0.
+
+- [ ] Fresh clone builds and tests from `external/` archives with no hidden
+      local `doxa/lib/zig` state.
+- [ ] Installed layout (`bin/`, `lib/std`, `lib/runtime`, `lib/zig`) works when
+      moved outside the checkout.
+- [ ] CLI contract matches README:
+  - [ ] `doxa --version` prints the build version and exits 0.
+  - [ ] top-level `doxa --help` exits 0 and matches README.
+  - [ ] `doxa init` validates arguments, handles existing/non-empty directories,
+        and produces a buildable project; reject or sanitize unsafe paths.
+  - [ ] `run`, `compile`, `report`, `init`, `--lsp`, and debug/profile/instrument
+        flags match docs.
+- [ ] End-to-end scaffold gate on every CI platform:
+      `doxa init example && cd example && doxa run build.doxa`, then execute
+      the produced binary (and keep the release-smoke `doxa run src/main.doxa`
+      path covered).
+- [ ] Release rehearsal:
+  - [ ] all five archives produced with deterministic names
+  - [ ] `SHA256SUMS` verified
+  - [ ] archive smoke test from outside the checkout passes on all five targets
+  - [ ] prerelease tag rules work
+  - [ ] `doxa --version` matches the release tag
+- [ ] Repo hygiene: remove tracked cruft, keep generated artifacts ignored, and
+      keep `zig fmt --check` as a required CI gate.
+
+**Exit:** a clean clone builds, tests, packages, installs, and runs a scaffolded
+project on every supported target without hidden state.
+
+---
+
+## Phase 2 — Compiler correctness, diagnostics, and frozen surface
+
+Split into three independently verifiable tracks.
+
+### 2A — Diagnostics and semantic correctness (beta blockers)
+
+- [ ] User errors never leak Zig error names, backtraces, or debug prints.
+      Unsupported features produce a located diagnostic and clean non-zero exit;
+      add negative tests for each case.
+- [ ] Close or explicitly reject remaining semantic/codegen gaps:
+  - [ ] return statements in void functions and improper use of functions as
+        values, plus related invalid-symbol cases (tracked as tests, not README
+        prose)
+  - [ ] deeper path narrowing in `as`/narrowing (`a.b.c`, fields through
+        `this`): implement with tests or reject with a located diagnostic
+  - [ ] flat literal value stored into a flat struct/array slot: implement with
+        tests or reject with a located diagnostic
+  - [ ] uninitialized struct/group declarations: reject with a located
+        diagnostic (no placeholders)
+  - [ ] verify return validation, match unification, enum variant checks,
+        import type resolution, and alias/borrow diagnostics with negative tests
+- [ ] No-crash gate: run a negative-input/fuzz corpus and add error snapshot
+      tests; any crash/backtrace is a beta blocker.
+- [ ] Add regression tests for every bug fixed in this phase; remove
+      unreferenced/dead fixtures.
+- [ ] Unused/discarded warnings: explicitly deferred (see Deferred list).
+
+### 2B — Inline Zig freeze
+
+- [ ] Verify `docs/zig.md` matches the compiler's accepted signature matrix
+      (scalars, strings, structs, arrays, enums, error unions, fallible payload
+      types) and keep it as the published reference.
+- [ ] Replace remaining `error.NotImplemented` bridges with clean located
+      compile errors (e.g. float/byte/tetra fallible payloads, unsupported
+      array/struct returns).
+- [ ] Parser: support or reject default params/modifiers with clear errors.
+- [ ] Add compile-error tests for every unsupported form and keep
+      `test/misc/inline_zig_errors.doxa` coverage current.
+
+### 2C — Array storage stabilization
+
+- [ ] Stabilize fixed/const/dynamic conversions, flat-buffer hoisting, snapshots,
+      and docs (`docs/arrays.md`, `docs/memory.md`); keep conversion and
+      const-write error tests in run and compile suites.
+- [ ] Document the known edge as a limitation: const literal arrays of
+      non-scalars (strings, nested arrays) still use heap headers.
+
+**Exit:** no compiler crashes/backtraces on invalid input; no unhandled
+`NotImplemented` on the documented surface; all Phase 2 gaps implemented or
+rejected with diagnostics and tests; inline-Zig matrix published; array-storage
+behavior stable and documented.
+
+---
+
+## Phase 3 — Standard library and TUI beta decision
+
+- [ ] Freeze public stdlib signatures per module; keep `docs/stdlib-api.md`
+      generated and checked against exports in CI.
+- [ ] Add an automated check that every public stdlib function is documented;
+      fill gaps (including empty sections such as Host).
+- [ ] Enforce guarantees: no hidden mutable result state; errors returned as
+      named Zig errors; add failure-path tests per module.
+- [ ] Implement the TUI decision: `std.tui` remains experimental/headless-only;
+      terminal entry returns `ZigError.Unsupported`; test headless and
+      unsupported-terminal paths; keep docs/README consistent with no terminal
+      UI promise.
+- [ ] Explicitly defer WASI-only gaps and non-supported debug-info formats.
+
+**Exit:** stdlib reference matches exports; no undocumented/stubbed public
+functions on the beta surface; TUI clearly experimental and tested.
+
+---
+
+## Phase 4 — LSP beta scope and hardening
+
+- [ ] Publish supported capabilities (sync, completion, hover, signature help,
+      inlay hints, document symbols) in `docs/` and list unsupported methods
+      (definition/references/rename/code actions/semantic tokens) as post-beta.
+- [ ] Harden transport/session behavior:
+  - [ ] bounded message size and header parsing
+  - [ ] robust partial reads and graceful EOF/exit (no busy sleep loop)
+  - [ ] no debug output on stderr during protocol operation
+  - [ ] bounded memory/job work for large or rapidly edited files
+- [ ] Error recovery: files with parse or semantic errors never crash or drop
+      the session and still produce useful diagnostics.
+- [ ] Integration tests cover malformed messages, large documents, repeated
+      edits, missing stdlib, and multi-request sessions.
+
+**Exit:** documented LSP subset covered by end-to-end tests on all CI platforms;
+malformed/large input does not crash or hang the server.
+
+---
+
+## Phase 5 — Documentation, examples, and performance baseline
+
+- [ ] README Known limitations/Roadmap match actual behavior; remove stale
+      internal references and completed items.
+- [ ] Verify docs navigation/links: `mkdocs.yml` includes all intended pages.
+- [ ] `docs/arrays.md`, `docs/debugging.md`, `docs/zig.md`,
+      `docs/supported-surface.md` match implementation; document deferred
+      limitations explicitly (e.g. macOS dSYM backtrace).
+- [ ] Run all examples and README snippets in CI or archive them with a
+      verification note.
+- [ ] Run docs build in CI and verify no broken links.
+- [ ] Repo hygiene: remove tracked artifacts (`last_diagnostics.log`, `o.bin`,
+      stale scratch `.doxa` files); keep generated artifacts out of git.
+- [ ] Record a performance snapshot on the cutoff tree: store raw benchmark
+      results and methodology in `docs/performance.md` (or linked artifact);
+      any unexplained major regression blocks beta.
+
+**Exit:** docs build cleanly and match behavior; examples tested or labeled;
+performance baseline recorded with no unexplained regressions.
+
+---
+
+## Phase 6 — Beta release gate
+
+- [ ] CI green on all beta targets: Linux x64/arm64, macOS arm64/x64, Windows
+      x64.
+- [ ] Clean-clone build + test + release artifact smoke passes on all targets.
+- [ ] Unit, run, compile, memcheck/memtrace, build-script, shim/cache, emit,
+      LSP, and error snapshot suites all pass; no silent skipped/untested gaps.
+- [ ] Error snapshot tests cover common failures with clean diagnostics and no
+      stack traces/debug noise.
+- [ ] Every item on the beta surface is implemented or listed under Known
+      Limitations with an explicit deferral.
+- [ ] Release candidate tag built through the release workflow; archives
+      verified; installed from archive; scaffolded project built/run; version
+      matches tag.
+- [ ] Publish beta notes: supported platforms, toolchain requirements,
+      supported language/stdlib/LSP surface, and known limitations.
+
+**Exit:** reproducible build, working scaffold/build, clean diagnostics, frozen
+language/stdlib surface, documented LSP subset, accurate docs, green
+cross-platform CI, and a tested release candidate.
+
+---
+
+## Deferred to post-beta (unless promoted as a beta blocker)
+
+- Performance roadmap: struct boxing/layout, array-of-struct representation,
+  static escape/rehome, copy-free returns, further LLVM visibility work.
+- Advanced LSP: definition, references, rename, code actions, semantic tokens.
+- Inline-Zig composite/fallible edge cases beyond the frozen matrix.
+- Full TUI terminal backends (POSIX termios/size/SIGWINCH, Windows
+  console/code page/input, kitty-keyboard cleanup).
+- Unused-variable and discarded-value warnings.
+- Const literal arrays of non-scalars (strings, nested arrays) using heap
+  headers.
+- Unsupported targets (WASI, big-endian debug info, `.dSYM` backtraces).
+- New language features of any kind.

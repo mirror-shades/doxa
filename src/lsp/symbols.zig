@@ -70,8 +70,13 @@ pub fn buildDocumentSymbolsPayload(env: model.FeatureContext, id: model.JsonValu
 
 fn jsonInteger(value: model.JsonValue) ?usize {
     return switch (value) {
-        .integer => |i| if (i < 0) null else @intCast(i),
-        .float => |f| if (f < 0) null else @intFromFloat(f),
+        .integer => |i| std.math.cast(usize, i),
+        .float => |f| blk: {
+            if (!std.math.isFinite(f) or f < 0) break :blk null;
+            const max_f: f64 = @floatFromInt(std.math.maxInt(usize));
+            if (f >= max_f) break :blk null;
+            break :blk @intFromFloat(f);
+        },
         else => null,
     };
 }

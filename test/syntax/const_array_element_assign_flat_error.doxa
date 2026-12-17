@@ -1,0 +1,3 @@
+const primes is [2, 3, 5]
+
+primes[0] is 9
