@@ -288,6 +288,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                     scope.createValueBinding(decl.name.lexeme, type_info, !type_info.is_mutable);
                 if (binding) |declared| {
                     declared.recordDeclLocation(decl.name);
+                    names.markUsedByInitializer(declared, decl.initializer);
                     self.memory.scope_manager.value_storage.get(declared.storage_id).?.comptime_value = comptime_value;
                     try names.recordFunctionAlias(self, declared.storage_id, decl.initializer, !type_info.is_mutable);
                 } else |err| {

@@ -77,3 +77,51 @@ test "artifact cache: distinct keys and extensions are distinct artifacts" {
     try testing.expect(cache.contains(b, "o"));
     try testing.expect(!cache.contains(a, "s"));
 }
+
+fn validElfHeader() [64]u8 {
+    var header: [64]u8 = @splat(0);
+    @memcpy(header[0..4], "\x7fELF");
+    return header;
+}
+
+test "artifact cache: a zero-filled object is discarded and rebuilt" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var cache = try testCache(&tmp);
+    defer cache.deinit();
+
+    const key = hashing.hashBytes("corrupt-object");
+    const name = try cache.nameAlloc(key, "o");
+    defer testing.allocator.free(name);
+
+    const corrupt: [64]u8 = @splat(0);
+    const corrupt_path = try cache.writeBytes(key, "o", &corrupt);
+    defer testing.allocator.free(corrupt_path);
+    try testing.expect(cache.contains(key, "o"));
+    try testing.expect(!cache.containsValidObject(key, "o"));
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, name, .{}));
+
+    const header = validElfHeader();
+    const rebuilt = try cache.writeBytes(key, "o", &header);
+    defer testing.allocator.free(rebuilt);
+    try testing.expect(cache.containsValidObject(key, "o"));
+}
+
+test "artifact cache: publishing refuses an empty object" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var cache = try testCache(&tmp);
+    defer cache.deinit();
+
+    const key = hashing.hashBytes("publish-corrupt");
+    const staging = try cache.stagingNameAlloc(key, "o");
+    defer testing.allocator.free(staging);
+    const name = try cache.nameAlloc(key, "o");
+    defer testing.allocator.free(name);
+    const corrupt: [64]u8 = @splat(0);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = staging, .data = &corrupt });
+
+    try testing.expectError(error.InvalidObjectArtifact, cache.publishObject(key, "o"));
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, staging, .{}));
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, name, .{}));
+}

@@ -41,7 +41,7 @@ pub fn compile(build: *const Build) ![]u8 {
         build.config.opt.clangFlag(),
         build.include_dirs,
     );
-    if (build.artifacts.contains(key, build.obj_ext)) return build.artifacts.pathAlloc(key, build.obj_ext);
+    if (build.artifacts.containsValidObject(key, build.obj_ext)) return build.artifacts.pathAlloc(key, build.obj_ext);
 
     const staged = try build.artifacts.stagingPathAlloc(key, build.obj_ext);
     defer allocator.free(staged);
@@ -84,7 +84,13 @@ pub fn compile(build: *const Build) ![]u8 {
             return error.Unexpected;
         },
     }
-    return build.artifacts.publish(key, build.obj_ext);
+    return build.artifacts.publishObject(key, build.obj_ext) catch |err| switch (err) {
+        error.InvalidObjectArtifact => {
+            build.reporter.reportBuildArtifactInvalid("compiling the program object");
+            return error.Unexpected;
+        },
+        else => return err,
+    };
 }
 
 pub fn emitInspections(build: *const Build) !void {

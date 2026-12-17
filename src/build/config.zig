@@ -5,6 +5,14 @@ const std = @import("std");
 const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
 
+/// Backend for every Zig object whose exports the program's LLVM-emitted code
+/// calls through the C ABI: the runtime and inline-Zig shims. Zig 0.16's
+/// self-hosted x86_64 backend, its Debug default there, misassigns SysV float
+/// registers once integer arguments spill to the stack (a shim read an `f64`
+/// from xmm6 where the caller passed xmm0). LLVM on both sides of the call
+/// agrees on the ABI. Part of each object's cache key.
+pub const zig_object_backend_flag = "-fllvm";
+
 pub const Mode = enum {
     run,
     compile,
