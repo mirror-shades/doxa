@@ -14,7 +14,22 @@ const process = @import("process.zig");
 /// every worker doing it at once, so this sits far above any case's honest
 /// cost: a cold CI run's whole run pipeline takes under a minute. It exists to
 /// turn a hang into a named failure, not to measure speed.
-pub const timeout = Io.Duration.fromSeconds(120);
+///
+/// `DOXA_TEST_TIMEOUT` (whole seconds) overrides it. A cold Windows runner
+/// builds mingw's libc from source for each optimize mode on first link,
+/// every worker waiting on it at once, which can take minutes.
+pub fn timeout() Io.Duration {
+    const default_seconds = 120;
+    const gpa = std.heap.page_allocator;
+    const text = std.testing.environ.getAlloc(gpa, "DOXA_TEST_TIMEOUT") catch return .fromSeconds(default_seconds);
+    defer gpa.free(text);
+    const trimmed = std.mem.trim(u8, text, " \t\r\n");
+    if (trimmed.len == 0) return .fromSeconds(default_seconds);
+    const seconds = std.fmt.parseInt(u32, trimmed, 10) catch {
+        std.debug.panic("DOXA_TEST_TIMEOUT must be whole seconds, got \"{s}\"", .{text});
+    };
+    return .fromSeconds(seconds);
+}
 
 /// The installed compiler under test, run from the repository root.
 pub const Doxa = struct {
@@ -73,7 +88,7 @@ pub const Doxa = struct {
             .cwd = invocation.cwd orelse doxa.root,
             .stdin = invocation.stdin,
             .stdout_file = invocation.stdout_file,
-            .timeout = timeout,
+            .timeout = timeout(),
         });
     }
 };
@@ -148,7 +163,7 @@ pub const Failure = struct {
         switch (capture.end) {
             .exited => |code| try w.print("exit status: {d}\n", .{code}),
             .abnormal => |term| try w.print("ended abnormally: {any}\n", .{term}),
-            .timed_out => try w.print("timed out after {d}s; process tree killed\n", .{timeout.toSeconds()}),
+            .timed_out => try w.print("timed out after {d}s; process tree killed\n", .{timeout().toSeconds()}),
         }
         try excerpt(w, "still running", capture.stuck);
         try excerpt(w, "stdout", capture.stdout);

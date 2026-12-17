@@ -820,15 +820,18 @@ test "module: every function carries the tune-cpu attribute group" {
     defer allocator.free(ir_text);
 
     const plain_group = "attributes #0 = { \"tune-cpu\"=\"generic\" }";
-    const darwin_group = "attributes #0 = { \"tune-cpu\"=\"generic\" \"frame-pointer\"=\"non-leaf\" }";
-    try expectContains(ir_text, if (builtin.os.tag.isDarwin()) darwin_group else plain_group);
+    const frame_group = "attributes #0 = { \"tune-cpu\"=\"generic\" \"frame-pointer\"=\"non-leaf\" }";
+    try expectContains(ir_text, if (builtin.os.tag.isDarwin() or (builtin.os.tag == .linux and builtin.cpu.arch == .aarch64)) frame_group else plain_group);
 
     // Darwin's ABI requires a frame record in every function: unwinders,
     // profilers and the runtime's backtrace walk the frame-pointer chain.
-    // Elsewhere the code is left as it was.
+    // Linux arm64 uses the same chain for overflow reports.
     const darwin = try compileProbe(allocator, &tmp, &.{.{ .path = "probe.doxa", .data = probe }}, &.{ "--opt=0", "--strip", "--arch=aarch64", "--os=macos" }, "ll");
     defer allocator.free(darwin);
-    try expectContains(darwin, darwin_group);
+    try expectContains(darwin, frame_group);
+    const arm = try compileProbe(allocator, &tmp, &.{.{ .path = "probe.doxa", .data = probe }}, &.{ "--opt=0", "--strip", "--arch=aarch64", "--os=linux" }, "ll");
+    defer allocator.free(arm);
+    try expectContains(arm, frame_group);
     const linux = try compileProbe(allocator, &tmp, &.{.{ .path = "probe.doxa", .data = probe }}, &.{ "--opt=0", "--strip", "--arch=x86_64", "--os=linux" }, "ll");
     defer allocator.free(linux);
     try expectContains(linux, plain_group);

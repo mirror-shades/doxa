@@ -610,6 +610,10 @@ pub const Expr = struct {
             /// narrowed subject into it as the branch begins.
             decl_then: ?CastBinding = null,
             decl_else: ?CastBinding = null,
+            /// Whether a branch read the declared name. The branches are
+            /// analyzed before the declaration is bound, so this carries the
+            /// use to the declaration when it is created.
+            decl_used: bool = false,
             /// The type `target_type` names, filled in place by analysis.
             target: ?*TypeInfo = null,
         },

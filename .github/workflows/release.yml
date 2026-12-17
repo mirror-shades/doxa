@@ -76,6 +76,9 @@ jobs:
           expect_output 'Hello, World!' "$doxa" run src/main.doxa
           "$doxa" compile src/main.doxa -o hello
           expect_output 'Hello, World!' "./hello$exe"
+          # The scaffold's build script writes bin/app.
+          "$doxa" run build.doxa
+          expect_output 'Hello, World!' "./bin/app$exe"
 
   publish:
     needs: smoke

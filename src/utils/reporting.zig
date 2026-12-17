@@ -287,6 +287,17 @@ pub const Reporter = struct {
         }
     }
 
+    /// Surfaces a toolchain step that exited successfully but left no readable
+    /// object behind (for example after the filesystem ran out of space).
+    pub fn reportBuildArtifactInvalid(self: *Reporter, step: []const u8) void {
+        self.reportCompileError(
+            null,
+            Errors.ErrorCode.INTERNAL_ERROR,
+            "{s} produced an unreadable object file",
+            .{step},
+        );
+    }
+
     pub fn reportWarning(self: *Reporter, loc: ?Location, code: ?[]const u8, comptime fmt: []const u8, args: anytype) void {
         self.report(.CompileTime, .Warning, loc, code, fmt, args);
     }

@@ -473,7 +473,12 @@ fn handlePosixTrap(sig: std.posix.SIG, info: *const std.posix.siginfo_t, raw_con
     const native = std.debug.cpu_context.fromPosixSignalContext(raw_context);
     const context: ?std.debug.CpuContextPtr = if (native) |*c| c else null;
     if (sig == .SEGV or sig == .BUS) {
-        if (main_stack) |range| if (range.overflowedAt(address)) reportStackOverflow(captureTrap(context));
+        if (main_stack) |range| if (range.overflowedAt(address)) {
+            if (builtin.os.tag == .linux and builtin.cpu.arch == .aarch64 and backtrace_enabled and std.options.allow_stack_tracing) {
+                if (context) |ctx| reportStackOverflow(captureArmOverflow(range, ctx.pc, ctx.x[30], ctx.x[29]));
+            }
+            reportStackOverflow(captureTrap(context));
+        };
     }
     const name = switch (sig) {
         .SEGV, .BUS => "Invalid memory access",
@@ -485,6 +490,43 @@ fn handlePosixTrap(sig: std.posix.SIG, info: *const std.posix.siginfo_t, raw_con
     // The handler is reset, and the signal is blocked until it returns: it
     // then ends the process, whether the trap re-runs or the signal was sent.
     std.posix.raise(sig) catch {};
+}
+
+/// A faulting prologue may never have saved x29/x30. Start with the
+/// interrupted registers instead of asking DWARF to load that record.
+/// pthread stack bounds include unmapped pages, so let the kernel copy
+/// each record and stop on a short read or error.
+fn captureArmOverflow(range: StackRange, pc: usize, lr: usize, first_fp: usize) std.debug.StackTrace {
+    const linux = std.os.linux;
+    trap_addresses[0] = pc +| 1; // writeBacktrace subtracts one for symbol lookup.
+    var count: usize = 1;
+    if (lr != 0) {
+        trap_addresses[count] = lr;
+        count += 1;
+    }
+    // A private pipe checks the source address in the kernel even where
+    // process_vm_readv is blocked. Only one record is in flight at a time.
+    var fds: [2]i32 = undefined;
+    if (linux.pipe2(&fds, .{ .CLOEXEC = true, .NONBLOCK = true }) != 0)
+        return .{ .return_addresses = trap_addresses[0..count], .skipped = .none };
+    defer _ = linux.close(fds[0]);
+    defer _ = linux.close(fds[1]);
+
+    var fp = first_fp;
+    var record: [2]usize = undefined;
+    const size = @sizeOf(@TypeOf(record));
+    while (count < trap_addresses.len and fp >= range.low and fp < range.high and
+        range.high - fp >= size and fp % 16 == 0 and fp != 0)
+    {
+        if (linux.write(fds[1], @ptrFromInt(fp), size) != size) break;
+        if (linux.read(fds[0], std.mem.asBytes(&record), size) != size) break;
+        if (record[1] == 0) break;
+        trap_addresses[count] = record[1];
+        count += 1;
+        if (record[0] <= fp) break;
+        fp = record[0];
+    }
+    return .{ .return_addresses = trap_addresses[0..count], .skipped = .none };
 }
 
 /// The trapped thread's frames, unwound from its context.
@@ -588,4 +630,17 @@ var main_stack: ?StackRange = null;
 /// Set by a program built with `-g`: only then do its frames carry lines.
 pub export fn doxa_enable_backtrace() callconv(.c) void {
     backtrace_enabled = true;
+}
+
+test "arm64 overflow walk stops at an unreadable or cyclic record" {
+    if (builtin.os.tag != .linux or @sizeOf(usize) != 8) return error.SkipZigTest;
+    const range = StackRange{ .low = 16, .high = std.math.maxInt(usize) };
+    const partial = captureArmOverflow(range, 100, 200, 16);
+    try std.testing.expectEqualSlices(usize, &.{ 101, 200 }, partial.return_addresses);
+
+    var records: [2][2]usize align(16) = undefined;
+    records[0] = .{ @intFromPtr(&records[1]), 300 };
+    records[1] = .{ @intFromPtr(&records[0]), 400 };
+    const trace = captureArmOverflow(range, 100, 200, @intFromPtr(&records));
+    try std.testing.expectEqualSlices(usize, &.{ 101, 200, 300, 400 }, trace.return_addresses);
 }

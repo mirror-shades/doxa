@@ -78,6 +78,14 @@ pub const TargetTriple = struct {
         return false;
     }
 
+    pub fn needsFramePointers(self: TargetTriple) bool {
+        if (self.isDarwin()) return true;
+        // Linux arm64 walks frame records on stack overflow (fault.zig).
+        if (!std.mem.eql(u8, self.os, "linux")) return false;
+        if (!self.isCross()) return builtin.cpu.arch == .aarch64;
+        return std.mem.startsWith(u8, self.triple, "aarch64-");
+    }
+
     /// WebAssembly, which keeps no return addresses a program can read. A
     /// native build is never one, so the cross triple's arch decides.
     pub fn isWasm(self: TargetTriple) bool {

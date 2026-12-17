@@ -256,7 +256,7 @@ const Compiled = struct {
             .argv = argv,
             .cwd = suite.doxa.root,
             .stdin = case.input,
-            .timeout = harness.timeout,
+            .timeout = harness.timeout(),
         });
         defer capture.deinit(suite.gpa);
         return judge(arena, case, capture, target.capture.?.stderr);
