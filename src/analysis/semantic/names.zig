@@ -322,6 +322,15 @@ pub fn functionNamed(self: *SemanticAnalyzer, e: *const ast.Expr) ErrorList!?Res
     return self.function_aliases.get(target.storage);
 }
 
+/// Mark a declaration used when its initializer is an `as` cast whose
+/// branches read the declared name. The branches are analyzed before the
+/// declaration's binding exists, so the cast carries their use.
+pub fn markUsedByInitializer(variable: *Variable, initializer: ?*const ast.Expr) void {
+    const expr = initializer orelse return;
+    if (expr.data != .Cast) return;
+    if (expr.data.Cast.decl_used) variable.used = true;
+}
+
 /// Record that the binding `storage` names the function its initializer
 /// does, when it is a `const`: a `var` may be given another function, so a
 /// call through it is not a call of one known function.
