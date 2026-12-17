@@ -49,16 +49,93 @@ jobs:
       - name: Build
         run: zig build
 
+      # A test program that crashes leaves evidence behind: a core on Linux,
+      # a crash report on macOS (macOS cores run to gigabytes; its reports
+      # are written regardless), a minidump on Windows. "Crash evidence"
+      # below prints and uploads it when the tests fail.
+      - name: Enable crash dumps
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/crashes"
+          case "$RUNNER_OS" in
+            Linux)
+              # %E is the executable's path with '!' for '/', so gdb can
+              # find the binary the core belongs to.
+              sudo sysctl -w kernel.core_pattern="$RUNNER_TEMP/crashes/core.%E.%p"
+              ;;
+            Windows)
+              key='HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+              reg add "$key" //v DumpFolder //t REG_EXPAND_SZ //d "$(cygpath -w "$RUNNER_TEMP/crashes")" //f
+              reg add "$key" //v DumpType //t REG_DWORD //d 1 //f
+              reg add "$key" //v DumpCount //t REG_DWORD //d 20 //f
+              ;;
+          esac
+
       # `zig build test` also checks that std/zerr/zerr.doxa and
       # docs/stdlib-api.md are current.
       - name: Test
+        shell: bash
         env:
           # A cold runner builds libc (mingw, or glibc for cross-target
           # probes) on first link for each optimize mode, with every test
           # worker waiting on it at once. Windows and the Intel macOS runner
           # are slow enough to pass the default 120s.
           DOXA_TEST_TIMEOUT: ${{ runner.os != 'Linux' && '900' || '' }}
-        run: zig build test
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then ulimit -c unlimited; fi
+          zig build test
+
+      - name: Crash evidence
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          shopt -s nullglob
+          dir="$RUNNER_TEMP/crashes"
+          case "$RUNNER_OS" in
+            Linux)
+              cores=("$dir"/core.*)
+              echo "${#cores[@]} core file(s)"
+              if (( ${#cores[@]} )); then
+                command -v gdb > /dev/null || sudo apt-get install -y -qq gdb > /dev/null
+                for core in "${cores[@]}"; do
+                  name=${core##*/core.}
+                  exe=${name%.*}
+                  exe=${exe//!//}
+                  echo "::group::$exe (${core##*/})"
+                  gdb -batch -nx "$exe" "$core" \
+                    -ex 'p $_siginfo' -ex 'info registers' -ex 'x/6i $pc' \
+                    -ex 'bt 40' -ex 'info proc mappings' 2>&1 | head -300
+                  echo "::endgroup::"
+                done
+              fi
+              ;;
+            macOS)
+              # Only reports written during this job.
+              for report in ~/Library/Logs/DiagnosticReports/*.ips; do
+                if [[ "$report" -nt "$dir" ]]; then
+                  cp "$report" "$dir/"
+                  echo "::group::${report##*/}"
+                  head -c 20000 "$report"
+                  echo
+                  echo "::endgroup::"
+                fi
+              done
+              ;;
+            Windows)
+              ls -la "$dir"
+              ;;
+          esac
+          exit 0
+
+      - name: Upload crash evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crashes-${{ matrix.arch }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/crashes/
+          if-no-files-found: ignore
+          retention-days: 7
 
       # The release workflow runs these same checks on the tagged commit.
       # compress depends on release, so the binaries are built only once.
