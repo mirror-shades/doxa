@@ -53,9 +53,11 @@ jobs:
       # docs/stdlib-api.md are current.
       - name: Test
         env:
-          # A cold Windows runner builds mingw's libc on first link for each
-          # optimize mode, with every test worker waiting on it at once.
-          DOXA_TEST_TIMEOUT: ${{ runner.os == 'Windows' && '900' || '' }}
+          # A cold runner builds libc (mingw, or glibc for cross-target
+          # probes) on first link for each optimize mode, with every test
+          # worker waiting on it at once. Windows and the Intel macOS runner
+          # are slow enough to pass the default 120s.
+          DOXA_TEST_TIMEOUT: ${{ runner.os != 'Linux' && '900' || '' }}
         run: zig build test
 
       # The release workflow runs these same checks on the tagged commit.
