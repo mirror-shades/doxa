@@ -3,6 +3,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Profiler = @import("../utils/profiler.zig").Profiler;
+const shared_file = @import("../utils/shared_file.zig");
 
 /// `doxa run`'s own status when the program crashed: a trap no handler of the
 /// program's reported, or a signal. The diagnostic names the crash; the status
@@ -12,6 +13,7 @@ const EXIT_CODE_PROGRAM_CRASHED: u8 = 1;
 // Run the program as `doxa compile`'s binary would run, and return the status
 // `doxa run` exits with: the program's own status when it exited, or
 // `EXIT_CODE_PROGRAM_CRASHED` after a line naming the crash when it did not.
+// `outputs` is the build's lock on the binary, released once it has started.
 // `program_args[0]` is the source path; skip it so the process argv[0] is the
 // exe.
 pub fn runExecutable(
@@ -20,6 +22,7 @@ pub fn runExecutable(
     environ_map: *const std.process.Environ.Map,
     exe_path: []const u8,
     program_args: []const []const u8,
+    outputs: *shared_file.Lock,
 ) !u8 {
     var args = std.array_list.Managed([]const u8).init(allocator);
     defer args.deinit();
@@ -43,6 +46,7 @@ pub fn runExecutable(
         .stderr = .inherit,
         .environ_map = &env,
     });
+    outputs.release(io);
     // Zig's `wait` cuts a Windows status to its low byte and then closes the
     // handle, so the full status is read first.
     const windows_status: ?u32 = if (builtin.os.tag == .windows) windowsExitStatus(child.id.?) else null;

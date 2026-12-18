@@ -1,14 +1,16 @@
 const std = @import("std");
 const hashing = @import("hashing.zig");
 const object_file = @import("object_file.zig");
+const shared_file = @import("shared_file.zig");
 
 /// Content-addressed store for compiled artifacts (object files, archives).
 ///
 /// An artifact is named by the full lowercase hex of its key digest plus an
 /// extension (`<dir>/<64 hex>.o`), so the name *is* the key. Producers write to
-/// a sibling `<name>.tmp` and call `publish`, which renames it into place; a
-/// partial or crashed write can therefore never be observed under the published
-/// name. `contains` treats any non-empty file at the published name as valid,
+/// `<token>/<name>`, in a directory of this cache handle's own, and call
+/// `publish`, which renames it into place; a partial or crashed write can
+/// therefore never be observed under the published name, and processes building
+/// the same artifact never write one file. `contains` treats any non-empty file at the published name as valid,
 /// while `containsValidObject` also checks the object magic and discards a
 /// corrupt entry so it is rebuilt.
 pub const ArtifactCache = struct {
@@ -19,6 +21,8 @@ pub const ArtifactCache = struct {
     /// paths to the toolchain (which runs with cwd-relative arguments).
     dir_path: []const u8,
     owns_dir: bool,
+    /// Names the staging directory, which `deinit` removes.
+    token: shared_file.Token,
 
     /// Create (if missing) and bind to `<dir_path>` relative to the cwd.
     pub fn init(io: std.Io, allocator: std.mem.Allocator, dir_path: []const u8) !ArtifactCache {
@@ -32,6 +36,7 @@ pub const ArtifactCache = struct {
             .dir = dir,
             .dir_path = try allocator.dupe(u8, dir_path),
             .owns_dir = true,
+            .token = shared_file.token(io),
         };
     }
 
@@ -44,10 +49,12 @@ pub const ArtifactCache = struct {
             .dir = dir,
             .dir_path = try allocator.dupe(u8, dir_path),
             .owns_dir = false,
+            .token = shared_file.token(io),
         };
     }
 
     pub fn deinit(self: *ArtifactCache) void {
+        self.dir.deleteTree(self.io, &self.token) catch {};
         if (self.owns_dir) self.dir.close(self.io);
         self.allocator.free(self.dir_path);
     }
@@ -65,11 +72,13 @@ pub const ArtifactCache = struct {
         return self.pathFor(name);
     }
 
-    /// The basename a producer writes before publishing.
+    /// The name under `dir` a producer writes before publishing. Its directory
+    /// exists, and holds whatever else the producer writes beside it.
     pub fn stagingNameAlloc(self: *const ArtifactCache, key: hashing.Digest, ext: []const u8) ![]u8 {
         const name = try self.nameAlloc(key, ext);
         defer self.allocator.free(name);
-        return std.fmt.allocPrint(self.allocator, "{s}.tmp", .{name});
+        try self.dir.createDirPath(self.io, &self.token);
+        return std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ self.token, name });
     }
 
     /// The cwd-relative path a producer writes before publishing.
@@ -127,7 +136,11 @@ pub const ArtifactCache = struct {
             self.dir.deleteFile(self.io, staging_name) catch {};
             return self.pathAlloc(key, ext);
         }
-        try self.dir.rename(staging_name, self.dir, name, self.io);
+        self.dir.rename(staging_name, self.dir, name, self.io) catch |err| {
+            // Windows may refuse to replace a file another process published
+            // since the check above, and is reading.
+            if (!self.contains(key, ext)) return err;
+        };
         return self.pathAlloc(key, ext);
     }
 
