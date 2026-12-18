@@ -7,6 +7,7 @@ const Build = @import("context.zig").Build;
 const install = @import("../install.zig");
 const instrument = @import("../runtime/instrument.zig");
 const hashing = @import("../utils/hashing.zig");
+const shared_file = @import("../utils/shared_file.zig");
 const paths = @import("paths.zig");
 const config = @import("config.zig");
 
@@ -37,11 +38,8 @@ pub fn compile(build: *const Build) ![]u8 {
     if (build.artifacts.containsValidObject(key, build.obj_ext)) return build.artifacts.pathAlloc(key, build.obj_ext);
 
     build.profiler.begin("runtime-stage");
-    const runtime_dst = try stageRuntimeSources(io, allocator, runtime_sources, build.cache_dir);
-    defer allocator.free(runtime_dst);
-    const root_path = try std.fmt.allocPrint(allocator, "{s}/__doxa_main.zig", .{build.cache_dir});
+    const root_path = try stageSources(io, allocator, runtime_sources, root_source, build.cache_dir);
     defer allocator.free(root_path);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = root_path, .data = root_source });
     build.profiler.end();
 
     build.profiler.begin("runtime-build");
@@ -142,19 +140,31 @@ fn freeRuntimeSources(allocator: std.mem.Allocator, sources: []RuntimeSource) vo
     allocator.free(sources);
 }
 
-// Write the runtime sources into `<cache_dir>/runtime/` so the generated root
-// can `@import("runtime/doxa_rt.zig")` (Zig forbids imports outside the root
-// file's directory). Returns the owned destination directory path.
-fn stageRuntimeSources(io: std.Io, allocator: std.mem.Allocator, sources: []const RuntimeSource, cache_dir: []const u8) ![]u8 {
-    const dst_dir = try std.fs.path.join(allocator, &.{ cache_dir, "runtime" });
-    errdefer allocator.free(dst_dir);
-    try std.Io.Dir.cwd().createDirPath(io, dst_dir);
+// Write the root and the runtime sources into `<cache_dir>/runtime/<hash>/`,
+// named by their content: builds with other sources or another root (an
+// instrumented one) may share the cache and compile at the same time. The
+// sources go in `runtime/` there, so the root can `@import` them (Zig forbids
+// imports outside the root file's directory). Returns the root's owned path.
+fn stageSources(io: std.Io, allocator: std.mem.Allocator, sources: []const RuntimeSource, root_source: []const u8, cache_dir: []const u8) ![]u8 {
+    var kb = hashing.KeyBuilder.init("doxa-runtime-sources-v1");
+    kb.addBytes(root_source);
+    for (sources) |s| kb.addSource(.{ .name = s.name, .content = s.content });
+    const hash = hashing.shortHexOf(kb.finish());
+
+    const root_dir = try std.fs.path.join(allocator, &.{ cache_dir, "runtime", &hash });
+    defer allocator.free(root_dir);
+    const source_dir = try std.fs.path.join(allocator, &.{ root_dir, "runtime" });
+    defer allocator.free(source_dir);
+    try std.Io.Dir.cwd().createDirPath(io, source_dir);
     for (sources) |s| {
-        const path = try std.fs.path.join(allocator, &.{ dst_dir, s.name });
+        const path = try std.fs.path.join(allocator, &.{ source_dir, s.name });
         defer allocator.free(path);
-        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = s.content });
+        try shared_file.ensure(io, allocator, path, s.content);
     }
-    return dst_dir;
+    const root_path = try std.fs.path.join(allocator, &.{ root_dir, "__doxa_main.zig" });
+    errdefer allocator.free(root_path);
+    try shared_file.ensure(io, allocator, root_path, root_source);
+    return root_path;
 }
 
 // The generated Zig root that owns the platform entry point and hands off to

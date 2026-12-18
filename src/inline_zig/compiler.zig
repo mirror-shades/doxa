@@ -9,6 +9,7 @@ const MemoryManager = @import("../utils/memory.zig").MemoryManager;
 const Profiler = @import("../utils/profiler.zig").Profiler;
 const hashing = @import("../utils/hashing.zig");
 const object_file = @import("../utils/object_file.zig");
+const shared_file = @import("../utils/shared_file.zig");
 const build_config = @import("../build/config.zig");
 const module_graph = @import("../module/graph.zig");
 const inline_zig = @import("../parser/inline_zig.zig");
@@ -918,7 +919,7 @@ fn generateWrapperZigFile(
     const zig_path = try std.fmt.allocPrint(allocator, "{s}/{s}-{s}.zig", .{ cache_dir, unit.name, hex_buf[0..16] });
     errdefer allocator.free(zig_path);
 
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = zig_path, .data = file_buf.items });
+    try shared_file.ensure(io, allocator, zig_path, file_buf.items);
 
     return .{
         .zig_path = zig_path,
@@ -1026,13 +1027,9 @@ pub fn compileInlineZigObjects(
         const obj_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/{s}.{s}.{s}", .{ zig_dir, zig_stem, key_hex[0..], obj_ext });
         out_paths.appendAssumeCapacity(obj_path);
 
-        const obj_already_compiled = blk: {
-            if (object_file.isValidFile(io, std.Io.Dir.cwd(), obj_path)) break :blk true;
-            std.Io.Dir.cwd().deleteFile(io, obj_path) catch {};
-            break :blk false;
-        };
-
-        if (!obj_already_compiled) {
+        // An unreadable object is replaced, never deleted: another process may
+        // have published a good one since.
+        if (!object_file.isValidFile(io, std.Io.Dir.cwd(), obj_path)) {
             profiler.begin("build-obj");
             defer profiler.end();
             // Zig's compiler-server protocol (`--listen=-`) hands back errors
@@ -1096,15 +1093,20 @@ pub fn compileInlineZigObjects(
             const digest = built.digest orelse return error.ZigCompilerCrashed;
 
             // Only the final rename may write the published name: the object
-            // is copied to `obj_path.tmp` and moved into place once complete.
+            // is copied to a name of its own and moved into place once complete.
             // A shim truncated by an interrupted copy would otherwise be
             // trusted by the `size > 0` check above on every later run.
             const built_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/o/{s}/{s}.{s}", .{ zig_local_cache, digest[0..], zig_stem, obj_ext });
             defer memoryManager.getAllocator().free(built_path);
-            const staging_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}.tmp", .{obj_path});
+            const staging_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}.{s}.tmp", .{ obj_path, shared_file.token(io) });
             defer memoryManager.getAllocator().free(staging_path);
             try std.Io.Dir.cwd().copyFile(built_path, std.Io.Dir.cwd(), staging_path, io, .{});
-            try std.Io.Dir.cwd().rename(staging_path, std.Io.Dir.cwd(), obj_path, io);
+            std.Io.Dir.cwd().rename(staging_path, std.Io.Dir.cwd(), obj_path, io) catch |err| {
+                // Windows may refuse to replace one another process published
+                // meanwhile and is reading.
+                if (!object_file.isValidFile(io, std.Io.Dir.cwd(), obj_path)) return err;
+                std.Io.Dir.cwd().deleteFile(io, staging_path) catch {};
+            };
         }
     }
 
