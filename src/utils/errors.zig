@@ -142,9 +142,6 @@ pub const ErrorList = error{
     InvalidInternalMethod,
 
     // Inline Zig blocks
-    EmptyInput,
-    InvalidParamType,
-    InvalidReturnType,
     InlineZigNotValid,
 
     // Unicode & UTF-8 Handling
@@ -441,6 +438,7 @@ pub const ErrorCode = struct {
     pub const MODULE_ROOT_UNKNOWN = "E7012";
     pub const DUPLICATE_STABLE_KEY = "E7013";
     pub const INLINE_ZIG_COMPILE_ERROR = "E7015";
+    pub const INVALID_ZIG_BLOCK = "E7016";
 
     // 8xxx - Internal Errors
     pub const INTERNAL_ERROR = "E8001";

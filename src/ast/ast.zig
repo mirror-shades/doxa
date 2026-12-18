@@ -1011,6 +1011,16 @@ pub const TypeInfo = struct {
         self.* = TypeInfo{ .base = .Nothing };
     }
 
+    /// The parts of a Zig signature's fallible return, `DoxaError_<path>!T`:
+    /// a union the signature parser builds as the payload, then the error.
+    /// Either may be an enum, so their order tells them apart. A Zig signature
+    /// has no other union.
+    pub fn zigFallible(self: *const TypeInfo) ?struct { payload: *const TypeInfo, failure: *const TypeInfo } {
+        if (self.base != .Union) return null;
+        const members = self.union_type.?.types;
+        return .{ .payload = members[0], .failure = members[1] };
+    }
+
     pub fn createDefault(allocator: std.mem.Allocator) !*TypeInfo {
         const type_info = try allocator.create(TypeInfo);
         type_info.initDefault();

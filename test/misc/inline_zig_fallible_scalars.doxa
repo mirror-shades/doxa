@@ -1,0 +1,61 @@
+# A fallible Zig result may carry any scalar, or an enum other than its error.
+enum Fail { First, Second }
+enum Color { Red, Green, Blue }
+
+zig Z {
+    pub fn half(n: i64) DoxaError_Fail!f64 {
+        if (n < 0) return error.Second;
+        return @as(f64, @floatFromInt(n)) / 2.0;
+    }
+    pub fn low(n: i64) DoxaError_Fail!u8 {
+        if (n > 255) return error.First;
+        return @intCast(n);
+    }
+    pub fn even(n: i64) DoxaError_Fail!bool {
+        if (n < 0) return error.Second;
+        return @mod(n, 2) == 0;
+    }
+    pub fn color(n: i64) DoxaError_Fail!DoxaEnum_Color {
+        if (n > 2) return error.Second;
+        return n;
+    }
+    pub fn text() []const u8 {
+        return
+        \\it's a "multi-line {
+        ;
+    }
+}
+
+function half(n :: int) {
+    const r is Z.half(n)
+    r as Fail then @print("half failed {r}\n") else @print("half {r}\n")
+}
+
+function low(n :: int) {
+    const r is Z.low(n)
+    r as Fail then @print("low failed {r}\n") else @print("low {r}\n")
+}
+
+function even(n :: int) {
+    const r is Z.even(n)
+    r as Fail then @print("even failed {r}\n") else @print("even {r}\n")
+}
+
+function color(n :: int) {
+    const r is Z.color(n)
+    r as Fail then @print("color failed {r}\n") else @print("color {r}\n")
+}
+
+entry function main() {
+    half(5)
+    half(-1)
+    low(200)
+    low(256)
+    even(4)
+    even(3)
+    even(-1)
+    color(2)
+    color(0)
+    color(3)
+    @print("{Z.text()}\n")
+}

@@ -37,17 +37,6 @@ pub fn parseZigDecl(self: *Parser) ErrorList!ast.Stmt {
     const source_owned = try self.allocator.dupe(u8, source);
     errdefer self.allocator.free(source_owned);
 
-    const sigs = try inline_zig.sanitizeAndExtract(self.allocator, source_owned, false);
-    // If sanitizeAndExtract fails, source_owned is freed by errdefer above.
-    // Sigs are now owned by the ZigDecl AST node.
-
-    self.advance();
-
-    // Allow an optional newline after the block (recommended style).
-    if (self.peek().type == .NEWLINE) {
-        self.advance();
-    }
-
     // The block's source begins one column past its `{`.
     var origin = ast.SourceSpan.fromToken(zig_block_token).location;
     origin.range = .{
@@ -56,6 +45,30 @@ pub fn parseZigDecl(self: *Parser) ErrorList!ast.Stmt {
         .end_line = origin.range.start_line,
         .end_col = origin.range.start_col + 1,
     };
+
+    var problem: ?inline_zig.Problem = null;
+    const sigs = inline_zig.sanitizeAndExtract(self.allocator, source_owned, false, &problem) catch |err| {
+        const found = problem orelse return err;
+        const before = source_owned[0..found.at];
+        const line = std.mem.count(u8, before, "\n");
+        const col = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |newline| found.at - newline else origin.range.start_col + found.at;
+        var at = origin;
+        at.range = .{
+            .start_line = origin.range.start_line + line,
+            .start_col = col,
+            .end_line = origin.range.start_line + line,
+            .end_col = col,
+        };
+        self.reporter.reportCompileError(at, ErrorCode.INVALID_ZIG_BLOCK, "{s}", .{found.message});
+        return err;
+    };
+
+    self.advance();
+
+    // Allow an optional newline after the block (recommended style).
+    if (self.peek().type == .NEWLINE) {
+        self.advance();
+    }
 
     const span = ast.SourceSpan.merge(
         ast.SourceSpan.fromToken(zig_token),

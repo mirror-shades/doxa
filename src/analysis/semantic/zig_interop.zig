@@ -33,25 +33,21 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
     // wrapper declares for its mirror.
     var structs: std.ArrayListUnmanaged(graph_mod.ZigStruct) = .empty;
     for (unit.sigs) |*sig| {
-        const struct_path: ?[]const u8 = if (resultOf(&sig.return_type)) |result| structSpelling(result) else null;
+        const struct_path: ?[]const u8 = structSpelling(resultOf(&sig.return_type));
         const param_paths = try self.allocator.alloc(?[]const u8, sig.param_types.len);
         defer self.allocator.free(param_paths);
         for (sig.param_types, param_paths) |*param, *path| path.* = structSpelling(param);
 
         const error_path: ?[]const u8 = blk: {
-            if (sig.return_type.base != .Union) break :blk null;
-            for (sig.return_type.union_type.?.types) |member| {
-                if (member.base != .Enum) continue;
-                if (member.custom_type) |custom| switch (custom) {
-                    .written => |written| break :blk written,
-                    .ref => {},
-                };
-            }
+            const parts = sig.return_type.zigFallible() orelse break :blk null;
+            if (parts.failure.custom_type) |custom| if (custom == .written) break :blk custom.written;
             break :blk null;
         };
 
         for (sig.param_types) |*param| try resolveZigType(self, record, param);
         try resolveZigType(self, record, &sig.return_type);
+        for (sig.param_types) |*param| try checkZigEnums(self, record, sig, param);
+        try checkZigEnums(self, record, sig, &sig.return_type);
         try checkZigStructs(self, record, sig, param_paths, struct_path, &structs);
 
         if (error_path) |path| {
@@ -78,14 +74,34 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
     if (structs.items.len > 0) unit.structs = try structs.toOwnedSlice(self.allocator);
 }
 
+/// Every `DoxaEnum_<path>` and `DoxaError_<path>` in a signature must name an
+/// enum, and a payload must be told apart from the error.
+fn checkZigEnums(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.ZigFnSig, type_info: *const ast.TypeInfo) ErrorList!void {
+    switch (type_info.base) {
+        .Array => try checkZigEnums(self, record, sig, type_info.array_type.?),
+        .Enum => try checkZigEnum(self, record, sig, "DoxaEnum_", refOf(type_info).?),
+        .Union => {
+            const parts = type_info.zigFallible().?;
+            try checkZigEnums(self, record, sig, parts.payload);
+            const failure = refOf(parts.failure).?;
+            try checkZigEnum(self, record, sig, "DoxaError_", failure);
+            if (parts.payload.base == .Enum and refOf(parts.payload).?.eql(failure)) {
+                return refuseZigType(self, record, sig, "its result and its error are both enum '{s}', so a caller could not tell them apart", .{failure.name});
+            }
+        },
+        else => {},
+    }
+}
+
+fn checkZigEnum(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.ZigFnSig, comptime prefix: []const u8, ref: TypeRef) ErrorList!void {
+    const info = (try self.customType(ref)) orelse return error.UndefinedType;
+    if (info.kind != .Enum) return refuseZigType(self, record, sig, "`" ++ prefix ++ "{s}` names {s}, not an enum", .{ ref.name, kindName(info.kind) });
+}
+
 /// What a signature's result carries: the type itself, or a fallible
 /// result's payload.
-fn resultOf(return_type: *const ast.TypeInfo) ?*const ast.TypeInfo {
-    if (return_type.base != .Union) return return_type;
-    for (return_type.union_type.?.types) |member| {
-        if (member.base != .Enum) return member;
-    }
-    return null;
+fn resultOf(return_type: *const ast.TypeInfo) *const ast.TypeInfo {
+    return if (return_type.zigFallible()) |parts| parts.payload else return_type;
 }
 
 /// The resolved identity and variant names of the enum member of a fallible
@@ -96,9 +112,7 @@ pub fn zigErrorSetVariants(self: *SemanticAnalyzer, return_type: ast.TypeInfo) E
     ref: ast.TypeRef,
     variants: []const []const u8,
 } {
-    const enum_member = for (return_type.union_type.?.types) |member| {
-        if (member.base == .Enum) break member;
-    } else return error.UndefinedType;
+    const enum_member = (return_type.zigFallible() orelse return error.UndefinedType).failure;
 
     const ref = switch (enum_member.custom_type orelse return error.UndefinedType) {
         .ref => |r| r,
@@ -138,7 +152,7 @@ fn checkZigStructs(
     for (sig.param_types, param_spellings) |*param, spelling| {
         if (param.base == .Custom) try check.signatureStruct(refOf(param).?, spelling);
     }
-    const result = resultOf(&sig.return_type) orelse return;
+    const result = resultOf(&sig.return_type);
     if (result.base == .Custom) try check.signatureStruct(refOf(result).?, result_spelling);
 }
 
@@ -256,7 +270,7 @@ const StructCheck = struct {
     }
 
     fn refuse(check: *StructCheck, comptime fmt: []const u8, args: anytype) ErrorList!void {
-        return refuseZigStruct(check.self, check.record, check.sig, fmt, args);
+        return refuseZigType(check.self, check.record, check.sig, fmt, args);
     }
 };
 
@@ -268,7 +282,7 @@ fn kindName(kind: Types.CustomTypeKind) []const u8 {
     };
 }
 
-fn refuseZigStruct(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.ZigFnSig, comptime fmt: []const u8, args: anytype) ErrorList!void {
+fn refuseZigType(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.ZigFnSig, comptime fmt: []const u8, args: anytype) ErrorList!void {
     var message: std.Io.Writer.Allocating = .init(self.allocator);
     defer message.deinit();
     message.writer.print(fmt, args) catch return error.OutOfMemory;
@@ -288,7 +302,7 @@ pub fn resolveZigType(self: *SemanticAnalyzer, record: *ModuleRecord, type_info:
             self.reporter.reportCompileError(
                 record.zig.?.location,
                 ErrorCode.UNKNOWN_TYPE,
-                "Zig module '{s}' names a Doxa type; a `.zig` file has no Doxa bindings, so `DoxaEnum_<Name>` and `DoxaStruct_<Name>` are only available in an inline `zig` block",
+                "Zig module '{s}' names a Doxa type; a `.zig` file has no Doxa bindings, so `DoxaEnum_<Name>`, `DoxaError_<Name>` and `DoxaStruct_<Name>` are only available in an inline `zig` block",
                 .{self.graph.moduleName(record.id)},
             );
             self.fatal_error = true;
@@ -302,5 +316,6 @@ pub fn resolveZigType(self: *SemanticAnalyzer, record: *ModuleRecord, type_info:
 pub fn hasWrittenType(type_info: *const ast.TypeInfo) bool {
     if (type_info.custom_type) |custom| if (custom == .written) return true;
     if (type_info.array_type) |element| return hasWrittenType(element);
+    if (type_info.zigFallible()) |parts| return hasWrittenType(parts.payload) or hasWrittenType(parts.failure);
     return false;
 }

@@ -1,0 +1,3 @@
+zig Z {
+    pub const T = struct { a: i64 };
+}
