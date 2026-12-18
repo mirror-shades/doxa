@@ -949,6 +949,11 @@ pub const TypeInfo = struct {
     variants: ?[][]const u8 = null,
     array_size: ?usize = null,
     array_storage: ArrayStorageKind = .dynamic,
+    /// A struct field written with a length (`int[3]`). It is stored as a
+    /// dynamic array, and its default holds that many elements.
+    declared_fixed: bool = false,
+    /// That length; null until the module's constants are known.
+    declared_size: ?usize = null,
     union_type: ?*UnionType = null,
     // Value of a comptime numeric literal (set during inference for int/byte
     // literals and unary-negated literals). Lets the type checker allow

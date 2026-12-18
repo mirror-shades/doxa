@@ -14,7 +14,7 @@ promises.
   tick Phase 0 until it is filled_
 - Beta owner: _TBD — assign one owner before starting Phase 0_
 - Target date: _TBD — set with the owner before Phase 0 starts_
-- Last updated: 2026-12-17
+- Last updated: 2026-12-18
 
 **Status snapshot (present on the branch; verify in Phase 0, do not rebuild):**
 - Release workflow (`.github/workflows/release.yml`, `.github/workflows/ci.yml`)
@@ -38,7 +38,7 @@ promises.
 | --- | --- |
 | Language | Freeze current scalar/composite types, arrays/storage kinds, structs/methods, unions, groups, alias parameters, loops/control flow, modules, inline Zig, stdlib, LSP subset. No new features. |
 | `std.tui` | **Experimental/deferred**: headless sessions under pipes only. A real terminal returns `ZigError.Unsupported`; POSIX/Windows terminal backends are post-beta. Do not advertise terminal UI as supported. |
-| Uninitialized struct/group declarations | **Reject** with a located compile diagnostic; no placeholder defaults. |
+| Uninitialized struct/group declarations | A struct defaults to its fields' defaults; a fixed array, or an array field written with a length, to that many defaulted elements; a union to its first type. Enums and groups, and anything whose default would hold one, are **rejected** with `E1030`. A struct whose default would hold itself is rejected with `E2034`. An array field written with a length is a fixed array, as a variable is: its elements may change, its length may not (`E6018`). (Changed 2026-12-18; was: reject every uninitialized struct.) |
 | Discarded-value / unused-variable warnings | **Deferred** to post-beta. |
 | Inline Zig | Freeze the matrix documented in `docs/zig.md`; unsupported signatures/forms must produce located compile errors, never `NotImplemented`. |
 | LSP | **Beta preview** with the documented capability subset; definition/references/rename/code actions/semantic tokens are post-beta. |
@@ -53,7 +53,7 @@ promises.
 
 - [ ] Commit/land the reconciled tree, including the current uncommitted LSP,
       array-storage, semantic, docs, test, and `build.zig` changes; record the
-      cutoff commit and assign an owner to each beta blocker B1–B7.
+      cutoff commit and assign an owner to each beta blocker B1–B9.
 - [ ] Record the Phase 0 decisions above and confirm the supported beta matrix
       in `docs/supported-surface.md` (new file): types, arrays/storage kinds,
       structs/methods, unions, groups, alias parameters, control flow, modules,
@@ -86,13 +86,15 @@ accepted invalid program; all go to Phase 2):
 
 | # | Location | Problem | Repro / observed | Fix direction |
 | --- | --- | --- | --- | --- |
-| B1 | `src/codegen/hir/lower_control.zig:137` (struct default) | `var p :: P` for a struct type reaches HIR lowering | `[Internal] ... a Struct declaration without an initializer has no default value` then `E8001 internal compiler error` | Reject in semantic analysis the way enums already are (`E1030 Enum variables must be initialized`); delete the TODO |
-| B2 | `src/codegen/hir/lower_control.zig:155` (group default) | `var g :: G` for a group boxes `nothing` into the group | `the register HIR failed verification ... boxes a Nothing as a type that has no such member` | Reject in semantic analysis (same diagnostic family as B1); delete the TODO |
-| B3 | semantic (no TODO marker) | A function used as a value is accepted | `var x is f` then `@print("{x}\n")` compiles and prints `<function>` | Reject with a located diagnostic; this is the README's "improper use of functions as values" case |
+| B1 (fixed) | `src/codegen/hir/lower_control.zig:137` (struct default) | `var p :: P` for a struct type reaches HIR lowering | `[Internal] ... a Struct declaration without an initializer has no default value` then `E8001 internal compiler error` | Reject in semantic analysis the way enums already are (`E1030 Enum variables must be initialized`); delete the TODO |
+| B2 (fixed) | `src/codegen/hir/lower_control.zig:155` (group default) | `var g :: G` for a group boxes `nothing` into the group | `the register HIR failed verification ... boxes a Nothing as a type that has no such member` | Reject in semantic analysis (same diagnostic family as B1); delete the TODO |
+| B3 (fixed) | semantic (no TODO marker) | A function used as a value is accepted | `var x is f` then `@print("{x}\n")` compiles and prints `<function>` | Reject with a located diagnostic; this is the README's "improper use of functions as values" case |
 | B4 | `src/inline_zig/compiler.zig:787`, emitter | A `DoxaError_X!f64`, `!u8`, `!bool`, or `!DoxaEnum_Y` fallible payload passes semantic checks and fails in the emitter | `[Internal] build/emit_ir.zig:39 ... a fallible Zig call has an unsupported Float payload ... compilation failed: EmitFault` | Either implement the out-param for float/byte/tetra/enum (small) or reject in `src/analysis/semantic/zig_interop.zig` with a located error; keep `docs/zig.md` in step |
 | B5 | `src/parser/inline_zig.zig` (`return error.InlineZigNotValid` at 61 sites; signature checks around `:431` and `parseAllowedType`) | Default params, `comptime`/modifier params, and unsupported types such as `[2]i64` are rejected, but the diagnostic only says `parse error: InlineZigNotValid; found ZIG_BLOCK` at the block name | Error points at `zig Z {`, not at the bad parameter, and leaks the Zig error name | Triage the 61 `InlineZigNotValid` sites plus `InvalidParamType`/`InvalidReturnType` into malformed Zig syntax (located generic message) and unsupported signature forms (specific message per form); keep rejecting the feature (no new features); record the form→message list with tests |
 | B6 | `src/inline_zig/compiler.zig:676, 725, 752, 825, 845, 864` (the seventh site, `787`, is B4) | Six native-bridge `NotImplemented` returns: unsupported return type, param type, param array element, unresolved error set, fallible array element, return array element | Each reports `NOT_IMPLEMENTED` with the module and function name, but only at the block's location | Code audit says the parser restricts signature types and semantic analysis resolves error sets, so all six appear unreachable; add a negative test per form in 2B, then replace each with `reportInternal`. Any form a test proves reachable gets a located semantic rejection like B4 |
 | B7 | `src/codegen/hir/lower_expr.zig:1011` | Unknown `@intrinsic` reaches lowering | Semantic analysis already rejects it with a located `Unknown builtin '@{s}'` at `src/analysis/semantic/infer/builtins.zig:505`, so the lowering fallback appears unreachable | Turn the lowering fallback into `reportInternal` and add a negative test for the semantic diagnostic |
+| B8 (fixed) | `src/codegen/llvm/function/structs.zig` (fixed array elements) | Uninitialized fixed arrays zero-filled their elements | `var a :: P[2]` crashed on a dynamic-array or nested-struct field, and gave enums and groups invalid members | One default rule, built in HIR lowering (`defaultValue`) and copied into each element |
+| B9 | artifact cache (runtime and program objects) | Compiles that share a cache race | Three simultaneous `doxa compile` runs of one program with an empty shared `--cache-dir` failed in 3 of 4 rounds: `E8001 ... produced an unreadable object file`, or `compiling the runtime object failed` | Publish each artifact atomically from a path private to the process; add a concurrent-compile test |
 
 **Deferred** (not on the beta surface, or behavior is correct and only a
 better implementation is pending; each is listed in README Known limitations
@@ -175,9 +177,8 @@ Split into three independently verifiable tracks.
   - [ ] return statements in void functions (already rejected with `E1003`;
         add a negative test) and improper use of functions as values (B3:
         currently accepted), plus related invalid-symbol cases
-  - [ ] uninitialized struct/group declarations: reject with a located
-        diagnostic, matching `E1030` for enums (B1, B2: currently internal
-        compiler errors)
+  - [x] uninitialized declarations: structs default field by field, and a
+        type with no default is rejected with `E1030` (B1, B2, B8)
   - [ ] B7: unknown `@intrinsic` is already rejected in semantic analysis
         (`src/analysis/semantic/infer/builtins.zig:505`); replace the
         lowering fallback (`src/codegen/hir/lower_expr.zig:1011`) with

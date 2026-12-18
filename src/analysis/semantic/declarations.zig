@@ -231,9 +231,10 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                     // Preserve mutability from the variable declaration (var vs const)
                     type_info.is_mutable = decl.type_info.is_mutable;
                 } else if (decl.initializer) |init_expr| {
+                    self.function_name_grant = !decl.type_info.is_mutable;
                     const inferred = try infer_type.inferTypeFromExpr(self, init_expr);
                     // Deep copy the inferred type to avoid dangling internal pointers
-                    type_info.* = try type_ops.deepCopyTypeInfo(self, inferred.*);
+                    type_info.* = try type_ops.deepCopyTypeInfo(self, (try type_ops.writtenForm(self, inferred)).*);
                     // Preserve the mutability from the variable declaration, not from the initializer
                     type_info.is_mutable = decl.type_info.is_mutable;
                 } else {
@@ -268,11 +269,8 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                     // An annotated initializer is typed in its context.
                     if (decl.type_info.base != .Nothing) _ = try infer_type.inferTypeIn(self, init_expr, type_info);
                     comptime_value = type_ops.constantInitializer(self, init_expr, !decl.type_info.is_mutable, type_info);
-                } else if (self.isEnumTypeRequiringInitializer(type_info)) {
-                    self.reporter.reportCompileError(location, ErrorCode.ENUM_REQUIRES_INITIALIZER, "Enum variables must be initialized", .{});
-                    self.fatal_error = true;
-                    continue;
                 }
+                if (decl.initializer == null) try type_ops.requireDefault(self, type_info, decl.name, location);
 
                 // ENFORCE: nothing types must be const (unless they have an initializer)
                 if (type_info.base == .Nothing and type_info.is_mutable and decl.initializer == null) {
@@ -354,6 +352,8 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
         stmt.data.VarDecl.type_info.array_size = storage.type_info.array_size;
         stmt.data.VarDecl.type_info.array_storage = storage.type_info.array_storage;
     }
+
+    if (at_file_scope) try resolveFieldLengths(self, statements);
 }
 
 /// An alias parameter must name a concrete type a caller can lend:
@@ -395,7 +395,7 @@ pub fn declareStruct(self: *SemanticAnalyzer, decl: *ast.StructDecl, scope: *Sco
     for (decl.fields, fields) |field, *struct_field| {
         struct_field.* = .{
             .name = field.name.lexeme,
-            .type_info = try fieldStorageType(self, try self.typeExprToTypeInfo(field.type_expr)),
+            .type_info = try fieldStorageType(self, try self.typeExprToTypeInfo(field.type_expr), field.type_expr),
             .is_public = field.is_public,
         };
     }
@@ -411,28 +411,57 @@ pub fn declareStruct(self: *SemanticAnalyzer, decl: *ast.StructDecl, scope: *Sco
 
 /// A struct whose fields lead, through structs held by value, back to
 /// itself has no value anyone could build: each would need another first.
-/// An array (which may be empty) or a union (which may hold another member)
-/// on the way breaks the chain. A cycle across modules is found when its
+/// An array written without a length (which starts empty) breaks the chain, as does a
+/// union whose first type leads elsewhere. One whose first type leads back is
+/// rejected too: that type's default is the union's (docs/unions.md), and it
+/// would never end. A cycle across modules is found when its
 /// last struct is declared, since the others are registered by then.
 fn checkSelfContaining(self: *SemanticAnalyzer, decl: *ast.StructDecl, fields: []const ast.StructFieldType, ref: TypeRef) ErrorList!void {
     var visited: std.ArrayListUnmanaged(TypeRef) = .empty;
     defer visited.deinit(self.allocator);
     for (decl.fields, fields) |field, struct_field| {
         if (!try holdsByValue(self, struct_field.type_info, ref, &visited)) continue;
-        self.reporter.reportCompileError(
-            ast.SourceSpan.fromToken(field.name).location,
-            ErrorCode.SELF_CONTAINING_STRUCT,
-            "struct '{s}' holds itself through '{s}', so no value of it can be built; make the field '{s} | nothing'",
-            .{ decl.name.lexeme, field.name.lexeme, try helpers.typeSpelling(self, struct_field.type_info) },
-        );
+        const location = ast.SourceSpan.fromToken(field.name).location;
+        if (struct_field.type_info.base == .Union) {
+            const first = try helpers.typeSpelling(self, struct_field.type_info.union_type.?.types[0]);
+            self.reporter.reportCompileError(
+                location,
+                ErrorCode.SELF_CONTAINING_STRUCT,
+                "struct '{s}' holds itself through '{s}', whose first type is '{s}', so its default value would never end; put another type first, as in 'nothing | {s}'",
+                .{ decl.name.lexeme, field.name.lexeme, first, first },
+            );
+        } else if (struct_field.type_info.base == .Array) {
+            self.reporter.reportCompileError(
+                location,
+                ErrorCode.SELF_CONTAINING_STRUCT,
+                "struct '{s}' holds itself through '{s}', an array with a length, so its default value would never end; write the field without a length, as in '{s}'",
+                .{ decl.name.lexeme, field.name.lexeme, try helpers.typeSpelling(self, struct_field.type_info) },
+            );
+        } else {
+            self.reporter.reportCompileError(
+                location,
+                ErrorCode.SELF_CONTAINING_STRUCT,
+                "struct '{s}' holds itself through '{s}', so no value of it can be built; make the field 'nothing | {s}'",
+                .{ decl.name.lexeme, field.name.lexeme, try helpers.typeSpelling(self, struct_field.type_info) },
+            );
+        }
         self.fatal_error = true;
         return;
     }
 }
 
-/// Whether a value of `type_info` holds, by value, a `target` somewhere in its
-/// chain of struct fields.
+/// Whether the default value of `type_info` holds, by value, a `target`
+/// somewhere in its chain of struct fields, arrays with a length and unions'
+/// first types.
 fn holdsByValue(self: *SemanticAnalyzer, type_info: *const ast.TypeInfo, target: TypeRef, visited: *std.ArrayListUnmanaged(TypeRef)) ErrorList!bool {
+    if (type_info.base == .Union) {
+        const members = (type_info.union_type orelse return false).types;
+        return members.len != 0 and try holdsByValue(self, members[0], target, visited);
+    }
+    if (type_info.base == .Array) {
+        if (!type_ops.defaultHasElements(type_info)) return false;
+        return holdsByValue(self, type_info.array_type orelse return false, target, visited);
+    }
     if (type_info.base != .Custom and type_info.base != .Struct) return false;
     const ref = (type_info.custom_type orelse return false).resolved();
     if (ref.eql(target)) return true;
@@ -449,16 +478,47 @@ fn holdsByValue(self: *SemanticAnalyzer, type_info: *const ast.TypeInfo, target:
 /// The type a struct field written as `type` holds. A field is one word
 /// of its struct, so an array field holds a dynamic array: a fixed array
 /// stored into it is converted (`array.from_fixed`), and the field reads
-/// as `T[]` (`plan/register-hir.md`, Q2).
-pub fn fieldStorageType(self: *SemanticAnalyzer, written: *ast.TypeInfo) ErrorList!*ast.TypeInfo {
-    if (written.base != .Array) return written;
+/// as `T[]`. A written length is kept for the field's default value.
+pub fn fieldStorageType(self: *SemanticAnalyzer, written: *ast.TypeInfo, type_expr: *const ast.TypeExpr) ErrorList!*ast.TypeInfo {
+    if (written.base != .Array or type_expr.data != .Array) return written;
     const element = written.array_type orelse return written;
+    const array = type_expr.data.Array;
     const out = try self.allocator.create(ast.TypeInfo);
     out.* = written.*;
+    out.declared_fixed = array.size != null;
+    out.declared_size = written.array_size;
     out.array_size = null;
     out.array_storage = .dynamic;
-    out.array_type = try fieldStorageType(self, element);
+    out.array_type = try fieldStorageType(self, element, array.element_type);
     return out;
+}
+
+/// Resolve the written length of every array field the module's structs
+/// declare. A length may name a constant declared after the struct, so this
+/// runs once the module's variables are declared.
+fn resolveFieldLengths(self: *SemanticAnalyzer, statements: []const ast.Stmt) ErrorList!void {
+    for (statements) |stmt| {
+        const decl = switch (stmt.data) {
+            .Expression => |maybe| if (maybe) |e| (if (e.data == .StructDecl) e.data.StructDecl else continue) else continue,
+            else => continue,
+        };
+        const custom = self.custom_types.get(.{ .module = self.current_module, .name = decl.name.lexeme }) orelse continue;
+        const registered = custom.struct_fields orelse continue;
+        if (registered.len != decl.fields.len) continue;
+        for (decl.fields, registered) |field, slot| {
+            var type_expr = field.type_expr;
+            var type_info = slot.field_type_info;
+            while (type_expr.data == .Array and type_info.base == .Array) {
+                if (type_info.declared_fixed and type_info.declared_size == null) {
+                    var level = ast.TypeInfo{ .base = .Array };
+                    try type_ops.resolveArraySizes(self, &level, type_expr);
+                    type_info.declared_size = level.array_size;
+                }
+                type_expr = type_expr.data.Array.element_type;
+                type_info = type_info.array_type orelse break;
+            }
+        }
+    }
 }
 
 /// A struct names each member once: no two fields, no two methods or

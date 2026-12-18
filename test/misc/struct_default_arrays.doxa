@@ -1,0 +1,39 @@
+# A struct's array field written with a length starts with that many elements,
+# each at its default, as a variable of that type does (B8).
+struct Pt { pub x :: int, pub y :: int }
+struct Tag { pub name :: string, pub xs :: int[2] }
+struct P {
+    pub ns :: int[3],
+    pub pts :: Pt[2],
+    pub tags :: Tag[2],
+    pub grid :: int[2][3],
+    pub cells :: Pt[2][2],
+    pub rows :: string[2][],
+    pub open :: int[],
+    pub named :: int[N],
+    pub sum :: byte[1 + 1],
+    pub none :: int[0],
+}
+const N is 2
+
+var g :: P
+@print("{g}\n")
+
+function fresh() returns P {
+    var p :: P
+    p.ns[0] += 1
+    p.tags[1].xs[1] += 5
+    @push(p.rows[0], "r")
+    return p
+}
+
+entry function main() {
+    const first is fresh()
+    const second is fresh()
+    @print("{first.ns} {second.ns}\n{second.tags}\n{second.rows}\n")
+
+    var ps :: P[2]
+    ps[0].cells[1][0].y is 8
+    ps[0].grid[0][2] is 6
+    @print("{ps[0].cells} {ps[1].cells}\n{ps[0].grid} {ps[1].grid}\n")
+}

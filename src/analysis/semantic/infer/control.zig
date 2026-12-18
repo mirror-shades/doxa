@@ -18,19 +18,9 @@ const patterns = @import("../patterns.zig");
 
 pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo, discarded: bool) SemanticError!void {
     const if_expr = expr.data.If;
-    var condition_type = try infer_type.inferTypeFromExpr(self, if_expr.condition.?);
+    const condition_type = try infer_type.inferTypeFromExpr(self, if_expr.condition.?);
 
-    // If condition is a function, automatically infer its return type as if it were called
-    if (condition_type.base == .Function) {
-        if (condition_type.function_type) |func_type| {
-            condition_type = func_type.return_type;
-        } else {
-            condition_type = try ast.TypeInfo.createDefault(self.allocator);
-            condition_type.* = .{ .base = .Nothing, .is_mutable = false };
-        }
-    }
-
-    if (condition_type.base != .Tetra) {
+    if (condition_type.base != .Tetra and condition_type.base != .Error) {
         self.reporter.reportCompileError(
             getLocationFromBase(expr.base),
             ErrorCode.INVALID_CONDITION_TYPE,

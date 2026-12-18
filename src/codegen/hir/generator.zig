@@ -1193,13 +1193,13 @@ pub const Lowering = struct {
     }
 
     /// The type an array literal `e` is built as where `to` is expected:
-    /// `to` itself, or a fixed array of the literal's length. Null for any
+    /// `to` itself, or a fixed array at least the literal's length. Null for any
     /// other expression, or a literal that converts.
     fn literalAs(self: *Lowering, e: *ast.Expr, to: HIRType) Error!?HIRType {
         if (e.data != .Array or to != .Array) return null;
         const literal = try self.g.typeOf(e);
         if (literal.eql(to)) return to;
-        if (literal == .Array and literal.Array.size == null and to.Array.size != null and to.Array.size.? == e.data.Array.len) return to;
+        if (literal == .Array and literal.Array.size == null and to.Array.size != null and to.Array.size.? >= e.data.Array.len) return to;
         return null;
     }
 

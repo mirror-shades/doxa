@@ -1,0 +1,4 @@
+struct A { public b :: B | nothing }
+struct B { public a :: A | nothing }
+
+entry function main() { @print("ok\n") }

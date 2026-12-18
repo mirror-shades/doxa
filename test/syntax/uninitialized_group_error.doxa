@@ -1,0 +1,6 @@
+# A group has no default member (B2).
+enum A { X }
+enum B { Y }
+group G { A, B }
+var g :: G
+g?

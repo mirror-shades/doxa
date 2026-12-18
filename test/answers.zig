@@ -75,7 +75,7 @@ pub const expected_function_names_results = [_]print_result{
     .{ .value = "hi!" },
     .{ .value = "[1, 2]" },
     .{ .value = "8 10 12" },
-    .{ .value = "function" },
+    .{ .value = "2" },
 };
 
 pub const expected_alias_fixed_loans_results = [_]print_result{

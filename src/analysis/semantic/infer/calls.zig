@@ -25,6 +25,7 @@ pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
         return;
     }
 
+    self.function_name_grant = true;
     const callee_type = try infer_type.inferTypeFromExpr(self, function_call.callee);
     if (callee_type.base == .Error) {
         type_info.* = .{ .base = .Error };
