@@ -43,8 +43,7 @@ entry function main() {
     # Through an import, a namespace, and another module's own name.
     const mine is lib.double
     @print("{twice(4)} {lib.double(5)} {mine(6)}\n")
-    # As a value it is the function.
+    # A local name for another such name.
     const copy is plus
-    var held is copy
-    @print("{@type(held)}\n")
+    @print("{copy(1, 1)}\n")
 }

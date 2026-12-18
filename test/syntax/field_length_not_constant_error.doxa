@@ -1,0 +1,4 @@
+var n is 2
+struct P { pub xs :: int[n] }
+var p is $P { xs is [1, 2] }
+@print("{p.xs} {n}\n")

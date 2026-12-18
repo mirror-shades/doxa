@@ -1,0 +1,5 @@
+enum A { X }
+enum B { Y }
+group G { A, B }
+var a :: G[3] is []
+a?

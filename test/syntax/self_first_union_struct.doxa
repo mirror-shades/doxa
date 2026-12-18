@@ -1,0 +1,5 @@
+# A union field defaults to its first type, so a struct that is first in its
+# own field would have a default value that never ends.
+struct N { public v :: int, public next :: N | nothing }
+
+entry function main() { @print("ok\n") }

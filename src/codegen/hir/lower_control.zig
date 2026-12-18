@@ -110,8 +110,8 @@ fn varDecl(l: *Lowering, stmt: ast.Stmt, name: ast.Token, initializer: ?*ast.Exp
     const target = try l.g.storeTarget(&stmt.base);
     const ty = try l.g.lowerType(target.slot);
     const value = if (initializer) |init| blk: {
-        // `is []` of a fixed array zero-fills its declared length.
-        if (init.data == .Array and init.data.Array.len == 0 and ty == .Array) break :blk try emptyArray(l, ty);
+        // `is []` of a fixed array gives each element its default.
+        if (init.data == .Array and init.data.Array.len == 0 and ty == .Array) break :blk try defaultArray(l, ty, target.slot);
         break :blk try l.exprAs(init, ty) orelse return false;
     } else try defaultValue(l, ty, target.slot);
     // B: a value another binding holds is copied, never shared.
@@ -128,15 +128,57 @@ fn varDecl(l: *Lowering, stmt: ast.Stmt, name: ast.Token, initializer: ?*ast.Exp
     return true;
 }
 
-fn emptyArray(l: *Lowering, ty: HIRType) Error!ValueId {
-    const length: ?ValueId = if (ty.Array.size == null) try l.constant(.{ .int = 0 }, .Int) else null;
-    return l.define(.{ .array_new = .{ .arena = try l.arena(), .length = length } }, ty);
+/// A dynamic array's default, which is empty unless it is a struct field
+/// written with a length, or a fixed array whose elements hold their default.
+fn defaultArray(l: *Lowering, ty: HIRType, info: ?*const ast.TypeInfo) Error!ValueId {
+    const arena = try l.arena();
+    if (ty.Array.size == null) {
+        const fixed = if (info) |written| try writtenForm(l, ty, written) else ty;
+        if (fixed.Array.size != null) return l.convert(try defaultArray(l, fixed, info), fixed, ty);
+        const length = try l.constant(.{ .int = 0 }, .Int);
+        return l.define(.{ .array_new = .{ .arena = arena, .length = length } }, ty);
+    }
+    return l.define(.{ .array_new = .{ .arena = arena, .length = null, .fill = try fixedFill(l, ty) } }, ty);
 }
 
-/// The value a declaration without an initializer holds.
-/// TODO(struct default): a struct or function local has none yet; what
-/// one should hold is plan/uninitialized-declarations.md.
-fn defaultValue(l: *Lowering, ty: HIRType, info: *const ast.TypeInfo) Error!ValueId {
+/// What each innermost element of the fixed array `ty` starts as, or null
+/// where zeroed storage already is that.
+pub fn fixedFill(l: *Lowering, ty: HIRType) Error!?ValueId {
+    var element = ty;
+    while (element == .Array and element.Array.size != null) element = element.Array.element.*;
+    return if (zeroIsDefault(l, element)) null else try defaultValue(l, element, null);
+}
+
+/// The array type `ty` of a struct field with the lengths it was written with,
+/// outermost first: `int[2][3]` for a field stored as `int[][]`.
+pub fn writtenForm(l: *Lowering, ty: HIRType, info: *const ast.TypeInfo) Error!HIRType {
+    if (ty != .Array or ty.Array.size != null) return ty;
+    const size = info.declared_size orelse return ty;
+    if (size == 0) return ty;
+    const element = try l.g.alloc.create(HIRType);
+    element.* = try writtenForm(l, ty.Array.element.*, info.array_type.?);
+    return .{ .Array = .{ .element = element, .size = @intCast(size) } };
+}
+
+/// Whether zeroed storage is already the default of a fixed array's element.
+fn zeroIsDefault(l: *Lowering, ty: HIRType) bool {
+    return switch (ty) {
+        .Int, .Float, .Byte, .String, .Tetra, .Nothing => true,
+        .Struct => |id| for (l.g.semantic.struct_table.fields(id).?) |field| {
+            switch (field.hir_type) {
+                .Int, .Float, .Byte, .String, .Tetra, .Nothing => {},
+                else => break false,
+            }
+        } else true,
+        else => false,
+    };
+}
+
+/// The value a declaration without an initializer holds. Semantic analysis
+/// rejects one whose type has no default (`type_ops.requireDefault`). `info` is
+/// the type as written, which orders a union's members and gives a field's
+/// array its length; null for the element of a fixed array, which is neither.
+fn defaultValue(l: *Lowering, ty: HIRType, info: ?*const ast.TypeInfo) Error!ValueId {
     return switch (ty) {
         .Int => l.constant(.{ .int = 0 }, .Int),
         .Float => l.constant(.{ .float = 0.0 }, .Float),
@@ -144,18 +186,21 @@ fn defaultValue(l: *Lowering, ty: HIRType, info: *const ast.TypeInfo) Error!Valu
         .String => l.constant(.{ .string = "" }, .String),
         .Tetra => l.constant(.{ .tetra = .false }, .Tetra),
         .Nothing => l.nothing(),
-        .Array => emptyArray(l, ty),
+        .Array => defaultArray(l, ty, info),
+        .Struct => |id| {
+            const declared = l.g.semantic.struct_table.fields(id).?;
+            const values = try l.g.alloc.alloc(ValueId, declared.len);
+            for (declared, values) |field, *out| out.* = try defaultValue(l, field.hir_type, field.type_info);
+            return l.define(.{ .struct_new = .{ .arena = try l.arena(), .fields = values } }, ty);
+        },
         // A union holds the default of its first member as written
         // (docs/unions.md); the HIR type keeps its members in canonical order.
         .Union => {
-            const first = info.union_type.?.types[0];
+            const first = info.?.union_type.?.types[0];
             const member = try l.g.lowerType(first);
             return l.convert(try defaultValue(l, member, first), member, ty);
         },
-        // TODO(group default): which member a group defaults to is undecided
-        // (plan/uninitialized-declarations.md).
-        .Group => l.convert(try l.nothing(), .Nothing, ty),
-        .Enum, .Struct, .Function, .Unknown, .Poison => {
+        .Enum, .Group, .Function, .Unknown, .Poison => {
             l.g.reporter.reportInternal("a {s} declaration without an initializer has no default value", .{@tagName(ty)}, @src());
             return ErrorList.TypeMismatch;
         },

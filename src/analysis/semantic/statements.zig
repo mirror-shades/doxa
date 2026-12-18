@@ -76,7 +76,11 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                         // Preserve mutability from the variable declaration (var vs const)
                         type_info.is_mutable = decl.type_info.is_mutable;
                     } else if (decl.initializer) |init_expr| {
-                        type_info.* = (try infer_type.inferTypeFromExpr(self, init_expr)).*;
+                        self.function_name_grant = !decl.type_info.is_mutable;
+                        const inferred = try infer_type.inferTypeFromExpr(self, init_expr);
+                        // An `each` binding views the element itself; a variable
+                        // holds the fixed array a field is.
+                        type_info.* = if (decl.place) inferred.* else (try type_ops.writtenForm(self, inferred)).*;
                         // Preserve the mutability from the variable declaration, not from the initializer
                         type_info.is_mutable = decl.type_info.is_mutable;
                     } else {
@@ -111,11 +115,8 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                         // declarations above.
                         if (decl.type_info.base != .Nothing) _ = try infer_type.inferTypeIn(self, init_expr, type_info);
                         comptime_value = type_ops.constantInitializer(self, init_expr, !decl.type_info.is_mutable, type_info);
-                    } else if (self.isEnumTypeRequiringInitializer(type_info)) {
-                        self.reporter.reportCompileError(location, ErrorCode.ENUM_REQUIRES_INITIALIZER, "Enum variables must be initialized", .{});
-                        self.fatal_error = true;
-                        continue;
                     }
+                    if (decl.initializer == null) try type_ops.requireDefault(self, type_info, decl.name, location);
 
                     self.checkFreshName(scope, decl.name);
                     const binding = if (decl.type_expr == null)

@@ -2,7 +2,7 @@ module std from @std()
 # Every path returns, matches cover their subjects, and structs reach themselves
 # only through `| nothing` or an array: all of it compiles (B048-B055).
 enum C { A, B }
-struct N { public v :: int, public next :: N | nothing, public kids :: N[] }
+struct N { public v :: int, public next :: nothing | N, public kids :: N[] }
 function viaIf(n :: int) returns int {
     if n > 0 then return 1 else return 2
 }

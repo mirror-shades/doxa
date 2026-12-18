@@ -6,6 +6,7 @@ const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const Errors = @import("../../../utils/errors.zig");
 const ErrorCode = Errors.ErrorCode;
 const helpers = @import("../helpers.zig");
+const type_ops = @import("../type_ops.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
 const Memory = @import("../../../utils/memory.zig");
@@ -258,11 +259,11 @@ pub fn compoundAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.
                 return;
             }
             if (rejectConstIndexWrite(self, idx.array, expr)) return;
-            if (array_type.array_type) |element| try helpers.unifyElement(self, element, value_type, compound.operation, location);
+            if (array_type.array_type) |element| try helpers.unifyElement(self, try type_ops.writtenForm(self, element), value_type, compound.operation, location);
         },
         .FieldAccess => |fa| {
             try effects.write(self, fa.object);
-            try helpers.unifyTypesExpr(self, current, value_type, compound.operation, location);
+            try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, current), value_type, compound.operation, location);
         },
         else => unreachable,
     }
@@ -282,7 +283,7 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     try effects.write(self, index_assign.array);
     const index_type = try infer_type.inferTypeFromExpr(self, index_assign.index);
     const value_type = if (array_type.base == .Array and array_type.array_type != null)
-        try infer_type.inferTypeIn(self, index_assign.value, array_type.array_type.?)
+        try infer_type.inferTypeIn(self, index_assign.value, try type_ops.writtenForm(self, array_type.array_type.?))
     else
         try infer_type.inferTypeFromExpr(self, index_assign.value);
 
@@ -318,7 +319,7 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     }
 
     if (array_type.array_type) |elem_type| {
-        try helpers.unifyElement(self, elem_type, value_type, index_assign.value, .{ .location = getLocationFromBase(expr.base) });
+        try helpers.unifyElement(self, try type_ops.writtenForm(self, elem_type), value_type, index_assign.value, .{ .location = getLocationFromBase(expr.base) });
     }
 
     type_info.* = .{ .base = .Nothing };

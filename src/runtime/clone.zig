@@ -73,6 +73,11 @@ pub export fn doxa_fixed_structs_default(scope: *Scope, buffer: [*]?*anyopaque, 
     for (0..@intCast(count)) |i| buffer[i] = structCloneInto(scope, template);
 }
 
+/// The same for a fixed array of dynamic arrays.
+pub export fn doxa_fixed_arrays_default(scope: *Scope, buffer: [*]?*anyopaque, count: u64, template: *ArrayHeader) callconv(.c) void {
+    for (0..@intCast(count)) |i| buffer[i] = arrayCloneIn(scope, template);
+}
+
 fn structCloneInto(scope: *Scope, ptr: ?*anyopaque) ?*anyopaque {
     const src = ptr orelse return null;
     const desc = structs.structDescOf(src);

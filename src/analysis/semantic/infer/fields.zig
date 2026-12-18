@@ -6,6 +6,7 @@ const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const Errors = @import("../../../utils/errors.zig");
 const ErrorCode = Errors.ErrorCode;
 const helpers = @import("../helpers.zig");
+const type_ops = @import("../type_ops.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
 const borrows = @import("../borrows.zig");
@@ -214,7 +215,7 @@ pub fn fieldAssignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast
                 type_info.base = .Nothing;
                 return;
             }
-            try helpers.unifyTypesExpr(self, struct_field.type_info, value_type, field_assign.value, .{ .location = getLocationFromBase(expr.base) });
+            try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, struct_field.type_info), value_type, field_assign.value, .{ .location = getLocationFromBase(expr.base) });
             break;
         }
     } else {
@@ -289,7 +290,7 @@ pub fn structLiteral(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.T
                 self.fatal_error = true;
             }
             const lit_type = try infer_type.inferTypeFromExpr(self, lit_field.value);
-            try helpers.unifyTypesExpr(self, decl_field.type_info, lit_type, lit_field.value, ast.SourceSpan.fromToken(lit_field.name));
+            try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, decl_field.type_info), lit_type, lit_field.value, ast.SourceSpan.fromToken(lit_field.name));
             break;
         } else {
             const declared_list = try declaredFieldList(self, decl_fields);

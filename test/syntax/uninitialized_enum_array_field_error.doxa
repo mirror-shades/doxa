@@ -1,0 +1,6 @@
+# The length is a constant declared later, which does not hide the enum.
+enum E { X, Y }
+struct P { pub es :: E[N] }
+var p :: P
+const N is 2
+@print("{p.es}\n")

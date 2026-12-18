@@ -32,4 +32,4 @@ var y is 5 # this is inferred as an int
 var z :: int # this is initialized with a default value of 0
 ```
 
-Uninitialized variables are given a default value depending on their type. Read the doc page for more details.
+Uninitialized variables are given a default value depending on their type. A struct starts with each field at its default. Enums and groups have no default value, so declaring one, or a struct that holds one, without an initializer is an error (E1030). Read the doc page for more details.

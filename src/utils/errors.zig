@@ -359,7 +359,7 @@ pub const ErrorCode = struct {
     pub const ALIAS_PARAMETER_REQUIRED = "E1027";
     pub const ALIAS_ARGUMENT_NOT_NEEDED = "E1028";
     pub const RANGE_REQUIRES_NUMERIC_OPERANDS = "E1029";
-    pub const ENUM_REQUIRES_INITIALIZER = "E1030";
+    pub const REQUIRES_INITIALIZER = "E1030";
     pub const BYTE_VALUE_OUT_OF_RANGE = "E1031";
     pub const INTEGER_VALUE_OUT_OF_RANGE = "E1032";
     pub const NON_EXHAUSTIVE_MATCH = "E1033";
@@ -414,6 +414,7 @@ pub const ErrorCode = struct {
     pub const INVALID_FUNCTION_TYPE = "E5010";
     pub const MISSING_RETURN_VALUE = "E5011";
     pub const EXPECTED_LEFT_BRACE_OR_RETURNS_KEYWORD = "E5016";
+    pub const FUNCTION_NOT_A_VALUE = "E5017";
 
     // 6xxx - Collections & Data Structures
     pub const INVALID_ARRAY_TYPE = "E6001";

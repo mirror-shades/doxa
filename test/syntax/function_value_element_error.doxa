@@ -1,0 +1,3 @@
+function f() returns int { return 1 }
+const fs is [f]
+@print("{@length(fs)}\n")

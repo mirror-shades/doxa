@@ -524,6 +524,9 @@ fn readsTarget(l: *Lowering, target: StoreTarget, e: *ast.Expr) bool {
 const Mutation = struct {
     current: ValueId,
     slot: HIRType,
+    /// The fixed array the stored value must be, where the slot is an array
+    /// field, or a row of one, written with a length.
+    fixed: ?HIRType = null,
     dest: union(enum) {
         variable: struct { target: StoreTarget, name: []const u8 },
         element: struct { array: ValueId, index: ValueId },
@@ -538,7 +541,8 @@ const Mutation = struct {
     }
 
     fn write(self: Mutation, l: *Lowering, value: ValueId) Error!void {
-        const v = try l.convert(value, l.b.values.items[@intFromEnum(value)].ty.doxa, self.slot);
+        var v = try l.convert(value, l.b.values.items[@intFromEnum(value)].ty.doxa, self.slot);
+        if (self.fixed) |fixed| v = try l.convert(try l.convert(v, self.slot, fixed), fixed, self.slot);
         switch (self.dest) {
             .variable => |var_ref| try l.writeStorage(var_ref.target, var_ref.name, v, false),
             .element => |el| {
@@ -553,6 +557,11 @@ const Mutation = struct {
         }
     }
 };
+
+fn fixedSlot(l: *Lowering, ty: HIRType, info: ?*const ast.TypeInfo) Error!?HIRType {
+    const fixed = try lower_control.writtenForm(l, ty, info orelse return null);
+    return if (fixed.eql(ty)) null else fixed;
+}
 
 fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
     const saved = try l.enter(target.base.location());
@@ -578,6 +587,7 @@ fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
                 return .{
                     .current = try l.convert(current, element, ty),
                     .slot = element,
+                    .fixed = try fixedSlot(l, element, (try l.g.typeInfoOf(idx.array)).array_type),
                     .dest = .{ .element = .{ .array = array, .index = i } },
                 };
             }
@@ -589,6 +599,7 @@ fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
             return .{
                 .current = try l.convert(current, field.ty, ty),
                 .slot = field.ty,
+                .fixed = try fixedSlot(l, field.ty, field.info),
                 .dest = .{ .field = .{ .object = object, .index = field.index } },
             };
         },
@@ -637,7 +648,9 @@ pub fn arrayLiteralIn(l: *Lowering, e: *ast.Expr, ty: HIRType, arena: ValueId) E
     const elements = e.data.Array;
     const element = ty.Array.element.*;
     const length: ?ValueId = if (ty.Array.size == null) try l.constant(.{ .int = @intCast(elements.len) }, .Int) else null;
-    const array = try l.define(.{ .array_new = .{ .arena = arena, .length = length } }, ty);
+    // The elements a shorter literal leaves out hold their default.
+    const fill: ?ValueId = if (ty.Array.size) |size| (if (elements.len < size) try lower_control.fixedFill(l, ty) else null) else null;
+    const array = try l.define(.{ .array_new = .{ .arena = arena, .length = length, .fill = fill } }, ty);
     for (elements, 0..) |element_expr, i| {
         const v = try l.placedAs(element_expr, element, arena) orelse return null;
         const at = try l.constant(.{ .int = @intCast(i) }, .Int);
@@ -675,7 +688,12 @@ fn indexAssign(l: *Lowering, array: *ast.Expr, at: *ast.Expr, value: *ast.Expr) 
             // TODO(flat literal store): a struct literal stored into a flat
             // element is built in this arena and copied; it should write the
             // element's fields in place (plan/register-hir.md, stage 2 notes).
-            const v = try l.stored(container, value, a.element.*) orelse return null;
+            const row = (try l.g.typeInfoOf(array)).array_type;
+            const fixed = if (row) |info| try checkedForm(l, value, a.element.*, info) else null;
+            const v = if (fixed) |form|
+                try writtenAs(l, value, a.element.*, form, try l.arenaOf(container)) orelse return null
+            else
+                try l.stored(container, value, a.element.*) orelse return null;
             try l.effect(.{ .array_set = .{ .array = container, .index = i, .value = v } });
         },
         else => return unexpected(l, array),
@@ -689,9 +707,37 @@ fn range(l: *Lowering, e: *ast.Expr, start: *ast.Expr, end: *ast.Expr) Error!?Va
     return try l.define(.{ .array_range = .{ .arena = try l.arena(), .start = s, .end = t } }, try l.g.typeOf(e));
 }
 
+/// The fixed array `e` must be checked as to be stored where `info`, an array
+/// field's type or one of its rows, was written with a length; null when
+/// nothing was, or when `e` reads such a field and so already has the length.
+/// The storage itself is the dynamic array `ty`.
+fn checkedForm(l: *Lowering, e: *ast.Expr, ty: HIRType, info: *const ast.TypeInfo) Error!?HIRType {
+    const fixed = try lower_control.writtenForm(l, ty, info);
+    if (fixed.eql(ty)) return null;
+    var want: ?*const ast.TypeInfo = info;
+    var have: ?*const ast.TypeInfo = try l.g.typeInfoOf(e);
+    while (want) |w| : ({
+        want = w.array_type;
+        have = have.?.array_type;
+    }) {
+        if (w.base != .Array) return null;
+        const h = have orelse return fixed;
+        if (h.base != .Array or w.declared_size != h.declared_size) return fixed;
+    }
+    return null;
+}
+
+/// `e` stored as `ty` in `into`, through the fixed array `fixed`: a literal is
+/// filled to its length, and any other value must have it.
+fn writtenAs(l: *Lowering, e: *ast.Expr, ty: HIRType, fixed: HIRType, into: ValueId) Error!?ValueId {
+    const v = try l.exprAs(e, fixed) orelse return null;
+    return try l.place(into, try l.convert(v, fixed, ty), ty, false);
+}
+
 // ── Structs ──
 
-pub const FieldSlot = struct { struct_id: ir.StructId, index: u32, ty: HIRType };
+/// `info`: the field's type as written.
+pub const FieldSlot = struct { struct_id: ir.StructId, index: u32, ty: HIRType, info: *const ast.TypeInfo };
 
 /// The field `object.field` names. The object's type is the analyzer's: a
 /// struct, or a group whose single struct member declaring the field is the
@@ -703,7 +749,7 @@ pub fn fieldSlot(l: *Lowering, object: *ast.Expr, field: ast.Token) Error!FieldS
         else => return unresolvedField(l, field),
     };
     for (l.g.semantic.struct_table.fields(struct_id).?) |declared| {
-        if (std.mem.eql(u8, declared.name, field.lexeme)) return .{ .struct_id = struct_id, .index = declared.index, .ty = declared.hir_type };
+        if (std.mem.eql(u8, declared.name, field.lexeme)) return .{ .struct_id = struct_id, .index = declared.index, .ty = declared.hir_type, .info = declared.type_info };
     }
     return unresolvedField(l, field);
 }
@@ -755,7 +801,10 @@ fn fieldAccess(l: *Lowering, e: *ast.Expr, fa: ast.FieldAccess) Error!?ValueId {
 fn fieldAssignment(l: *Lowering, object: *ast.Expr, field_token: ast.Token, value: *ast.Expr) Error!?ValueId {
     const field = try fieldSlot(l, object, field_token);
     const o = try objectOf(l, object, field.struct_id) orelse return null;
-    const v = try l.stored(o, value, field.ty) orelse return null;
+    const v = if (try checkedForm(l, value, field.ty, field.info)) |fixed|
+        try writtenAs(l, value, field.ty, fixed, try l.arenaOf(o)) orelse return null
+    else
+        try l.stored(o, value, field.ty) orelse return null;
     try l.effect(.{ .field_set = .{ .object = o, .index = field.index, .value = v } });
     return try l.nothing();
 }
@@ -781,7 +830,10 @@ pub fn structLiteralIn(l: *Lowering, e: *ast.Expr, arena: ValueId) Error!?ValueI
         const written = for (literal_data.fields) |f| {
             if (std.mem.eql(u8, f.name.lexeme, field.name)) break f;
         } else unreachable; // `validateLiteralFields` matched every field
-        out.* = try l.placedAs(written.value, field.hir_type, arena) orelse return null;
+        out.* = if (try checkedForm(l, written.value, field.hir_type, field.type_info)) |fixed|
+            try writtenAs(l, written.value, field.hir_type, fixed, arena) orelse return null
+        else
+            try l.placedAs(written.value, field.hir_type, arena) orelse return null;
     }
     return try l.define(.{ .struct_new = .{ .arena = arena, .fields = values } }, .{ .Struct = struct_id });
 }
