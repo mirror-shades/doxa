@@ -1,0 +1,4 @@
+# Each node would start with two more nodes, without end.
+struct N { public v :: int, public kids :: N[2] }
+
+entry function main() { @print("ok\n") }

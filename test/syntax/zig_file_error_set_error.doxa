@@ -1,0 +1,2 @@
+module Z from "./zig_file_error_set.zig"
+@print("{Z.f()}\n")

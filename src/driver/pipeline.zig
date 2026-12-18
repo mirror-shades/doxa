@@ -158,7 +158,7 @@ pub const Pipeline = struct {
 
         if (options.build.mode == .run) {
             profiler.begin("execute");
-            const code = try execute.runExecutable(io, allocator, self.environ_map, exe_path, options.program_args);
+            const code = try execute.runExecutable(io, allocator, self.environ_map, exe_path, options.program_args, &backend.outputs);
             profiler.end();
 
             if (options.reporter_options.debug_memory) {

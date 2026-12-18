@@ -949,6 +949,11 @@ pub const TypeInfo = struct {
     variants: ?[][]const u8 = null,
     array_size: ?usize = null,
     array_storage: ArrayStorageKind = .dynamic,
+    /// A struct field written with a length (`int[3]`). It is stored as a
+    /// dynamic array, and its default holds that many elements.
+    declared_fixed: bool = false,
+    /// That length; null until the module's constants are known.
+    declared_size: ?usize = null,
     union_type: ?*UnionType = null,
     // Value of a comptime numeric literal (set during inference for int/byte
     // literals and unary-negated literals). Lets the type checker allow
@@ -1004,6 +1009,16 @@ pub const TypeInfo = struct {
 
     pub fn initDefault(self: *TypeInfo) void {
         self.* = TypeInfo{ .base = .Nothing };
+    }
+
+    /// The parts of a Zig signature's fallible return, `DoxaError_<path>!T`:
+    /// a union the signature parser builds as the payload, then the error.
+    /// Either may be an enum, so their order tells them apart. A Zig signature
+    /// has no other union.
+    pub fn zigFallible(self: *const TypeInfo) ?struct { payload: *const TypeInfo, failure: *const TypeInfo } {
+        if (self.base != .Union) return null;
+        const members = self.union_type.?.types;
+        return .{ .payload = members[0], .failure = members[1] };
     }
 
     pub fn createDefault(allocator: std.mem.Allocator) !*TypeInfo {

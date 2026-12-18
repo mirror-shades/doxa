@@ -551,6 +551,139 @@ test "emit: loop counters drop a counter's check only when the iteration bound f
     try testing.expectEqual(1, try intChecks(ir_text, "countdown"));
 }
 
+const stringCounterSource =
+    \\function dynamic(text :: string, first :: int) returns int {
+    \\    var n is first
+    \\    var s is text
+    \\    while @length(s) > 0 {
+    \\        const c is @pop(s)
+    \\        if c == "a" then n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function twice(text :: string, first :: int) returns int {
+    \\    var n is first
+    \\    var s is text
+    \\    while @length(s) != 0 {
+    \\        const c is @pop(s)
+    \\        if c == "x" then n += 1
+    \\    }
+    \\    var t is text
+    \\    while 0 < @length(t) {
+    \\        const c is @pop(t)
+    \\        if c == "a" then n -= 1
+    \\    }
+    \\    return n
+    \\}
+    \\function fromZero(text :: string) returns int {
+    \\    var n is 0
+    \\    var s is text
+    \\    while @length(s) > 0 {
+    \\        const c is @pop(s)
+    \\        if c == "a" then n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function literal() returns int {
+    \\    var n is 9223372036854775804
+    \\    var s is "abc"
+    \\    while @length(s) > 0 {
+    \\        @pop(s)
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function slice(text :: string, first :: int) returns int {
+    \\    var n is first
+    \\    var s is text
+    \\    while @length(s) > 0 {
+    \\        s is @slice(s, 0, @length(s) - 1)
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function refill(text :: string, first :: int) returns int {
+    \\    var n is first
+    \\    var s is text
+    \\    while @length(s) > 0 {
+    \\        const c is @pop(s)
+    \\        if c == "a" then @push(s, "b")
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function skip(text :: string, first :: int) returns int {
+    \\    var n is first
+    \\    var s is text
+    \\    while @length(s) > 0 {
+    \\        if n != 0 then @pop(s)
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function stride(text :: string, first :: int) returns int {
+    \\    var n is first
+    \\    var s is text
+    \\    while @length(s) > 0 {
+    \\        @pop(s)
+    \\        n += 1
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function borrowed(^s :: string, first :: int) returns int {
+    \\    var n is first
+    \\    while @length(s) > 0 {
+    \\        @pop(s)
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\public entry function main() {
+    \\    var s is "a"
+    \\    @print("{dynamic(s, 0)} {twice(s, 0)} {fromZero(s)} {literal()} {slice(s, 0)} {refill(s, 0)} {skip(s, 0)} {stride(s, 0)} {borrowed(^s, 0)}\n")
+    \\}
+;
+
+test "emit: decreasing string lengths bound counters or guard a checked fallback" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    const text = try emitIrFor(allocator, &tmp, stringCounterSource, "--opt=0");
+    defer allocator.free(text);
+
+    const up = "sub i64 9223372036854775807, ";
+    const down = "add i64 -9223372036854775808, ";
+    // The guard is outside both copies. Only the slow copy can fault.
+    const dynamic = functionBody(text, "dynamic") orelse return error.FunctionNotEmitted;
+    try testing.expectEqual(1, std.mem.count(u8, dynamic, up));
+    try testing.expectEqual(2, std.mem.count(u8, dynamic, "icmp eq i8 97, "));
+    try testing.expectEqual(1, try intChecks(text, "dynamic"));
+    const twice = functionBody(text, "twice") orelse return error.FunctionNotEmitted;
+    try expectContains(twice, up);
+    try expectContains(twice, down);
+    try testing.expectEqual(2, try intChecks(text, "twice"));
+    try expectContains(functionBody(text, "slice") orelse return error.FunctionNotEmitted, up);
+    // A zero start needs only length <= maxInt. A literal gives a tighter bound.
+    for ([_][]const u8{ "fromZero", "literal" }) |name| {
+        const body = functionBody(text, name) orelse return error.FunctionNotEmitted;
+        try testing.expect(std.mem.indexOf(u8, body, up) == null);
+        try testing.expectEqual(0, try intChecks(text, name));
+    }
+    // Replenishment, skipped pops, multiple steps and loans cannot use this proof.
+    for ([_][]const u8{ "refill", "skip", "stride", "borrowed" }) |name| {
+        const body = functionBody(text, name) orelse return error.FunctionNotEmitted;
+        try testing.expect(std.mem.indexOf(u8, body, up) == null);
+        try testing.expect(try intChecks(text, name) > 0);
+    }
+
+    const instrumented = try compileProbe(allocator, &tmp, &.{.{ .path = "probe.doxa", .data = stringCounterSource }}, &.{ "--opt=0", "--strip", "--instrument=lines" }, "ll");
+    defer allocator.free(instrumented);
+    const counted = functionBody(instrumented, "dynamic") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, counted, up) == null);
+    try testing.expectEqual(1, try intChecks(instrumented, "dynamic"));
+}
+
 // ---------------------------------------------------------------------------
 // Floored arithmetic: the emitter reaches the shape the plan chose
 // ---------------------------------------------------------------------------

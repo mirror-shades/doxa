@@ -47,6 +47,8 @@ When a union is declared without initialization, it defaults to the **first type
 - `string` defaults to `""`
 - `tetra` defaults to `false`
 - `nothing` defaults to `nothing`
+- a struct defaults to its fields' defaults ([structs](struct.md#default-values))
+- an enum or group has no default, so a union whose first type is one must be initialized
 
 This ensures that unions always have a well-defined state and the compiler knows which type is currently active.
 

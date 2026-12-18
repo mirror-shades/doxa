@@ -1,0 +1,45 @@
+# An array field written with a length is a fixed array: its elements change,
+# its length does not, and a copy of it is its own array.
+struct Pt { pub x :: int, pub y :: int }
+struct Tag { pub name :: string, pub xs :: int[] }
+struct P {
+    pub ns :: int[3],
+    pub pts :: Pt[2],
+    pub tags :: Tag[2],
+    pub grid :: int[2][2],
+    pub open :: int[],
+}
+
+function three() returns int[] {
+    return [4, 5, 6]
+}
+
+entry function main() {
+    var p :: P
+    # A shorter literal leaves the rest at their default.
+    p.ns is [1, 2]
+    p.ns[2] is 7
+    p.ns[0] += 4
+    p.pts is [$Pt { x is 1, y is 2 }]
+    p.tags is [$Tag { name is "a", xs is [1] }]
+    @push(p.tags[1].xs, 3)
+    p.grid[1] is [9]
+    @push(p.open, 1)
+    @print("{p}\n")
+
+    var c is p.ns
+    c[0] is 0
+    @print("{c} {p.ns}\n")
+    var d :: int[] is p.ns
+    @push(d, 8)
+    @print("{d} {p.ns}\n")
+
+    # A dynamic array of the right length is accepted.
+    const q is $P { ns is three(), pts is p.pts, tags is p.tags, grid is p.grid, open is [] }
+    each r in ^p.grid { r[0] is 3 }
+    @print("{q.ns} {q.grid} {q.pts}\n{p.grid}\n")
+
+    var ts :: Tag[3] is [$Tag { name is "b", xs is [2] }]
+    @push(ts[2].xs, 6)
+    @print("{ts[0]} {ts[1]} {ts[2]}\n")
+}

@@ -5,6 +5,9 @@
 //! completed iterations at a block. Those bounds feed `Facts.at` and let the
 //! existing overflow predicate drop checks on counters derived from a bounded
 //! index.
+//! A local string shortened on every back edge also bounds the iterations.
+//! When only its runtime length is tight enough, record a guarded version
+//! for the emitter without changing the facts used by the checked loop.
 //!
 //! The analysis works innermost loop out (an outer loop's change through an
 //! inner loop needs the inner loop's own per-iteration change and iteration
@@ -18,6 +21,7 @@ const std = @import("std");
 const ir = @import("../hir/register/ir.zig");
 const ranges = @import("ranges.zig");
 const int_range = @import("int_range.zig");
+const versioning = @import("versioning.zig");
 
 const IntRange = int_range.IntRange;
 const ValueId = ir.ValueId;
@@ -53,11 +57,19 @@ const Index = struct { param: u32, increasing: bool, step: i128 };
 
 const AllEdge = struct { from: BlockId, call: ir.BlockCall };
 
+const Drain = struct {
+    slot: ir.SlotId,
+    limit: i128,
+    blocks: []const BlockId,
+};
+
 const Loop = struct {
     header: BlockId,
     body: []bool,
     body_size: usize,
     body_entry: BlockId,
+    latch: BlockId,
+    drain: ?Drain = null,
     parent: ?u32 = null,
     children: std.ArrayListUnmanaged(u32) = .empty,
     params: []const ValueId,
@@ -83,6 +95,7 @@ pub const Counters = struct {
     alloc: Allocator,
     loops: []Loop,
     by_value: []std.ArrayListUnmanaged(Fact),
+    versions: std.ArrayListUnmanaged(versioning.Plan) = .empty,
 
     /// Narrow `base`, the range at `block` from values and guards, with every
     /// counter fact that applies to `v` there.
@@ -104,8 +117,8 @@ pub const Counters = struct {
     fn boundAt(loop: *const Loop, facts: ranges.Facts, block: BlockId) ?i128 {
         const b = @intFromEnum(block);
         if (loop.body[b] and block != loop.header) {
-            if (loop.indices.len == 0) return null;
-            var best: ?i128 = null;
+            // A nonempty string still has at least one iteration left.
+            var best: ?i128 = if (loop.drain) |d| @max(0, d.limit - 1) else null;
             for (loop.indices) |idx| {
                 const k = computeK(loop, idx, facts, block) orelse continue;
                 if (best == null or k < best.?) best = k;
@@ -249,6 +262,7 @@ fn analyzeBounded(alloc: Allocator, f: *const ir.Function, base: ranges.Facts) A
 
         try loops.append(alloc, .{
             .header = header,
+            .latch = back_edge.from,
             .body = body,
             .body_size = body_size,
             .body_entry = entry_block,
@@ -344,6 +358,7 @@ fn analyzeBounded(alloc: Allocator, f: *const ir.Function, base: ranges.Facts) A
             }
             ctx.measureStart(@intCast(i), self);
             try ctx.addFacts(@intCast(i));
+            try ctx.planVersion(&self.loops[i]);
             outer_done[i] = true;
             remaining -= 1;
             progressed = true;
@@ -463,6 +478,7 @@ const Ctx = struct {
             }
         }
         lp.indices = indices.items;
+        lp.drain = try self.decreasingString(lp);
         // First pass: only the independent guard facts are available.
         self.measureStart(li, null);
     }
@@ -609,10 +625,137 @@ const Ctx = struct {
         }
     }
 
+    /// Prove a bound from a local buffer, whose address can be spelled by
+    /// several slot_addr instructions. The header must read it afresh. The
+    /// sole write must shorten that same iteration's view on every back edge.
+    fn decreasingString(self: *Ctx, loop: *const Loop) AnalysisError!?Drain {
+        if (loop.children.items.len != 0 or loop.exit_edges.len != 1 or
+            loop.exit_edges[0].from != loop.header) return null;
+        const f = self.f;
+        const h = f.blocks[@intFromEnum(loop.header)];
+        const branch = h.term.branch;
+        if (branch.then.block != loop.body_entry) return null;
+        const cmp = definedIn(f, branch.cond, loop.header) orelse return null;
+        if (cmp != .cmp) return null;
+        const c = cmp.cmp;
+        const len = if ((c.op == .Gt or c.op == .Ne) and intConstant(f, c.rhs) == 0)
+            c.lhs
+        else if ((c.op == .Lt or c.op == .Ne) and intConstant(f, c.lhs) == 0)
+            c.rhs
+        else if (c.op == .Ge and intConstant(f, c.rhs) == 1)
+            c.lhs
+        else
+            return null;
+        const read = definedIn(f, len, loop.header) orelse return null;
+        if (read != .str_len) return null;
+        const view = definedIn(f, read.str_len.operand, loop.header) orelse return null;
+        if (view != .str_view) return null;
+        const slot = localSlot(f, view.str_view.buffer) orelse return null;
+
+        try self.budget.spend(loop.body.len);
+        var blocks: std.ArrayListUnmanaged(BlockId) = .empty;
+        var shortened = false;
+        for (loop.body, 0..) |inside, bi| {
+            if (!inside) continue;
+            const id: BlockId = @enumFromInt(bi);
+            const block = f.blocks[bi];
+            if (block.term != .jump and block.term != .branch) return null;
+            try blocks.append(self.alloc, id);
+            try self.budget.spend(block.insts.len);
+            for (block.insts) |inst| {
+                // Only a pure header can be re-tested after the fast loop.
+                // Exclude calls, indirect writes and appends, including loans
+                // that could replace the string or restore a previous view.
+                switch (inst.op) {
+                    .debug_value, .constant, .slot_addr, .str_view, .str_len, .cmp => {},
+                    .arith, .str_substring, .str_char, .cond_not, .cond_binary, .convert, .neg => {
+                        if (id == loop.header) return null;
+                    },
+                    .str_set => |set| {
+                        if (id == loop.header or shortened or localSlot(f, set.buffer) != slot) return null;
+                        if (!self.base.guards.dominates(id, loop.latch)) return null;
+                        if (!shortens(f, loop, slot, set.value)) return null;
+                        shortened = true;
+                    },
+                    else => return null,
+                }
+            }
+        }
+        if (!shortened) return null;
+
+        // Even with an unknown initializer there are at most maxInt(i64)
+        // bytes. A literal immediately stored before entry is tighter.
+        var limit: i128 = max_i64;
+        const setup = f.blocks[@intFromEnum(loop.entry.from)].insts;
+        var i = setup.len;
+        while (i > 0) {
+            try self.budget.spend(1);
+            i -= 1;
+            switch (setup[i].op) {
+                .debug_value, .constant, .slot_addr, .str_view, .str_len, .cmp, .arith => continue,
+                .str_set => |set| {
+                    if (localSlot(f, set.buffer) != slot) break;
+                    const value = definition(f, set.value) orelse break;
+                    if (value == .constant and value.constant == .string) limit = value.constant.string.len;
+                },
+                else => {},
+            }
+            break;
+        }
+        return .{ .slot = slot, .limit = limit, .blocks = blocks.items };
+    }
+
+    /// With at most L trips and a net change in [0,1], p+1 in the body
+    /// is at most start+L. The symmetric proof holds for [-1,0] and p-1.
+    /// Guard only these exact operations, never an intermediate overshoot.
+    fn planVersion(self: *Ctx, loop: *const Loop) AnalysisError!void {
+        const drain = loop.drain orelse return;
+        if (self.f.blocks[@intFromEnum(loop.entry.from)].term != .jump) return;
+        // Keep code growth bounded even for a function with many counters.
+        if (drain.blocks.len > 16 or self.counters.versions.items.len >= 8) return;
+        var remaining: usize = 128;
+        var facts = self.base;
+        facts.counters = self.counters;
+        var checks: std.ArrayListUnmanaged(versioning.Check) = .empty;
+        for (drain.blocks) |id| {
+            const block = self.f.blocks[@intFromEnum(id)];
+            if (block.insts.len > remaining) return;
+            remaining -= block.insts.len;
+            try self.budget.spend(block.insts.len);
+            for (block.insts) |inst| {
+                if (inst.op != .arith) continue;
+                const a = inst.op.arith;
+                if (a.op != .Add and a.op != .Sub) continue;
+                if (intConstant(self.f, a.rhs) != 1) continue;
+                const def = self.f.values[@intFromEnum(a.lhs)].def;
+                if (def != .param or def.param.block != loop.header) continue;
+                const pi = def.param.index;
+                const d = loop.deltas[pi];
+                if (!d.known) continue;
+                const up = a.op == .Add;
+                if (up and (d.lo < 0 or d.hi > 1)) continue;
+                if (!up and (d.lo < -1 or d.hi > 0)) continue;
+                if (int_range.arithCannotOverflow(a.op, .Int, facts.at(id, a.lhs), .exact(1))) continue;
+                if (checks.items.len == 4) return;
+                try checks.append(self.alloc, .{
+                    .start = loop.entry.call.args[pi],
+                    .up = up,
+                    .result = inst.result.?,
+                });
+            }
+        }
+        if (checks.items.len == 0) return;
+        try self.counters.versions.append(self.alloc, .{
+            .preheader = loop.entry.from,
+            .slot = drain.slot,
+            .blocks = drain.blocks,
+            .checks = checks.items,
+        });
+    }
+
     fn computeNmax(self: *Ctx, li: u32, facts: ranges.Facts) ?i128 {
         const loop = &self.counters.loops[li];
-        if (loop.indices.len == 0) return null;
-        var best: ?i128 = null;
+        var best: ?i128 = if (loop.drain) |d| d.limit else null;
         for (loop.indices) |idx| {
             const k = computeK(loop, idx, facts, loop.body_entry) orelse continue;
             const total = std.math.add(i128, k, 1) catch return null;
@@ -655,6 +798,51 @@ const Ctx = struct {
         }
     }
 };
+
+fn definition(f: *const ir.Function, v: ValueId) ?ir.Op {
+    const def = f.values[@intFromEnum(v)].def;
+    if (def != .inst) return null;
+    return f.blocks[@intFromEnum(def.inst.block)].insts[def.inst.index].op;
+}
+
+fn definedIn(f: *const ir.Function, v: ValueId, block: BlockId) ?ir.Op {
+    return if (defBlock(f, v) == block) definition(f, v) else null;
+}
+
+fn intConstant(f: *const ir.Function, v: ValueId) ?i64 {
+    const op = definition(f, v) orelse return null;
+    return if (op == .constant and op.constant == .int) op.constant.int else null;
+}
+
+fn localSlot(f: *const ir.Function, buffer: ValueId) ?ir.SlotId {
+    const op = definition(f, buffer) orelse return null;
+    return if (op == .slot_addr) op.slot_addr else null;
+}
+
+/// A fresh read of this slot. All such reads feeding the sole write see
+/// the same string, even if lowering emitted separate str_view instructions.
+fn currentView(f: *const ir.Function, loop: *const Loop, slot: ir.SlotId, v: ValueId) bool {
+    const block = defBlock(f, v) orelse return false;
+    if (!loop.body[@intFromEnum(block)]) return false;
+    const op = definition(f, v) orelse return false;
+    return op == .str_view and localSlot(f, op.str_view.buffer) == slot;
+}
+
+/// The prefix write made by @pop, or a slice dropping leading bytes.
+/// A stale view from outside the loop cannot establish progress.
+fn shortens(f: *const ir.Function, loop: *const Loop, slot: ir.SlotId, value: ValueId) bool {
+    const op = definition(f, value) orelse return false;
+    if (op != .str_substring) return false;
+    const slice = op.str_substring;
+    if (!currentView(f, loop, slot, slice.string)) return false;
+    // A slice is clamped at the end. With a positive start it always
+    // discards at least one byte, regardless of the requested length.
+    if ((intConstant(f, slice.start) orelse 0) > 0) return true;
+    const size = definition(f, slice.length) orelse return false;
+    if (size != .arith or size.arith.op != .Sub or (intConstant(f, size.arith.rhs) orelse 0) <= 0) return false;
+    const len = definition(f, size.arith.lhs) orelse return false;
+    return len == .str_len and currentView(f, loop, slot, len.str_len.operand);
+}
 
 fn inChildBody(counters: *const Counters, loop: *const Loop, block: BlockId) bool {
     const b = @intFromEnum(block);

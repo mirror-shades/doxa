@@ -9,6 +9,7 @@ const MemoryManager = @import("../utils/memory.zig").MemoryManager;
 const Profiler = @import("../utils/profiler.zig").Profiler;
 const hashing = @import("../utils/hashing.zig");
 const object_file = @import("../utils/object_file.zig");
+const shared_file = @import("../utils/shared_file.zig");
 const build_config = @import("../build/config.zig");
 const module_graph = @import("../module/graph.zig");
 const inline_zig = @import("../parser/inline_zig.zig");
@@ -223,19 +224,13 @@ fn nativeReturnType(t: ast.TypeInfo) ?[]const u8 {
 /// has resolved it. `null` for every other return type, including a plain union
 /// — an inline-Zig signature can only produce this one union shape.
 fn errorUnionRef(t: ast.TypeInfo) ?ast.TypeRef {
-    if (t.base != .Union) return null;
-    for (t.union_type.?.types) |member| {
-        if (member.base != .Enum) continue;
-        if (member.custom_type) |custom| switch (custom) {
-            .ref => |r| return r,
-            .written => {},
-        };
-    }
-    return null;
+    const parts = t.zigFallible() orelse return null;
+    return switch (parts.failure.custom_type.?) {
+        .ref => |r| r,
+        .written => null,
+    };
 }
 
-/// The success member of a fallible return. `!void` gives `nothing`, so the
-/// union is `nothing | <enum>` and the payload carries no bytes.
 /// Whether the wrapper for `sig` takes the caller's arena as a hidden first
 /// argument: it does exactly when its result — or a fallible result's payload
 /// — is a heap value, which the wrapper builds in that arena
@@ -408,12 +403,10 @@ fn appendStructParam(
     try literal.appendSlice(if (unit.structs[index].fields.len == 0) "}" else " }");
 }
 
+/// The success member of a fallible return. `!void` gives `nothing`, so the
+/// union is `nothing | <enum>` and the payload carries no bytes.
 fn errorUnionPayload(t: ast.TypeInfo) ?ast.TypeInfo {
-    if (t.base != .Union) return null;
-    for (t.union_type.?.types) |member| {
-        if (member.base != .Enum) return member.*;
-    }
-    return null;
+    return (t.zigFallible() orelse return null).payload.*;
 }
 
 /// The `DoxaError_` spelling whose set has this identity, so a signature's
@@ -548,7 +541,6 @@ fn generateWrapperZigFile(
 
     const unit = record.zig.?;
     const sigs = unit.sigs;
-    const location = unit.location;
 
     var file_buf = std.array_list.Managed(u8).init(allocator);
     defer file_buf.deinit();
@@ -673,7 +665,7 @@ fn generateWrapperZigFile(
             "void"
         else
             nativeReturnType(sig.return_type) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported return type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unsupported return type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
         const fallible_payload: ?ast.TypeInfo = if (errorUnionRef(sig.return_type) != null)
@@ -722,7 +714,7 @@ fn generateWrapperZigFile(
                 continue;
             }
             const pt_zig = nativeParamType(pt) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported param type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unsupported param type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
             if (i > 0) try native_call.appendSlice(", ");
@@ -749,7 +741,7 @@ fn generateWrapperZigFile(
                 try native_buf.appendSlice("_len: u64");
             } else if (pt.base == .Array) {
                 const elem = arrayInfoFor(pt) orelse {
-                    reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported array element type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                    reporter.reportInternal("inline zig: unsupported array element type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                     return error.NotImplemented;
                 };
                 const s_name = try std.fmt.allocPrint(allocator, "__doxa_s{}", .{i});
@@ -780,11 +772,12 @@ fn generateWrapperZigFile(
                 .Nothing, .Custom => null,
                 .String => "out_ptr: *?[*]u8, out_len: *u64",
                 .Array => "out_array: *?*__DoxaArrayHeader",
-                .Int => "out_value: *i64",
-                // TODO: a float/byte/tetra payload needs its own out-param type
-                // and a matching load in `emitFallibleZigCall`.
+                .Int, .Enum => "out_value: *i64",
+                .Float => "out_value: *f64",
+                .Byte => "out_value: *u8",
+                .Tetra => "out_value: *bool",
                 else => {
-                    reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported fallible payload type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                    reporter.reportInternal("inline zig: unsupported fallible payload type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                     return error.NotImplemented;
                 },
             };
@@ -822,7 +815,7 @@ fn generateWrapperZigFile(
             // Success crosses as -1 (`nothing`), a caught error as its variant
             // discriminant; a payload, if any, is written to the out-params.
             const path = errorSetPathFor(unit.error_sets, ref) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unresolved error set for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unresolved error set for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
             const payload = fallible_payload orelse ast.TypeInfo{ .base = .Nothing };
@@ -842,14 +835,14 @@ fn generateWrapperZigFile(
                     "    doxa_str_clone(__doxa_scope, __doxa_out.ptr, __doxa_out.len, out_ptr, out_len);\n"),
                 .Array => {
                     const elem = arrayInfoFor(payload) orelse {
-                        reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported fallible array payload for '{s}.{s}'", .{ unit.name, sig.name });
+                        reporter.reportInternal("inline zig: unsupported fallible array payload for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                         return error.NotImplemented;
                     };
                     const postlude = try std.fmt.allocPrint(allocator, "    out_array.* = __doxa_build(__doxa_scope, {s}, {d}, {d}, {d}, __doxa_out);\n", .{ elem.zig_type, elem.depth, elem.elem_tag, elem.elem_size });
                     defer allocator.free(postlude);
                     try native_buf.appendSlice(postlude);
                 },
-                .Int => try native_buf.appendSlice("    out_value.* = __doxa_out;\n"),
+                .Int, .Enum, .Float, .Byte, .Tetra => try native_buf.appendSlice("    out_value.* = __doxa_out;\n"),
                 .Custom => try native_buf.appendSlice(struct_writes.items),
                 else => {},
             }
@@ -861,7 +854,7 @@ fn generateWrapperZigFile(
             try native_buf.appendSlice(struct_writes.items);
         } else if (sig.return_type.base == .Array) {
             const elem = arrayInfoFor(sig.return_type) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported array element type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unsupported array element type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
             try native_buf.appendSlice("    const __doxa_out = ");
@@ -918,7 +911,7 @@ fn generateWrapperZigFile(
     const zig_path = try std.fmt.allocPrint(allocator, "{s}/{s}-{s}.zig", .{ cache_dir, unit.name, hex_buf[0..16] });
     errdefer allocator.free(zig_path);
 
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = zig_path, .data = file_buf.items });
+    try shared_file.ensure(io, allocator, zig_path, file_buf.items);
 
     return .{
         .zig_path = zig_path,
@@ -1026,13 +1019,9 @@ pub fn compileInlineZigObjects(
         const obj_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/{s}.{s}.{s}", .{ zig_dir, zig_stem, key_hex[0..], obj_ext });
         out_paths.appendAssumeCapacity(obj_path);
 
-        const obj_already_compiled = blk: {
-            if (object_file.isValidFile(io, std.Io.Dir.cwd(), obj_path)) break :blk true;
-            std.Io.Dir.cwd().deleteFile(io, obj_path) catch {};
-            break :blk false;
-        };
-
-        if (!obj_already_compiled) {
+        // An unreadable object is replaced, never deleted: another process may
+        // have published a good one since.
+        if (!object_file.isValidFile(io, std.Io.Dir.cwd(), obj_path)) {
             profiler.begin("build-obj");
             defer profiler.end();
             // Zig's compiler-server protocol (`--listen=-`) hands back errors
@@ -1096,15 +1085,20 @@ pub fn compileInlineZigObjects(
             const digest = built.digest orelse return error.ZigCompilerCrashed;
 
             // Only the final rename may write the published name: the object
-            // is copied to `obj_path.tmp` and moved into place once complete.
+            // is copied to a name of its own and moved into place once complete.
             // A shim truncated by an interrupted copy would otherwise be
             // trusted by the `size > 0` check above on every later run.
             const built_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/o/{s}/{s}.{s}", .{ zig_local_cache, digest[0..], zig_stem, obj_ext });
             defer memoryManager.getAllocator().free(built_path);
-            const staging_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}.tmp", .{obj_path});
+            const staging_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}.{s}.tmp", .{ obj_path, shared_file.token(io) });
             defer memoryManager.getAllocator().free(staging_path);
             try std.Io.Dir.cwd().copyFile(built_path, std.Io.Dir.cwd(), staging_path, io, .{});
-            try std.Io.Dir.cwd().rename(staging_path, std.Io.Dir.cwd(), obj_path, io);
+            std.Io.Dir.cwd().rename(staging_path, std.Io.Dir.cwd(), obj_path, io) catch |err| {
+                // Windows may refuse to replace one another process published
+                // meanwhile and is reading.
+                if (!object_file.isValidFile(io, std.Io.Dir.cwd(), obj_path)) return err;
+                std.Io.Dir.cwd().deleteFile(io, staging_path) catch {};
+            };
         }
     }
 

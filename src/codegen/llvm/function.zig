@@ -14,6 +14,7 @@ const layout = @import("layout.zig");
 const int_range = @import("int_range.zig");
 const emit_mod = @import("emit.zig");
 const ranges_mod = @import("ranges.zig");
+const versioning = @import("versioning.zig");
 const instructions = @import("function/instructions.zig");
 const instrument = @import("function/instrument.zig");
 const copies = @import("function/copies.zig");
@@ -27,13 +28,22 @@ const BlockId = ir.BlockId;
 const IntRange = int_range.IntRange;
 const Writer = std.Io.Writer;
 
-pub fn emitFunction(e: *Emitter, w: *Writer, id: ir.FunctionId, f: *const ir.Function) Error!void {
+pub fn emitFunction(e: *Emitter, w: *Writer, id: ir.FunctionId, original: *const ir.Function) Error!void {
+    const facts = try e.ranges.function(id);
+    // Instrumented code keeps one copy of each source site.
+    const plans = if (facts.counters) |c| c.versions.items else &.{};
+    const expanded = if (plans.len != 0 and !e.instrument.any())
+        try versioning.expand(e.alloc, original, plans)
+    else
+        null;
+    const f = if (expanded) |*x| &x.function else original;
     var fx = FunctionEmitter{
         .e = e,
         .f = f,
         .id = id,
         .names = try e.alloc.alloc([]const u8, f.values.len),
-        .ranges = try e.ranges.function(id),
+        .ranges = facts,
+        .expanded = if (expanded) |*x| x else null,
         .bodies = try e.alloc.alloc(std.Io.Writer.Allocating, f.blocks.len),
         .exit_labels = try e.alloc.alloc([]const u8, f.blocks.len),
         .entry = std.Io.Writer.Allocating.init(e.alloc),
@@ -47,6 +57,7 @@ pub const FunctionEmitter = struct {
     id: ir.FunctionId,
     names: [][]const u8,
     ranges: ranges_mod.Facts,
+    expanded: ?*const versioning.Expanded,
     bodies: []std.Io.Writer.Allocating,
     /// The label each block ends in, for its successors' phis.
     exit_labels: [][]const u8,
@@ -117,7 +128,8 @@ pub const FunctionEmitter = struct {
 
         // Bodies are lowered in reverse postorder, so a definition is named
         // before any use of it; they are written in block order.
-        for (self.ranges.guards.order) |block_id| {
+        const order = if (self.expanded != null) try ranges_mod.reversePostorder(self.e.alloc, f) else self.ranges.guards.order;
+        for (order) |block_id| {
             const b = @intFromEnum(block_id);
             const block = &f.blocks[b];
             self.bodies[b] = std.Io.Writer.Allocating.init(self.e.alloc);
@@ -177,6 +189,10 @@ pub const FunctionEmitter = struct {
 
     /// The range of `v` in the block being lowered.
     pub fn range(self: *const FunctionEmitter, v: ValueId) IntRange {
+        if (self.expanded) |x| {
+            const original = x.values[@intFromEnum(v)] orelse return .unknown();
+            return self.ranges.at(x.blocks[@intFromEnum(self.block)], original);
+        }
         return self.ranges.at(self.block, v);
     }
 

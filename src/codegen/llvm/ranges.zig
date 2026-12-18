@@ -7,11 +7,12 @@
 //! bounds its operands further in the blocks only that edge leads to
 //! (`Guards`), so a range is read at a block. After the fixpoint, loop counters
 //! (`counters.zig`) bound a header parameter's value at a block from its entry
-//! range, its per-iteration change and the iterations an advancing index lets
-//! complete; those facts are applied only by `Facts.at`, while the guard-only
-//! ranges (`Facts.guardsAt`) remain the base the counter pass itself reads. The
-//! emitter reads the result to pick floored-arithmetic shapes and to skip
-//! overflow checks the ranges discharge (`int_range.zig`).
+//! range, its per-iteration change and the number of iterations allowed by
+//! an advancing index or a shrinking local string. Only `Facts.at` applies
+//! these facts. The counter pass starts from `Facts.guardsAt`. A runtime
+//! length guard applies only to the fast loop copy (`versioning.zig`) and
+//! never narrows the shared facts. The emitter uses ranges to pick
+//! floored-arithmetic shapes and skip proven overflow checks (`int_range.zig`).
 //!
 //! Every transfer is sound: a value the pass proves nothing about is the whole
 //! of `i64`, which only costs a cheaper lowering, never correctness.

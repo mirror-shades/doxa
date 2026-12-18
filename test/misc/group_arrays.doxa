@@ -54,7 +54,7 @@ var log is $Log { items is [] }
 @push(log.items, ParseError.Eof)
 @push(log.items, IOError.Denied)
 @print("field:   {d(log.items[0])} {d(log.items[1])}\n")
-var fixed :: Error[2]
+var fixed :: Error[2] is [IOError.NotFound, IOError.NotFound]
 fixed[0] is ParseError.Eof
 fixed[1] is IOError.Denied
 @print("fixed:   {d(fixed[0])} {d(fixed[1])}\n")

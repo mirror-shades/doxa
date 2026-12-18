@@ -78,6 +78,39 @@ const dog is Dog.new("Spot", "Labrador")
 dog.bark() # Spot says woof!
 ```
 
+### Default Values
+
+A struct declared without an initializer starts with every field at its
+default: `0`, `0.0`, `""`, `false`, an empty array, a nested struct's own
+defaults, and a union's first type. Each element of a fixed array of structs
+starts the same way.
+
+```doxa
+struct Point { public x :: int, public label :: string }
+
+var p :: Point         # { x: 0, label: "" }
+var ps :: Point[3]     # three of them
+```
+
+Enums and groups have no default, so a struct that holds one must be
+initialized (E1030). An array field written with a length, such as `int[3]`,
+is a fixed array: it starts with that many elements, each at its default, and
+keeps that length. In a `var`, its elements can change, but `@push`, `@pop` and
+the other resizing builtins are rejected (E6018). One written without a length
+starts empty and can grow.
+
+A struct may hold itself only through an array without a length or a union, and
+it cannot be the union's first type: otherwise its default would never end
+(E2034).
+
+```doxa
+struct Node {
+    public value :: int,
+    public next :: nothing | Node,   # ✓ starts as nothing
+    public children :: Node[],       # ✓ starts empty
+}
+```
+
 ### Performance
 
 Structs are allocated from the current scope's arena. All field values are stored in a single contiguous pool alongside field metadata, giving excellent cache locality. Assigning a struct held by another name copies it, so a write through one name is never seen through the other; a fresh struct (a `$` literal, a call's result) is moved, not copied. Sharing is written with `^` (see [alias.md](alias.md)).

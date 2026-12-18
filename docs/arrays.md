@@ -38,6 +38,10 @@ Doxa tracks three array storage kinds:
 - **Const literal** (`const x is [...]`): a compile-time literal whose elements
   are read-only. A `const` binding that aliases it keeps the same kind.
 
+A literal shorter than the fixed array it initializes leaves the remaining
+elements at their default; a longer one is a compile error. Struct fields
+written with a length follow the same rules as variables.
+
 Dynamic-only builtins — `@push`, `@pop`, `@insert`, `@remove`, `@slice`, and
 `@clear` — on a fixed or const literal array are compile errors (E6018).
 Element writes into a `const` array, including nested writes, are compile

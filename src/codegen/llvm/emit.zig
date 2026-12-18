@@ -555,6 +555,7 @@ const prelude =
     \\declare i64 @doxa_find_array(ptr, i64)
     \\declare i64 @doxa_find_array_str(ptr, ptr, i64)
     \\declare void @doxa_fixed_structs_default(ptr, ptr, i64, ptr)
+    \\declare void @doxa_fixed_arrays_default(ptr, ptr, i64, ptr)
     \\declare void @doxa_array_copy_to_fixed(ptr, ptr, ptr, i64, i64, i64, ptr)
     \\declare ptr @doxa_struct_new(ptr, ptr)
     \\declare ptr @doxa_struct_clone(ptr, ptr)

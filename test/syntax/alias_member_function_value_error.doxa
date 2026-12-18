@@ -1,6 +1,6 @@
-# A `var` may hold another function by the time of a call, so a call through
-# one is not a call of one known function: it is rejected, `^` arguments and
-# all (B081). A `const` bound to the function is another name for it.
+# A `var` could hold another function by the time of a call, so a call through
+# one would not be a call of one known function: the `var` is rejected (B081).
+# A `const` bound to the function is another name for it.
 function exclaim(^x :: int | string) {
     match x {
         string then x is x + "!",

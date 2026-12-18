@@ -141,7 +141,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         },
         .to_string => |s| try self.defString(inst, try text.toString(self, self.name(s.arena), s.operand)),
 
-        .array_new => |a| try arrays.arrayNew(self, inst, a.arena, a.length),
+        .array_new => |a| try arrays.arrayNew(self, inst, a.arena, a.length, a.fill),
         .array_from_fixed => |a| try arrays.arrayFromFixed(self, inst, a.arena, a.operand),
         .array_range => |a| try self.def(inst, "call ptr @doxa_array_range(ptr {s}, i64 {s}, i64 {s})", .{ self.name(a.arena), self.name(a.start), self.name(a.end) }),
         .array_get => |a| try arrays.arrayGet(self, inst, a.array, a.index),

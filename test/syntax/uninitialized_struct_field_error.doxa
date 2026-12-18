@@ -1,0 +1,9 @@
+# A struct has a default only when every field does (B1).
+enum Color { Red, Green }
+struct Inner { pub c :: Color }
+struct P { pub x :: int, pub inner :: Inner }
+
+entry function main() {
+    var p :: P
+    @print("{p.x}\n")
+}

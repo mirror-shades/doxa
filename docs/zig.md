@@ -59,13 +59,14 @@ directly with `module ... from` stays limited to the rules below.
 1. Top-level is restricted to:
 - `const X = @import("...");`
 - `fn ... { ... }`
+- `extern fn ...;`, not exported, for the block's own functions to call
 
 2. Function signatures are restricted to Doxa-compatible types:
 - Doxa `int` <-> Zig `i64`
 - Doxa `float` <-> Zig `f64`
 - Doxa `byte` <-> Zig `u8`
 - Doxa `tetra` <-> Zig `bool` (lossy at boundary)
-- Doxa `nothing` <-> Zig `void`
+- Doxa `nothing` <- Zig `void`, as a result only
 - Doxa `string` <-> Zig `[]const u8`
 - Doxa `int[]` <-> Zig `[]const i64`
 - Doxa `float[]` <-> Zig `[]const f64`
@@ -92,7 +93,11 @@ located error. See
 [Array parameters and returns](#array-parameters-and-returns) for the ownership
 rules.
 
-3. The compiler validates these rules before invoking Zig.
+3. An exported function's parameters take no default, `comptime` or `noalias`,
+and it takes no `callconv`.
+
+4. The compiler validates these rules before invoking Zig, and reports a block
+that breaks one where it does (`E7016`).
 
 ## Inline Zig ABI
 
@@ -255,8 +260,8 @@ A Zig function can fail into Doxa by returning `DoxaError_<path>!T`, where
 set of that name holding the enum's variants, so the body returns
 `error.<Variant>`. Doxa sees `T | <enum>`, the error as the enum variant of the
 same name, and narrows it with `as` or `match` like any union. `T` may be
-`void` (`nothing`), `i64`, `string`, an array, or a `DoxaStruct_`. On failure
-nothing of `T` is built.
+`void` (`nothing`), any scalar, `string`, an array, a `DoxaStruct_`, or a
+`DoxaEnum_` other than the error itself. On failure nothing of `T` is built.
 
 No other error crosses: a Zig function that cannot fail returns its value, and
 one that panics ends the program. Unions, groups, and functions do not cross

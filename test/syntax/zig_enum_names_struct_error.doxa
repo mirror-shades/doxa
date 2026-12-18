@@ -1,0 +1,7 @@
+enum X { A, B }
+struct S { a :: int }
+zig Z {
+    pub fn f() DoxaEnum_S {
+        return 1;
+    }
+}

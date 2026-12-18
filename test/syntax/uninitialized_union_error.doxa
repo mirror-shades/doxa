@@ -1,0 +1,4 @@
+# A union starts as its first type, which here has no default.
+enum E { X, Y }
+var u :: E | nothing
+u?
