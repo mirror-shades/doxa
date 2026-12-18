@@ -14,6 +14,7 @@ test {
     _ = @import("test/test_native_cpu_cache.zig");
     _ = @import("test/test_floored_arith.zig");
     _ = @import("test/test_overflow.zig");
+    _ = @import("test/test_counters.zig");
     _ = @import("test/test_register_hir.zig");
     _ = @import("test/test_stdlib_catalog.zig");
     _ = @import("test/test_module_graph.zig");

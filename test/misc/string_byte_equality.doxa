@@ -1,0 +1,27 @@
+# `==` and `!=` with a string known to be one byte long — a one-byte literal,
+# or a byte indexed out of a string — compare bytes inline. Every other string
+# on the far side still compares by its whole length.
+
+function check(s :: string, t :: string) {
+    @print("{s == "a"} {s != "a"} {"a" == s} {s == t} {s != t}\n")
+    if @length(s) > 0 then {
+        const n is @length(s)
+        @print("{s[0] == "a"} {s[0] != "a"} {s[0] == t} {t != s[0]} {s[0] == s[n - 1]}\n")
+    }
+}
+
+entry function main() {
+    check("a", "a")
+    check("", "")
+    check("ab", "a")
+    check("b", "ab")
+    check("é", "é")
+    check("ÿ", "\u{ff}")
+    const x is "xyz"
+    @print("{x[1] == "y"} {x[1] == x[2]} {x[0] != "x"} {"z" == x[2]}\n")
+    var hits is 0
+    each c in "abcabc" {
+        if c == "c" then hits += 1
+    }
+    @print("{hits}\n")
+}

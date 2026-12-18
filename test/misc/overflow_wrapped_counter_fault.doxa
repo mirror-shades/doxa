@@ -1,0 +1,6 @@
+function afterWrap(limit :: int) returns int {
+    var n is 9223372036854775806
+    for i while i < limit do i += 1 { n +%= 2 }
+    return n - 1
+}
+@print("{afterWrap(1)}\n")

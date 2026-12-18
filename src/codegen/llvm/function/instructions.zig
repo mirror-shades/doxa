@@ -20,8 +20,8 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         .arith => |a| try numbers.arith(self, inst, a.op, a.lhs, a.rhs),
         .neg => |u| switch (self.doxaOf(u.operand)) {
             .Float => try self.def(inst, "fneg double {s}", .{self.name(u.operand)}),
-            .Int => self.names[@intFromEnum(inst.result.?)] = try numbers.checkedArith(self, .Sub, .Int, "0", self.name(u.operand), .exact(0), self.ranges[@intFromEnum(u.operand)]),
-            .Byte => self.names[@intFromEnum(inst.result.?)] = try numbers.checkedArith(self, .Sub, .Byte, "0", self.name(u.operand), .exact(0), self.ranges[@intFromEnum(u.operand)]),
+            .Int => self.names[@intFromEnum(inst.result.?)] = try numbers.checkedArith(self, .Sub, .Int, "0", self.name(u.operand), .exact(0), self.range(u.operand)),
+            .Byte => self.names[@intFromEnum(inst.result.?)] = try numbers.checkedArith(self, .Sub, .Byte, "0", self.name(u.operand), .exact(0), self.range(u.operand)),
             else => return self.e.faultf("negates a {s}", .{@tagName(self.doxaOf(u.operand))}),
         },
         .convert => |u| try numbers.convert(self, inst, u.operand),
@@ -74,10 +74,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
             try self.defString(inst, try self.stringCall("doxa_str_concat", "ptr {s}, ptr {s}, i64 {d}", .{ self.name(s.arena), parts, s.parts.len }));
         },
         .str_len => |u| try self.def(inst, "extractvalue %DoxaString {s}, 1", .{self.name(u.operand)}),
-        .str_substring => |s| {
-            const a = try self.stringParts(self.name(s.string));
-            try self.defString(inst, try self.stringCall("doxa_substring", "ptr {s}, i64 {s}, i64 {s}, i64 {s}", .{ a.ptr, a.len, self.name(s.start), self.name(s.length) }));
-        },
+        .str_substring => |s| try text.substring(self, inst, s.string, s.start, s.length),
         // A buffer's first two fields are the `%DoxaString` it holds.
         .str_view => |v| try self.def(inst, "load %DoxaString, ptr {s}", .{self.name(v.buffer)}),
         .str_set => |s| {
@@ -91,7 +88,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
             // One string, the common `@push(s, t)`, is copied straight in.
             if (a.parts.len == 1 and self.doxaOf(a.parts[0]) == .String) {
                 const part = try self.stringParts(self.name(a.parts[0]));
-                try self.line("call void @doxa_str_append_string(ptr {s}, ptr {s}, ptr {s}, i64 {s}, ptr {s}, i64 {s})", .{ self.name(a.arena), self.name(a.buffer), from.ptr, from.len, part.ptr, part.len });
+                try text.appendString(self, self.name(a.arena), self.name(a.buffer), from, part);
             } else {
                 const parts = try text.parts(self, a.parts);
                 try self.line("call void @doxa_str_append(ptr {s}, ptr {s}, ptr {s}, i64 {s}, ptr {s}, i64 {d})", .{ self.name(a.arena), self.name(a.buffer), from.ptr, from.len, parts, a.parts.len });

@@ -46,7 +46,7 @@ pub const FunctionEmitter = struct {
     f: *const ir.Function,
     id: ir.FunctionId,
     names: [][]const u8,
-    ranges: []const IntRange,
+    ranges: ranges_mod.Facts,
     bodies: []std.Io.Writer.Allocating,
     /// The label each block ends in, for its successors' phis.
     exit_labels: [][]const u8,
@@ -117,7 +117,7 @@ pub const FunctionEmitter = struct {
 
         // Bodies are lowered in reverse postorder, so a definition is named
         // before any use of it; they are written in block order.
-        for (try ranges_mod.reversePostorder(self.e.alloc, f)) |block_id| {
+        for (self.ranges.guards.order) |block_id| {
             const b = @intFromEnum(block_id);
             const block = &f.blocks[b];
             self.bodies[b] = std.Io.Writer.Allocating.init(self.e.alloc);
@@ -173,6 +173,11 @@ pub const FunctionEmitter = struct {
 
     pub fn name(self: *const FunctionEmitter, v: ValueId) []const u8 {
         return self.names[@intFromEnum(v)];
+    }
+
+    /// The range of `v` in the block being lowered.
+    pub fn range(self: *const FunctionEmitter, v: ValueId) IntRange {
+        return self.ranges.at(self.block, v);
     }
 
     pub fn typeOf(self: *const FunctionEmitter, v: ValueId) ir.Type {

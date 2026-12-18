@@ -60,6 +60,9 @@ pub const Case = struct {
     /// `.terminate`: text the program writes to stderr. `.reject`: text of the
     /// expected compile error.
     expect_stderr: ?[]const u8 = null,
+    /// `.terminate`: text the program wrote to stdout before it stopped, when
+    /// what it flushed before the fault is part of the case.
+    expect_stdout: ?[]const u8 = null,
     /// `.reject`: the expected compile error's code, e.g. `E1003`.
     expect_error: ?[]const u8 = null,
     /// `.reject`: how many compile errors the program earns. One unless the
@@ -92,6 +95,8 @@ pub const Case = struct {
             return "a memory limit and the memtrace pipeline go together";
         if (self.max_bytes_asked != null and self.mode == .reject)
             return "a reject case never runs, so it has no memory limit";
+        if (self.expect_stdout != null and self.mode != .terminate)
+            return "expected stdout on a stop belongs to a terminate case";
         return switch (self.mode) {
             .print => if (!prints or peeks) "a print case needs expected_print and nothing else" else null,
             .peek => if (!peeks or prints) "a peek case needs expected_peek and nothing else" else null,
@@ -641,6 +646,26 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_memory_string_each_scan_results[0..],
         .pipelines = &.{ .run, .compile, .memtrace },
         .max_bytes_asked = 1_000_000,
+    },
+    .{
+        // A one-piece `@push` copies in place inline while the buffer holds
+        // its bytes and has room; growth and memcheck go through the runtime.
+        .name = "memory: pushing in place keeps every older string's bytes",
+        .path = "./test/misc/memory/string_append_in_place.doxa",
+        .expected_print = answers.expected_memory_string_append_in_place_results[0..],
+        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .max_bytes_asked = 1_000_000,
+    },
+    .{
+        .name = "string slices and pops are clamped views",
+        .path = "./test/misc/string_slice_views.doxa",
+        .expected_print = answers.expected_string_slice_views_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "string equality with one byte compares inline",
+        .path = "./test/misc/string_byte_equality.doxa",
+        .expected_print = answers.expected_string_byte_equality_results[0..],
     },
     .{
         .name = "union struct field",
@@ -1556,6 +1581,69 @@ const shared_cases = [_]Case{
         .expect_stderr = "Integer overflow at overflow_fault.doxa:2:12",
     },
     .{
+        .name = "an index its loop compares with <= still overflows at the top",
+        .path = "./test/misc/overflow_loop_inclusive.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stderr = "Integer overflow at overflow_loop_inclusive.doxa:4:",
+    },
+    .{
+        .name = "an index moved past its loop's comparison still overflows",
+        .path = "./test/misc/overflow_loop_stepped.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stderr = "Integer overflow at overflow_loop_stepped.doxa:3:",
+    },
+    .{
+        .name = "a loop counter reaching the limit exactly does not overflow",
+        .path = "./test/misc/overflow_loop_counter_limits.doxa",
+        .expected_print = answers.expected_overflow_loop_counter_limits_results[0..],
+        .build_args = &.{"--opt-mode=fast"},
+    },
+    .{
+        .name = "a loop counter one past the limit faults at the increment",
+        .path = "./test/misc/overflow_loop_counter_high_fault.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stderr = "Integer overflow at overflow_loop_counter_high_fault.doxa:3:",
+    },
+    .{
+        .name = "a loop counter one below the minimum faults at the decrement",
+        .path = "./test/misc/overflow_loop_counter_low_fault.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stderr = "Integer overflow at overflow_loop_counter_low_fault.doxa:3:",
+    },
+    .{
+        .name = "subtracting one after a counter wraps to the minimum faults",
+        .path = "./test/misc/overflow_wrapped_counter_fault.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stderr = "Integer overflow at overflow_wrapped_counter_fault.doxa:4:",
+    },
+    .{
+        .name = "a wrapping index allows a second iteration that overflows the counter",
+        .path = "./test/misc/overflow_wrapped_index_fault.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stderr = "Integer overflow at overflow_wrapped_index_fault.doxa:5:",
+    },
+    .{
+        .name = "nested constant loops that overflow keep their check, after earlier output",
+        .path = "./test/misc/overflow_nested_counter_fault.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stdout = "before\n",
+        .expect_stderr = "Integer overflow at overflow_nested_counter_fault.doxa:4:",
+    },
+    .{
         .name = "an int overflow faults in a fast build",
         .path = "./test/misc/int_overflow_fast.doxa",
         .mode = .terminate,
@@ -1616,6 +1704,13 @@ const shared_cases = [_]Case{
         .mode = .terminate,
         .expect_code = 1,
         .expect_stderr = "Pop from an empty array at pop_empty_fault.doxa:3:14",
+    },
+    .{
+        .name = "a string index compared with one byte still faults past the end",
+        .path = "./test/misc/string_eq_index_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at string_eq_index_fault.doxa:4:14: index 3, length 3",
     },
     .{
         .name = "a string index past the end faults",
