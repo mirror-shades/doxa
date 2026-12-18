@@ -471,6 +471,9 @@ pub const Signature = struct {
     params: []const Type,
     roles: []const ParamRole,
     ret: HIRType,
+    /// The member of `ret` that is a fallible Zig function's error: its
+    /// payload may be an enum too.
+    zig_error: ?HIRType = null,
 
     pub fn callerArena(self: Signature) ?u32 {
         for (self.roles, 0..) |role, i| {

@@ -224,19 +224,13 @@ fn nativeReturnType(t: ast.TypeInfo) ?[]const u8 {
 /// has resolved it. `null` for every other return type, including a plain union
 /// — an inline-Zig signature can only produce this one union shape.
 fn errorUnionRef(t: ast.TypeInfo) ?ast.TypeRef {
-    if (t.base != .Union) return null;
-    for (t.union_type.?.types) |member| {
-        if (member.base != .Enum) continue;
-        if (member.custom_type) |custom| switch (custom) {
-            .ref => |r| return r,
-            .written => {},
-        };
-    }
-    return null;
+    const parts = t.zigFallible() orelse return null;
+    return switch (parts.failure.custom_type.?) {
+        .ref => |r| r,
+        .written => null,
+    };
 }
 
-/// The success member of a fallible return. `!void` gives `nothing`, so the
-/// union is `nothing | <enum>` and the payload carries no bytes.
 /// Whether the wrapper for `sig` takes the caller's arena as a hidden first
 /// argument: it does exactly when its result — or a fallible result's payload
 /// — is a heap value, which the wrapper builds in that arena
@@ -409,12 +403,10 @@ fn appendStructParam(
     try literal.appendSlice(if (unit.structs[index].fields.len == 0) "}" else " }");
 }
 
+/// The success member of a fallible return. `!void` gives `nothing`, so the
+/// union is `nothing | <enum>` and the payload carries no bytes.
 fn errorUnionPayload(t: ast.TypeInfo) ?ast.TypeInfo {
-    if (t.base != .Union) return null;
-    for (t.union_type.?.types) |member| {
-        if (member.base != .Enum) return member.*;
-    }
-    return null;
+    return (t.zigFallible() orelse return null).payload.*;
 }
 
 /// The `DoxaError_` spelling whose set has this identity, so a signature's
@@ -549,7 +541,6 @@ fn generateWrapperZigFile(
 
     const unit = record.zig.?;
     const sigs = unit.sigs;
-    const location = unit.location;
 
     var file_buf = std.array_list.Managed(u8).init(allocator);
     defer file_buf.deinit();
@@ -674,7 +665,7 @@ fn generateWrapperZigFile(
             "void"
         else
             nativeReturnType(sig.return_type) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported return type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unsupported return type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
         const fallible_payload: ?ast.TypeInfo = if (errorUnionRef(sig.return_type) != null)
@@ -723,7 +714,7 @@ fn generateWrapperZigFile(
                 continue;
             }
             const pt_zig = nativeParamType(pt) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported param type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unsupported param type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
             if (i > 0) try native_call.appendSlice(", ");
@@ -750,7 +741,7 @@ fn generateWrapperZigFile(
                 try native_buf.appendSlice("_len: u64");
             } else if (pt.base == .Array) {
                 const elem = arrayInfoFor(pt) orelse {
-                    reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported array element type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                    reporter.reportInternal("inline zig: unsupported array element type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                     return error.NotImplemented;
                 };
                 const s_name = try std.fmt.allocPrint(allocator, "__doxa_s{}", .{i});
@@ -781,11 +772,12 @@ fn generateWrapperZigFile(
                 .Nothing, .Custom => null,
                 .String => "out_ptr: *?[*]u8, out_len: *u64",
                 .Array => "out_array: *?*__DoxaArrayHeader",
-                .Int => "out_value: *i64",
-                // TODO: a float/byte/tetra payload needs its own out-param type
-                // and a matching load in `emitFallibleZigCall`.
+                .Int, .Enum => "out_value: *i64",
+                .Float => "out_value: *f64",
+                .Byte => "out_value: *u8",
+                .Tetra => "out_value: *bool",
                 else => {
-                    reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported fallible payload type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                    reporter.reportInternal("inline zig: unsupported fallible payload type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                     return error.NotImplemented;
                 },
             };
@@ -823,7 +815,7 @@ fn generateWrapperZigFile(
             // Success crosses as -1 (`nothing`), a caught error as its variant
             // discriminant; a payload, if any, is written to the out-params.
             const path = errorSetPathFor(unit.error_sets, ref) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unresolved error set for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unresolved error set for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
             const payload = fallible_payload orelse ast.TypeInfo{ .base = .Nothing };
@@ -843,14 +835,14 @@ fn generateWrapperZigFile(
                     "    doxa_str_clone(__doxa_scope, __doxa_out.ptr, __doxa_out.len, out_ptr, out_len);\n"),
                 .Array => {
                     const elem = arrayInfoFor(payload) orelse {
-                        reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported fallible array payload for '{s}.{s}'", .{ unit.name, sig.name });
+                        reporter.reportInternal("inline zig: unsupported fallible array payload for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                         return error.NotImplemented;
                     };
                     const postlude = try std.fmt.allocPrint(allocator, "    out_array.* = __doxa_build(__doxa_scope, {s}, {d}, {d}, {d}, __doxa_out);\n", .{ elem.zig_type, elem.depth, elem.elem_tag, elem.elem_size });
                     defer allocator.free(postlude);
                     try native_buf.appendSlice(postlude);
                 },
-                .Int => try native_buf.appendSlice("    out_value.* = __doxa_out;\n"),
+                .Int, .Enum, .Float, .Byte, .Tetra => try native_buf.appendSlice("    out_value.* = __doxa_out;\n"),
                 .Custom => try native_buf.appendSlice(struct_writes.items),
                 else => {},
             }
@@ -862,7 +854,7 @@ fn generateWrapperZigFile(
             try native_buf.appendSlice(struct_writes.items);
         } else if (sig.return_type.base == .Array) {
             const elem = arrayInfoFor(sig.return_type) orelse {
-                reporter.reportCompileError(location, ErrorCode.NOT_IMPLEMENTED, "inline zig: unsupported array element type in native bridge for '{s}.{s}'", .{ unit.name, sig.name });
+                reporter.reportInternal("inline zig: unsupported array element type in native bridge for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
             };
             try native_buf.appendSlice("    const __doxa_out = ");

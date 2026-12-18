@@ -1059,7 +1059,7 @@ fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
 
     const Intrinsic = enum { type, length, int, float, string, pack, unpack, byte, push, pop, insert, remove, slice, clear, find, exit, panic, print, std };
     const which = std.meta.stringToEnum(Intrinsic, name) orelse {
-        l.g.report(e.base.location(), ErrorCode.NOT_IMPLEMENTED, "unimplemented built-in method '@{s}'", .{name});
+        l.g.reporter.reportInternal("the unknown builtin '@{s}' reached lowering", .{name}, @src());
         return ErrorList.NotImplemented;
     };
     const subject_type: HIRType = if (which == .std) .Nothing else try l.g.typeOf(subject);

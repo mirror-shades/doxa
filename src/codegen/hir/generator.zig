@@ -323,7 +323,7 @@ pub const Generator = struct {
         try self.zig_functions.append(self.alloc, .{
             .link_name = link_name,
             .sig = sig,
-            .signature = .{ .params = params.items, .roles = roles.items, .ret = try self.lowerType(&sig.return_type) },
+            .signature = .{ .params = params.items, .roles = roles.items, .ret = try self.lowerType(&sig.return_type), .zig_error = if (sig.return_type.zigFallible()) |parts| try self.lowerType(parts.failure) else null },
         });
         try self.zig_ids.put(self.alloc, link_name, id);
         return id;
