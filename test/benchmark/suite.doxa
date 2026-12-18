@@ -83,8 +83,15 @@ function timeCompile(command :: string) returns int {
     return end - start
 }
 
+function doxaBinary() returns string {
+    const configured is std.process.getenv("DOXA_BIN") as string else {
+        return "./doxa/bin/doxa"
+    }
+    return configured
+}
+
 function doxaCompile(src :: string, out :: string) returns string {
-    return "./doxa/bin/doxa compile {src} -o {out} --opt={opt_level}"
+    return "{doxaBinary()} compile {src} -o {out} --opt={opt_level}"
 }
 
 # Compile C with `zig cc` — the exact toolchain Doxa uses internally for
