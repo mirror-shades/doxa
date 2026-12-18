@@ -85,6 +85,12 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then ulimit -c unlimited; fi
           zig build test
 
+      # Checks that every benchmark compiles and matches its C twin's output.
+      # The timings are reported for context but are not gated on.
+      - name: Benchmarks
+        if: matrix.os == 'ubuntu-latest'
+        run: zig build benchmark -- --runs 1
+
       - name: Crash evidence
         if: failure()
         shell: bash

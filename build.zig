@@ -150,6 +150,17 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run the application");
     run_step.dependOn(&run_exe.step);
 
+    const benchmark_run = b.addSystemCommand(&[_][]const u8{ run_doxa_path, "run", "test/benchmark/suite.doxa", "--" });
+    if (b.args) |args| {
+        benchmark_run.addArgs(args);
+    }
+    benchmark_run.has_side_effects = true;
+    benchmark_run.setCwd(b.path("."));
+    benchmark_run.step.dependOn(b.getInstallStep());
+    benchmark_run.setEnvironmentVariable("DOXA_BIN", run_doxa_path);
+    const benchmark_step = b.step("benchmark", "Run the benchmark suite");
+    benchmark_step.dependOn(&benchmark_run.step);
+
     const release_step = b.step("release", "Build complete release trees for all platforms");
     const compress_step = b.step("compress", "Build and archive all release trees");
     const python = if (host_target.result.os.tag == .windows) "python" else "python3";
