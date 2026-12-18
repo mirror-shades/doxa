@@ -286,6 +286,271 @@ test "emit: bounded operands discharge the check even in a checked build" {
     try testing.expect(std.mem.indexOf(u8, body, "call void @doxa_fault(") == null);
 }
 
+/// How many overflow checks on `int` arithmetic `name`'s body keeps.
+fn intChecks(ir_text: []const u8, name: []const u8) !usize {
+    const body = functionBody(ir_text, name) orelse return error.FunctionNotEmitted;
+    return std.mem.count(u8, body, "call { i64, i1 } @llvm.s");
+}
+
+test "emit: a comparison discharges the check where it holds, and only there" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const source =
+        \\function up(s :: string) returns int {
+        \\    var last is 0
+        \\    for i while i < @length(s) do i += 1 {
+        \\        if s[i] == "a" then last is i
+        \\    }
+        \\    return last
+        \\}
+        \\function upSwapped(first :: int, n :: int) returns int {
+        \\    var i is first
+        \\    while n > i do i += 1 {}
+        \\    return i
+        \\}
+        \\function down(first :: int, n :: int) returns int {
+        \\    var i is first
+        \\    while i > n do i -= 1 {}
+        \\    return i
+        \\}
+        \\function otherwise(a :: int, b :: int) returns int {
+        \\    if a >= b then return 0
+        \\    return a + 1
+        \\}
+        \\function byteUp(a :: byte, b :: byte) returns byte {
+        \\    if a < b then return a + 0x01
+        \\    return b
+        \\}
+        \\function inclusive(first :: int, n :: int) returns int {
+        \\    var i is first
+        \\    while i <= n do i += 1 {}
+        \\    return i
+        \\}
+        \\function byTwo(first :: int, n :: int) returns int {
+        \\    var i is first
+        \\    while i < n do i += 2 {}
+        \\    return i
+        \\}
+        \\function stepped(first :: int, n :: int) returns int {
+        \\    var i is first
+        \\    while i < n do i += 1 {
+        \\        i += 1
+        \\    }
+        \\    return i
+        \\}
+        \\function after(a :: int, b :: int) returns int {
+        \\    var seen is 0
+        \\    if a < b then seen is 5
+        \\    return (a + 1) // 2 + seen % 2
+        \\}
+        \\function wrongSide(a :: int, b :: int) returns int {
+        \\    if a < b then return 0
+        \\    return a + 1
+        \\}
+        \\function larger(a :: int, b :: int) returns int {
+        \\    if a < b then return b + 1
+        \\    return 0
+        \\}
+        \\public entry function main() {
+        \\    @print("{up("banana")} {upSwapped(0, 3)} {down(3, 0)} {otherwise(1, 2)} {byteUp(0x01, 0x02)}\n")
+        \\    @print("{inclusive(0, 3)} {byTwo(0, 3)} {stepped(0, 3)} {after(1, 2)} {wrongSide(2, 1)} {larger(1, 2)}\n")
+        \\}
+    ;
+    const ir_text = try emitIrFor(allocator, &tmp, source, "--opt=0");
+    defer allocator.free(ir_text);
+
+    // `i < x` leaves room for one more whatever `x` is, on either side of the
+    // operator, counting down, and as the failed half of `>=`.
+    try testing.expectEqual(0, try intChecks(ir_text, "up"));
+    try testing.expectEqual(0, try intChecks(ir_text, "upSwapped"));
+    try testing.expectEqual(0, try intChecks(ir_text, "down"));
+    try testing.expectEqual(0, try intChecks(ir_text, "otherwise"));
+    const byte_up = functionBody(ir_text, "byteUp") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, byte_up, "= add i8") != null);
+
+    // It does not for `<=`, a step of two, or the larger side; nor once the
+    // index has moved, the branch has joined, or on the side it is false.
+    try testing.expectEqual(1, try intChecks(ir_text, "inclusive"));
+    try testing.expectEqual(1, try intChecks(ir_text, "byTwo"));
+    try testing.expectEqual(1, try intChecks(ir_text, "stepped"));
+    try testing.expect(try intChecks(ir_text, "after") >= 1);
+    try testing.expectEqual(1, try intChecks(ir_text, "wrongSide"));
+    try testing.expectEqual(1, try intChecks(ir_text, "larger"));
+}
+
+const loopCounterSource =
+    \\var g is 0
+    \\struct Box { public n :: int }
+    \\function bothZero(s :: string) returns int {
+    \\    var n is 0
+    \\    for i while i < @length(s) do i += 1 { n += 1 }
+    \\    return n
+    \\}
+    \\function conditional(s :: string) returns int {
+    \\    var n is 0
+    \\    for i while i < @length(s) do i += 1 {
+    \\        if s[i] == "a" then {
+    \\            n += 1
+    \\            continue
+    \\        }
+    \\        if s[i] == "b" then break
+    \\    }
+    \\    return n
+    \\}
+    \\function startsAbove(s :: string) returns int {
+    \\    var n is 1
+    \\    for i while i < @length(s) do i += 1 { n += 1 }
+    \\    return n
+    \\}
+    \\function counterTwice(s :: string) returns int {
+    \\    var n is 0
+    \\    for i while i < @length(s) do i += 1 { n += 2 }
+    \\    return n
+    \\}
+    \\function bothTwice(s :: string) returns int {
+    \\    var n is 0
+    \\    for i while i < @length(s) do i +%= 2 { n += 2 }
+    \\    return n
+    \\}
+    \\function counterTwoIndexThree(s :: string) returns int {
+    \\    var n is 0
+    \\    for i while i < @length(s) do i +%= 3 { n += 2 }
+    \\    return n
+    \\}
+    \\function boundedStep() returns int {
+    \\    var n is 0
+    \\    for i while i < 300 do i +%= 3 { n += 2 }
+    \\    return n
+    \\}
+    \\function inclusive(s :: string) returns int {
+    \\    var n is 0
+    \\    for i while i <= @length(s) do i += 1 { n += 1 }
+    \\    return n
+    \\}
+    \\function noCondition(s :: string) returns int {
+    \\    var n is 0
+    \\    while true {
+    \\        n += 1
+    \\        if n > @length(s) then break
+    \\    }
+    \\    return n
+    \\}
+    \\function unknownStart(first :: int, s :: string) returns int {
+    \\    var i is first
+    \\    var n is first
+    \\    while i < @length(s) do i += 1 { n += 1 }
+    \\    return n
+    \\}
+    \\function innerReset(s :: string) returns int {
+    \\    var last is 0
+    \\    for i while i < @length(s) do i += 1 {
+    \\        var n is 0
+    \\        for j while j < 3 do j += 1 { n += 1 }
+    \\        last is n
+    \\    }
+    \\    return last
+    \\}
+    \\function nestedUnbounded(s :: string) returns int {
+    \\    var n is 0
+    \\    for i while i < @length(s) do i += 1 {
+    \\        for j while j < 3 do j += 1 { n += 1 }
+    \\    }
+    \\    return n
+    \\}
+    \\function nestedConstant() returns int {
+    \\    var n is 0
+    \\    for i while i < 4 do i += 1 {
+    \\        for j while j < 3 do j += 1 { n += 1 }
+    \\    }
+    \\    return n
+    \\}
+    \\function viaGlobal(s :: string) returns int {
+    \\    for i while i < @length(s) do i += 1 { g += 1 }
+    \\    return g
+    \\}
+    \\function viaField(s :: string) returns int {
+    \\    var box is $Box { n is 0 }
+    \\    for i while i < @length(s) do i += 1 { box.n += 1 }
+    \\    return box.n
+    \\}
+    \\function viaLent(^n :: int, s :: string) returns int {
+    \\    for i while i < @length(s) do i += 1 { n += 1 }
+    \\    return n
+    \\}
+    \\function movedBack(s :: string) returns int {
+    \\    var n is 0
+    \\    var i is 0
+    \\    while i < @length(s) do i +%= 1 {
+    \\        if s[i] == "a" then i -%= 1
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function advances(s :: string) returns int {
+    \\    var n is 0
+    \\    var i is 0
+    \\    while i < @length(s) do i +%= 1 {
+    \\        if s[i] == "a" then i -%= 1
+    \\        i +%= 2
+    \\        n += 1
+    \\    }
+    \\    return n
+    \\}
+    \\function countdown(s :: string) returns int {
+    \\    var n is 0
+    \\    var i is @length(s) - 1
+    \\    while i >= 0 do i -= 1 { n += 1 }
+    \\    return n
+    \\}
+    \\public entry function main() {
+    \\    var x is 0
+    \\    @print("{boundedStep()}\n")
+    \\    @print("{bothZero("ab")} {conditional("ab")} {startsAbove("ab")} {counterTwice("ab")} {bothTwice("ab")} {counterTwoIndexThree("ab")} {inclusive("ab")} {noCondition("ab")} {unknownStart(0, "ab")} {innerReset("ab")} {nestedUnbounded("ab")} {nestedConstant()} {viaGlobal("ab")} {viaField("ab")} {viaLent(^x, "ab")} {movedBack("ab")} {advances("ab")} {countdown("ab")}\n")
+    \\}
+;
+
+test "emit: loop counters drop a counter's check only when the iteration bound fits it" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, loopCounterSource, "--opt=0");
+    defer allocator.free(ir_text);
+
+    // Rows the analysis proves: same start and step, conditional increments
+    // that continue or break, a slower counter than the index, a reset inner
+    // loop, and nested constant limits whose product fits.
+    try testing.expectEqual(0, try intChecks(ir_text, "bothZero"));
+    try testing.expectEqual(0, try intChecks(ir_text, "conditional"));
+    try testing.expectEqual(0, try intChecks(ir_text, "boundedStep"));
+    try testing.expectEqual(0, try intChecks(ir_text, "innerReset"));
+    try testing.expectEqual(0, try intChecks(ir_text, "nestedConstant"));
+
+    // Unlike i < 300, i < length alone cannot rule out wrapping on a
+    // multi-unit step. The index could then allow many more iterations.
+    try testing.expectEqual(1, try intChecks(ir_text, "counterTwoIndexThree"));
+    try testing.expectEqual(1, try intChecks(ir_text, "advances"));
+
+    // Rows it does not: a counter above the index, one that rises faster, one
+    // whose last step can overflow, inclusive or absent loop bounds, an
+    // unknown start, an unbounded nested product, and a variable that is not
+    // an SSA loop counter.
+    try testing.expectEqual(1, try intChecks(ir_text, "startsAbove"));
+    try testing.expectEqual(1, try intChecks(ir_text, "counterTwice"));
+    try testing.expectEqual(1, try intChecks(ir_text, "bothTwice"));
+    try testing.expectEqual(2, try intChecks(ir_text, "inclusive"));
+    try testing.expectEqual(1, try intChecks(ir_text, "noCondition"));
+    try testing.expectEqual(1, try intChecks(ir_text, "unknownStart"));
+    try testing.expectEqual(1, try intChecks(ir_text, "nestedUnbounded"));
+    try testing.expectEqual(1, try intChecks(ir_text, "viaGlobal"));
+    try testing.expectEqual(1, try intChecks(ir_text, "viaField"));
+    try testing.expectEqual(1, try intChecks(ir_text, "viaLent"));
+    try testing.expectEqual(1, try intChecks(ir_text, "movedBack"));
+    try testing.expectEqual(1, try intChecks(ir_text, "countdown"));
+}
+
 // ---------------------------------------------------------------------------
 // Floored arithmetic: the emitter reaches the shape the plan chose
 // ---------------------------------------------------------------------------
@@ -1881,6 +2146,16 @@ test "string buffers: a push loop appends in place, with no copy and no loop are
     try testing.expect(std.mem.indexOf(u8, body, "@doxa_str_concat") == null);
     try testing.expect(std.mem.indexOf(u8, body, "@doxa_str_clone") == null);
     try testing.expect(std.mem.indexOf(u8, body, "@doxa_scope_reset") == null);
+    // An append that fits copies inline; the runtime call is the slow path.
+    try testing.expect(std.mem.indexOf(u8, body, ".append.copy.") != null);
+
+    // Under memcheck every append calls the runtime, which checks the poison
+    // of the room it writes.
+    const checked = try compileProbe(allocator, &tmp, &.{.{ .path = "probe.doxa", .data = stringPushSource }}, &.{ "--opt=0", "--strip", "--instrument=memcheck" }, "ll");
+    defer allocator.free(checked);
+    const checked_body = functionBody(checked, "build") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, checked_body, "call void @doxa_str_append_string(") != null);
+    try testing.expect(std.mem.indexOf(u8, checked_body, ".append.copy.") == null);
 }
 
 const stringViewSource =
@@ -1908,13 +2183,50 @@ test "string views: a slice or an index allocates nothing; one kept longer is co
     // `@slice` and `s[i]` are views of the parameter's bytes, so `window`
     // allocates nothing and drops its arena (`plan/strings.md`, Phase 2).
     const window = functionBody(ir_text, "window") orelse return error.FunctionNotEmitted;
-    try testing.expect(std.mem.indexOf(u8, window, "@doxa_substring") != null);
+    // Both are inline: no call at all.
+    try testing.expect(std.mem.indexOf(u8, window, "@doxa_substring") == null);
+    try testing.expect(std.mem.indexOf(u8, window, ".slice.in.") != null);
+    // Only the faults (the index's bounds, the sum's overflow) call out.
+    try testing.expectEqual(std.mem.count(u8, window, "call "), std.mem.count(u8, window, "call void @doxa_fault(") + std.mem.count(u8, window, "call { i64, i1 } @llvm."));
     try testing.expect(std.mem.indexOf(u8, window, "@doxa_str_clone") == null);
     try testing.expect(std.mem.indexOf(u8, window, "@doxa_scope_enter") == null);
     // A view stored into a global outlives the caller's bytes: it is copied
     // into the root arena.
     const keep = functionBody(ir_text, "keep") orelse return error.FunctionNotEmitted;
     try testing.expect(std.mem.indexOf(u8, keep, "@doxa_str_clone") != null);
+}
+
+const stringByteEqualitySource =
+    \\function count(s :: string, t :: string) returns int {
+    \\    var n is 0
+    \\    for i while i < @length(s) do i += 1 {
+    \\        if s[i] == "e" then n += 1
+    \\        if s[i] != t then n += 1
+    \\    }
+    \\    if t == "x" then n += 1
+    \\    if s == t then n += 1
+    \\    return n
+    \\}
+    \\public entry function main() {
+    \\    @print("{count("eex", "x")}\n")
+    \\}
+;
+
+test "string equality: a one-byte side compares bytes inline; others call the runtime" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, stringByteEqualitySource, "--opt=0");
+    defer allocator.free(ir_text);
+    const body = functionBody(ir_text, "count") orelse return error.FunctionNotEmitted;
+    // `s[i] == "e"`, `s[i] != t` and `t == "x"` compare bytes; only `s == t`,
+    // two strings of any length, calls `doxa_str_eq`.
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, body, "@doxa_str_eq"));
+    try testing.expect(std.mem.indexOf(u8, body, "icmp eq i8") != null);
+    try testing.expect(std.mem.indexOf(u8, body, "icmp ne i8") != null);
+    // A side of unknown length is read only once its length is 1.
+    try testing.expect(std.mem.indexOf(u8, body, ".streq.byte.") != null);
 }
 
 const stringJoinSource =

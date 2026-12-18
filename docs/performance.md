@@ -402,6 +402,24 @@ carry chain 8× with spills instead of 2×. The emitter now emits
 frontend convention; `call` measures **−17.9%** vs C. The analysis itself is partial and falls back
 to the old behavior for anything it does not model, so it can only ever be additive.
 
+**Landed: loop counters.** Part 1 of the overflow-check removal used a loop's own comparison
+(`i < x` bounds `i`, so `i += 1` cannot overflow). Part 2 (`counters.zig`) bounds a second variable:
+for each loop it finds the back edge and header parameters, works out each parameter's change per
+iteration and the largest number of iterations an advancing index allows, and feeds the resulting
+range into `Facts.at`. The existing overflow predicate then drops the check on a counter whose
+result provably fits — `strscan`'s `if s[i] == "a" then n += 1`, for instance — while keeping it on
+anything the analysis cannot bound (an inclusive or absent loop condition, a counter that starts
+above its index or rises faster than it, an unknown start, a non-constant or aliased variable, or a
+nested product whose limits do not make it fit). The pass treats `+%`, `-%` and `*%` as ordinary
+arithmetic only when the value ranges and guards alone prove the result fits. For example,
+`i < 300` makes `i +%= 3` safe, while `i < @length(s)` leaves room for the step to wrap.
+
+The pass computes changes from inner loops out and entry values from outer loops in using checked
+`i128` arithmetic. Loop discovery, nesting and both analysis passes share a per-function work cap.
+Discovery reserves space in that budget before allocating each loop's block bitmap and counts the
+body once for parent selection. Irregular control flow or an exhausted budget leaves the guards-only
+ranges in place. The emitter uses plain `add`. Measurements showed no meaningful difference with `nsw`.
+
 The same range lattice is what the remaining arithmetic switches consume: D-1 skips an overflow trap
 whenever the operand bounds prove the result fits, and D-3 wants the same upper bound to prove an
 index is in range before dropping a check. D-3 is the one that still needs the lattice to reach

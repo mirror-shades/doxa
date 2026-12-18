@@ -1,0 +1,7 @@
+function up(start :: int) returns int {
+    var n is start
+    for i while i < 100 do i += 1 { n += 1 }
+    return n
+}
+const big is 9223372036854775807
+@print("{up(big - 99)}\n")

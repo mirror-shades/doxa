@@ -1,3 +1,4 @@
+const std = @import("std");
 const ir = @import("../../hir/register/ir.zig");
 const int_range = @import("../int_range.zig");
 const FunctionEmitter = @import("../function.zig").FunctionEmitter;
@@ -13,8 +14,8 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
     const r = self.name(rhs);
     switch (self.doxaOf(lhs)) {
         .Int => {
-            const lr = self.ranges[@intFromEnum(lhs)];
-            const rr = self.ranges[@intFromEnum(rhs)];
+            const lr = self.range(lhs);
+            const rr = self.range(rhs);
             const result = switch (op) {
                 .Add, .Sub, .Mul => try checkedArith(self, op, .Int, l, r, lr, rr),
                 .WrapAdd, .WrapSub, .WrapMul => try self.tmp("{s} i64 {s}, {s}", .{ wrapping(op), l, r }),
@@ -45,7 +46,7 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
         },
         // A byte is unsigned: leaving `[0, 255]` faults like `int` overflow.
         .Byte => switch (op) {
-            .Add, .Sub, .Mul => self.names[@intFromEnum(inst.result.?)] = try checkedArith(self, op, .Byte, l, r, self.ranges[@intFromEnum(lhs)], self.ranges[@intFromEnum(rhs)]),
+            .Add, .Sub, .Mul => self.names[@intFromEnum(inst.result.?)] = try checkedArith(self, op, .Byte, l, r, self.range(lhs), self.range(rhs)),
             .WrapAdd, .WrapSub, .WrapMul => try self.def(inst, "{s} i8 {s}, {s}", .{ wrapping(op), l, r }),
             .Div, .IntDiv => try self.def(inst, "udiv i8 {s}, {s}", .{ l, r }),
             .Mod => try self.def(inst, "urem i8 {s}, {s}", .{ l, r }),
@@ -222,7 +223,7 @@ pub fn convert(self: *FunctionEmitter, inst: *const ir.Inst, operand: ValueId) E
         // A value with no byte faults like byte arithmetic leaving `[0, 255]`.
         .Byte => switch (from) {
             .Int => {
-                const range = self.ranges[@intFromEnum(operand)];
+                const range = self.range(operand);
                 const fits = range.isNonNegative() and (if (range.konst) |c| c <= 255 else range.hi_known and range.hi <= 255);
                 if (!fits) try overflowGuard(self, try self.tmp("icmp ugt i64 {s}, 255", .{v}));
                 try self.def(inst, "trunc i64 {s} to i8", .{v});
@@ -270,8 +271,11 @@ pub fn compare(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.CompareOp, l
             const a = try self.stringParts(l);
             const b = try self.stringParts(r);
             switch (op) {
-                .Eq => try self.def(inst, "call i1 @doxa_str_eq(ptr {s}, i64 {s}, ptr {s}, i64 {s})", .{ a.ptr, a.len, b.ptr, b.len }),
-                .Ne => {
+                .Eq, .Ne => if (oneByte(self, lhs) != null or oneByte(self, rhs) != null) {
+                    try oneByteEquality(self, inst, op == .Ne, lhs, a, rhs, b);
+                } else if (op == .Eq) {
+                    try self.def(inst, "call i1 @doxa_str_eq(ptr {s}, i64 {s}, ptr {s}, i64 {s})", .{ a.ptr, a.len, b.ptr, b.len });
+                } else {
                     const eq = try self.tmp("call i1 @doxa_str_eq(ptr {s}, i64 {s}, ptr {s}, i64 {s})", .{ a.ptr, a.len, b.ptr, b.len });
                     try self.def(inst, "xor i1 {s}, true", .{eq});
                 },
@@ -284,4 +288,58 @@ pub fn compare(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.CompareOp, l
         },
         else => |t| return self.e.faultf("compares {s} values", .{@tagName(t)}),
     }
+}
+
+/// A string known to be one byte long: a constant's one byte, or a `str_char`
+/// view (whose bounds check has already run, so its byte may be loaded).
+const OneByte = union(enum) { konst: u8, view };
+
+fn oneByte(self: *const FunctionEmitter, v: ValueId) ?OneByte {
+    const d = switch (self.f.values[@intFromEnum(v)].def) {
+        .inst => |d| d,
+        .param => return null,
+    };
+    return switch (self.f.blocks[@intFromEnum(d.block)].insts[d.index].op) {
+        .constant => |c| switch (c) {
+            .string => |s| if (s.len == 1) .{ .konst = s[0] } else null,
+            else => null,
+        },
+        .str_char => .view,
+        else => null,
+    };
+}
+
+fn oneByteValue(self: *FunctionEmitter, known: OneByte, parts: FunctionEmitter.Parts) Error![]const u8 {
+    return switch (known) {
+        .konst => |c| std.fmt.allocPrint(self.e.alloc, "{d}", .{c}),
+        .view => self.tmp("load i8, ptr {s}", .{parts.ptr}),
+    };
+}
+
+/// `==` (or `!=` when `negate`) of two strings, at least one known to be one
+/// byte long: a byte compare, with no call. The other string's byte is read
+/// only once its length is known to be 1, so an empty string's `null` pointer
+/// is never loaded.
+fn oneByteEquality(self: *FunctionEmitter, inst: *const ir.Inst, negate: bool, lhs: ValueId, a: FunctionEmitter.Parts, rhs: ValueId, b: FunctionEmitter.Parts) Error!void {
+    const pred = if (negate) "ne" else "eq";
+    const l1 = oneByte(self, lhs);
+    const r1 = oneByte(self, rhs);
+    if (l1 != null and r1 != null) {
+        const x = try oneByteValue(self, l1.?, a);
+        const y = try oneByteValue(self, r1.?, b);
+        return self.def(inst, "icmp {s} i8 {s}, {s}", .{ pred, x, y });
+    }
+    const known: OneByte, const known_parts, const other = if (l1) |k| .{ k, a, b } else .{ r1.?, b, a };
+    const x = try oneByteValue(self, known, known_parts);
+    const is_one = try self.tmp("icmp eq i64 {s}, 1", .{other.len});
+    const load = try self.split("streq.byte");
+    const done = try self.split("streq.done");
+    const from = self.label;
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ is_one, load, done });
+    try self.enter(load);
+    const y = try self.tmp("load i8, ptr {s}", .{other.ptr});
+    const same = try self.tmp("icmp {s} i8 {s}, {s}", .{ pred, x, y });
+    try self.line("br label %{s}", .{done});
+    try self.enter(done);
+    try self.def(inst, "phi i1 [ {s}, %{s} ], [ {s}, %{s} ]", .{ if (negate) "true" else "false", from, same, load });
 }

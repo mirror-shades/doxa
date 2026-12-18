@@ -1,0 +1,8 @@
+function count() returns int {
+    var n is 9223372036854775806
+    var i is 2
+    # The index visits 2, -9223372036854775807, then 0.
+    while i != 0 do i +%= 9223372036854775807 { n += 1 }
+    return n
+}
+@print("{count()}\n")
