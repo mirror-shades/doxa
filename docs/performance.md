@@ -420,6 +420,27 @@ Discovery reserves space in that budget before allocating each loop's block bitm
 body once for parent selection. Irregular control flow or an exhausted budget leaves the guards-only
 ranges in place. The emitter uses plain `add`. Measurements showed no meaningful difference with `nsw`.
 
+**Decreasing string lengths.** A loop that tests a local string for nonemptiness and shortens
+it on every back edge runs at most once per byte present at entry. The pass recognizes `@pop`
+and slices that discard at least one byte from the current view. It requires a single write
+that dominates the back edge and rejects possible refills, calls, indirect writes and side exits.
+A literal gives an exact entry length. Otherwise the largest `int` bounds the length, which
+already proves a count starting at zero can grow by one per iteration.
+
+When a unit counter starts too close to a limit or its start is unknown, `versioning.zig`
+emits a guard before a small eligible loop. For entry length `L`, an increment needs
+`start <= maxInt - L` and a decrement needs `start >= minInt + L`. If every guard passes,
+the fast copy can omit those checks, which lets LLVM vectorize the conditional count in
+`strpop`. Otherwise the original loop checks each update where it occurs. A string with
+no matching bytes can still succeed at the integer limit. Instrumented builds keep one
+copy of each source site.
+
+On Linux x86-64 (Skylake, `-O2`), the unchanged `strpop` workload took **72.26 µs**
+at the median, down from 1,797.96 µs before versioning. C took 72.00 µs. These are
+the binaries' own compute times over 41 interleaved samples per binary on one core
+after three warmups. The standard ten-run suite measured a 4.99% mean gap to C,
+down from 2,328.76%. The short runtime makes that mean sensitive to outliers.
+
 The same range lattice is what the remaining arithmetic switches consume: D-1 skips an overflow trap
 whenever the operand bounds prove the result fits, and D-3 wants the same upper bound to prove an
 index is in range before dropping a check. D-3 is the one that still needs the lattice to reach

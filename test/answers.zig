@@ -1824,6 +1824,16 @@ pub const expected_memory_string_append_in_place_results = [_]print_result{
     .{ .value = "252 <><0><01><01 ><0123456789abcdefghij>" },
 };
 
+pub const expected_string_loop_versions_results = [_]print_result{
+    .{ .value = "9223372036854775807 -9223372036854775808 []" },
+    .{ .value = "9223372036854775806 -9223372036854775805 []" },
+    .{ .value = "9223372036854775807 -9223372036854775808 []" },
+    .{ .value = "9223372036854775807 -9223372036854775808 []" },
+    .{ .value = "9223372036854775807 -9223372036854775805 []" },
+    .{ .value = "9223372036854775804 -9223372036854775808 []" },
+    .{ .value = "9223372036854775807" },
+};
+
 pub const expected_overflow_loop_counter_limits_results = [_]print_result{
     .{ .value = "9223372036854775807 -9223372036854775808" },
 };
