@@ -72,3 +72,29 @@ test "overflow: a checked byte result carries its exact interval" {
     const full = int_range.arithRange(.Mul, .Byte, IntRange.below(256), IntRange.below(256));
     try testing.expect(full.lo == 0 and full.hi == 255);
 }
+
+test "overflow: a comparison bounds its operand by the other's range" {
+    const max = std.math.maxInt(i64);
+    const one = IntRange.exact(1);
+    // Nothing is known of `x`, yet `v < x` leaves room above `v`, `v > x`
+    // room below; `v <= x` leaves none.
+    const below = int_range.compareBound(.Lt, .Int, .unknown()).?;
+    try testing.expect(below.hi == max - 1 and !below.lo_known);
+    try testing.expect(overflow.arithCannotOverflow(.Add, .Int, below, one));
+    try testing.expect(!overflow.arithCannotOverflow(.Add, .Int, below, IntRange.exact(2)));
+    const above = int_range.compareBound(.Gt, .Int, .unknown()).?;
+    try testing.expect(overflow.arithCannotOverflow(.Sub, .Int, above, one));
+    try testing.expect(int_range.compareBound(.Le, .Int, .unknown()) == null);
+    try testing.expect(int_range.compareBound(.Ge, .Int, .unknown()) == null);
+    try testing.expect(int_range.compareBound(.Ne, .Int, one) == null);
+
+    // A known limit carries over; a byte's limits are its type's.
+    try testing.expect(int_range.compareBound(.Lt, .Int, IntRange.below(10)).?.hi == 8);
+    try testing.expect(int_range.compareBound(.Ge, .Int, IntRange.exact(3)).?.lo == 3);
+    try testing.expect(int_range.compareBound(.Eq, .Int, one).?.konst == 1);
+    try testing.expect(int_range.compareBound(.Lt, .Byte, .unknown()).?.hi == 254);
+
+    // `v < min` and `v > max` are never true: no bound, and no wrap here.
+    try testing.expect(int_range.compareBound(.Lt, .Int, IntRange.exact(std.math.minInt(i64))) == null);
+    try testing.expect(int_range.compareBound(.Gt, .Int, IntRange.exact(max)) == null);
+}

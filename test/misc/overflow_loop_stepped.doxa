@@ -1,0 +1,10 @@
+function last(first :: int, n :: int) returns int {
+    var i is first
+    while i < n do i += 1 {
+        # Takes `i` to `n`, the largest int: the loop's own step overflows.
+        i += 1
+    }
+    return i
+}
+
+@print("{last(9_223_372_036_854_775_806, 9_223_372_036_854_775_807)}")

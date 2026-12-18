@@ -1,0 +1,61 @@
+# `@slice` clamps to the string and is empty for a negative start or length,
+# or a start at or past the end; `@pop` is two slices. Popped bytes are views
+# and stay intact across later pops and pushes (bytes are written once).
+
+struct Box {
+    public text :: string,
+}
+
+var g is "gh"
+
+function show(s :: string) {
+    @print("[{s}] {@length(s)}\n")
+}
+
+function popFrom(^s :: string) returns string {
+    return @pop(s)
+}
+
+entry function main() {
+    const t is "hello"
+    show(@slice(t, 0, 5))
+    show(@slice(t, 1, 3))
+    show(@slice(t, 3, 100))
+    show(@slice(t, 5, 1))
+    show(@slice(t, -1, 2))
+    show(@slice(t, 1, -2))
+    show(@slice(t, 2, 0))
+    show(@slice(t, 4, 9_223_372_036_854_775_807))
+    show(@slice("", 0, 1))
+    show(@slice(t + "!", 4, 2))
+
+    var s is "abc"
+    const c1 is @pop(s)
+    @push(s, "XY")
+    const c2 is @pop(s)
+    const c3 is @pop(s)
+    @print("{c1} {c2} {c3} [{s}]\n")
+    const c4 is @pop(s)
+    const c5 is @pop(s)
+    const c6 is @pop(s)
+    @push(s, "Q")
+    @print("[{c4}] [{c5}] [{c6}] [{s}] {@length(s)}\n")
+
+    var one is "z"
+    const z is @pop(one)
+    @print("{z} [{one}] {@length(one)}\n")
+
+    const via is popFrom(^s)
+    @print("{via} [{s}]\n")
+    const gz is popFrom(^g)
+    @print("{gz} [{g}]\n")
+
+    var words is ["mn", "op"]
+    const w is @pop(words[1])
+    @print("{w} {words[0]} {words[1]}\n")
+
+    var box is $Box { text is "uvw" }
+    const b is @pop(box.text)
+    @push(box.text, "!")
+    @print("{b} {box.text}\n")
+}

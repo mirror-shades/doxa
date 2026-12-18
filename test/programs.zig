@@ -348,7 +348,7 @@ fn judge(arena: Allocator, case: Case, capture: process.Capture, compiler_stderr
         .exited => |status| switch (case.mode) {
             .print => try judgePrint(&failure, case, status, capture.stdout),
             .peek => try judgePeek(&failure, case, status, capture.stderr),
-            .terminate => try judgeTerminate(&failure, case, status, capture.stderr),
+            .terminate => try judgeTerminate(&failure, case, status, capture.stdout, capture.stderr),
             .reject => try judgeReject(&failure, case, status, capture.stderr),
         },
         .abnormal, .timed_out => try failure.note("did not run to completion", .{}),
@@ -436,12 +436,15 @@ fn judgePeek(failure: *harness.Failure, case: Case, status: u8, stderr: []const 
     if (mismatched > listed_mismatches) try failure.note("... {d} more mismatches", .{mismatched - listed_mismatches});
 }
 
-fn judgeTerminate(failure: *harness.Failure, case: Case, status: u8, stderr: []const u8) !void {
+fn judgeTerminate(failure: *harness.Failure, case: Case, status: u8, stdout: []const u8, stderr: []const u8) !void {
     var diagnostics = Diagnostics.init(stderr);
     while (diagnostics.next()) |diagnostic| {
         if (diagnostic.header.isCompileError()) return failure.note("did not compile", .{});
     }
     if (status != case.expect_code.?) try failure.note("expected exit status {d}", .{case.expect_code.?});
+    if (case.expect_stdout) |needle| {
+        if (std.mem.indexOf(u8, stdout, needle) == null) try failure.note("stdout lacks `{s}`", .{needle});
+    }
     if (case.expect_stderr) |needle| {
         if (std.mem.indexOf(u8, stderr, needle) == null) try failure.note("stderr lacks `{s}`", .{needle});
     }

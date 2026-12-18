@@ -1,0 +1,8 @@
+function last(first :: int, n :: int) returns int {
+    var i is first
+    # `i <= n` holds at the largest int, so the step past it must fault.
+    while i <= n do i += 1 {}
+    return i
+}
+
+@print("{last(9_223_372_036_854_775_800, 9_223_372_036_854_775_807)}")

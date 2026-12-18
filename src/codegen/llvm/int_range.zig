@@ -107,21 +107,32 @@ pub const IntRange = struct {
         return self.hi_known and self.hi <= 0;
     }
 
-    /// `a + b`, or the whole of `i64` if either end is open or an endpoint
-    /// computation would overflow.
+    /// `a + b`. An end is open when either operand's is, or when computing it
+    /// would overflow: the checked sum that flows on lies in `i64`, so the
+    /// other end still holds.
     pub fn add(a: IntRange, b: IntRange) IntRange {
         var out = IntRange{ .lo_known = a.lo_known and b.lo_known, .hi_known = a.hi_known and b.hi_known };
-        if (out.lo_known) out.lo = std.math.add(i64, a.lo, b.lo) catch return .unknown();
-        if (out.hi_known) out.hi = std.math.add(i64, a.hi, b.hi) catch return .unknown();
+        if (out.lo_known) out.setLo(std.math.add(i64, a.lo, b.lo) catch null);
+        if (out.hi_known) out.setHi(std.math.add(i64, a.hi, b.hi) catch null);
         if (out.lo_known and out.hi_known and out.lo > out.hi) return .unknown();
         return out;
     }
 
-    /// `a - b`.
+    fn setLo(self: *IntRange, lo: ?i64) void {
+        self.lo_known = lo != null;
+        self.lo = lo orelse std.math.minInt(i64);
+    }
+
+    fn setHi(self: *IntRange, hi: ?i64) void {
+        self.hi_known = hi != null;
+        self.hi = hi orelse std.math.maxInt(i64);
+    }
+
+    /// `a - b`, its ends open as `add`'s are.
     pub fn sub(a: IntRange, b: IntRange) IntRange {
         var out = IntRange{ .lo_known = a.lo_known and b.hi_known, .hi_known = a.hi_known and b.lo_known };
-        if (out.lo_known) out.lo = std.math.sub(i64, a.lo, b.hi) catch return .unknown();
-        if (out.hi_known) out.hi = std.math.sub(i64, a.hi, b.lo) catch return .unknown();
+        if (out.lo_known) out.setLo(std.math.sub(i64, a.lo, b.hi) catch null);
+        if (out.hi_known) out.setHi(std.math.sub(i64, a.hi, b.lo) catch null);
         if (out.lo_known and out.hi_known and out.lo > out.hi) return .unknown();
         return out;
     }
@@ -138,10 +149,11 @@ pub const IntRange = struct {
         return .unknown();
     }
 
-    /// The product of two non-negative ranges: `[0, a.hi * b.hi]`.
+    /// The product of two non-negative ranges: `[0, a.hi * b.hi]`, open above
+    /// when that overflows.
     fn magnitudeProduct(a: IntRange, b: IntRange) IntRange {
         if (!a.hi_known or !b.hi_known) return .{ .lo = 0, .lo_known = true };
-        const hi = std.math.mul(i64, a.hi, b.hi) catch return .unknown();
+        const hi = std.math.mul(i64, a.hi, b.hi) catch return .{ .lo = 0, .lo_known = true };
         return .{ .lo = 0, .lo_known = true, .hi = hi, .hi_known = true };
     }
 
@@ -306,15 +318,21 @@ pub fn arithRange(op: ArithOp, operand_type: HIRType, lhs: IntRange, rhs: IntRan
 /// A wrapping op's range: the exact one when it provably cannot wrap, else
 /// the whole type.
 fn wrappedRange(op: ArithOp, operand_type: HIRType, lhs: IntRange, rhs: IntRange) IntRange {
+    const whole: IntRange = if (operand_type == .Byte) .below(256) else .unknown();
+    const exact = exactWrappingOp(op, operand_type, lhs, rhs) orelse return whole;
+    return arithRange(exact, operand_type, lhs, rhs);
+}
+
+/// The ordinary operation equivalent to a wrapping one over these operands,
+/// if the mathematical result always fits the operand type.
+pub fn exactWrappingOp(op: ArithOp, operand_type: HIRType, lhs: IntRange, rhs: IntRange) ?ArithOp {
     const exact: ArithOp = switch (op) {
         .WrapAdd => .Add,
         .WrapSub => .Sub,
         .WrapMul => .Mul,
         else => unreachable,
     };
-    const whole: IntRange = if (operand_type == .Byte) .below(256) else .unknown();
-    if (!arithCannotOverflow(exact, operand_type, lhs, rhs)) return whole;
-    return arithRange(exact, operand_type, lhs, rhs);
+    return if (arithCannotOverflow(exact, operand_type, lhs, rhs)) exact else null;
 }
 
 /// The divisor `r` when it is an exact positive constant.
@@ -462,6 +480,28 @@ fn boundsOf(r: IntRange, whole: Bounds) Bounds {
     return .{
         .lo = if (r.lo_known) r.lo else whole.lo,
         .hi = if (r.hi_known) r.hi else whole.hi,
+    };
+}
+
+/// What a value `v` of `operand_type` (`int` or `byte`) holds wherever
+/// `v op other` is true, or null when that bounds neither end. `other` need
+/// not be known: nothing exceeds the type's maximum, so `v < other` alone puts
+/// `v` below it, which is what lets `v + 1` go unchecked.
+pub fn compareBound(op: ir.CompareOp, operand_type: HIRType, other: IntRange) ?IntRange {
+    const whole: Bounds = switch (operand_type) {
+        .Int => .{ .lo = std.math.minInt(i64), .hi = std.math.maxInt(i64) },
+        .Byte => .{ .lo = 0, .hi = std.math.maxInt(u8) },
+        else => return null,
+    };
+    const o = boundsOf(other, whole);
+    // A strict compare with the type's own limit is never true.
+    return switch (op) {
+        .Lt => if (o.hi == whole.lo) null else .{ .hi = o.hi - 1, .hi_known = true },
+        .Le => if (o.hi == whole.hi) null else .{ .hi = o.hi, .hi_known = true },
+        .Gt => if (o.lo == whole.hi) null else .{ .lo = o.lo + 1, .lo_known = true },
+        .Ge => if (o.lo == whole.lo) null else .{ .lo = o.lo, .lo_known = true },
+        .Eq => other,
+        .Ne => null,
     };
 }
 

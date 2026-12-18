@@ -494,6 +494,7 @@ const prelude =
     \\declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
     \\declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)
     \\declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)
+    \\declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)
     \\declare { i8, i1 } @llvm.uadd.with.overflow.i8(i8, i8)
     \\declare { i8, i1 } @llvm.usub.with.overflow.i8(i8, i8)
     \\declare { i8, i1 } @llvm.umul.with.overflow.i8(i8, i8)

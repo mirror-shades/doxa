@@ -62,8 +62,11 @@ test "range: an unbounded operand makes the whole result unbounded" {
 
 test "range: an endpoint computation that would overflow widens to the top" {
     const huge = IntRange.below(std.math.maxInt(i64));
-    // `[0, maxInt) + [0, maxInt)` cannot be bounded, so the top wins.
-    try testing.expectEqual(IntRange.unknown(), IntRange.add(huge, huge));
+    // `[0, maxInt) + [0, maxInt)` has no bound above, but a checked sum that
+    // flows on is still not negative.
+    const open = IntRange.add(huge, huge);
+    try testing.expect(open.isNonNegative() and !open.hi_known);
+    try testing.expect(IntRange.mul(huge, huge).isNonNegative() and !IntRange.mul(huge, huge).hi_known);
     // `0 - (maxInt - 1)` *is* representable, so this one keeps its bound.
     const difference = IntRange.sub(IntRange.below(1), huge);
     try testing.expect(difference.lo_known);

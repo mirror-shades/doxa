@@ -1,0 +1,7 @@
+function down(start :: int) returns int {
+    var n is start
+    for i while i < 100 do i += 1 { n -= 1 }
+    return n
+}
+const small is -9223372036854775807 - 1
+@print("{down(small + 99)}\n")
