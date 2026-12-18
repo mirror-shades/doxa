@@ -14,14 +14,45 @@ const Token = struct {
     lexeme: []const u8,
 };
 
+/// Why a block was refused: `at` is the offset in its source.
+pub const Problem = struct { at: usize, message: []const u8 };
+
 const Tokenizer = struct {
     input: []const u8,
+    allocator: std.mem.Allocator,
+    /// Filled by `fail`; null when the caller only needs to know it failed.
+    problem: ?*?Problem,
     i: usize = 0,
     block_comment_depth: usize = 0,
     peeked: ?Token = null,
 
-    fn init(input: []const u8) Tokenizer {
-        return .{ .input = input };
+    fn init(allocator: std.mem.Allocator, input: []const u8, problem: ?*?Problem) Tokenizer {
+        return .{ .input = input, .allocator = allocator, .problem = problem };
+    }
+
+    /// Refuse the block at `at`, a slice of the input.
+    fn fail(self: *Tokenizer, at: []const u8, comptime fmt: []const u8, args: anytype) ErrorList {
+        if (self.problem) |problem| problem.* = .{
+            .at = @intFromPtr(at.ptr) - @intFromPtr(self.input.ptr),
+            .message = try std.fmt.allocPrint(self.allocator, fmt, args),
+        };
+        return error.InlineZigNotValid;
+    }
+
+    /// The next token, where the block may not end.
+    fn require(self: *Tokenizer, comptime expected: []const u8) ErrorList!Token {
+        return (try self.next()) orelse self.fail(self.input[self.input.len..], "expected {s}, but the block ends here", .{expected});
+    }
+
+    fn expect(self: *Tokenizer, kind: TokenKind, lexeme: []const u8) ErrorList!void {
+        const tok = (try self.next()) orelse return self.fail(self.input[self.input.len..], "expected `{s}`, but the block ends here", .{lexeme});
+        if (!tokenIs(tok, kind, lexeme)) return self.fail(tok.lexeme, "expected `{s}`, found `{s}`", .{ lexeme, tok.lexeme });
+    }
+
+    fn expectName(self: *Tokenizer, comptime what: []const u8) ErrorList!Token {
+        const tok = try self.require(what);
+        if (tok.kind != .ident) return self.fail(tok.lexeme, "expected " ++ what ++ ", found `{s}`", .{tok.lexeme});
+        return tok;
     }
 
     const Snapshot = struct { i: usize, block_comment_depth: usize, peeked: ?Token };
@@ -74,10 +105,11 @@ const Tokenizer = struct {
 
             // Block comments (nested)
             if (ch == '/' and next_ch == '*') {
+                const start = self.i;
                 self.i += 2;
                 self.block_comment_depth += 1;
                 while (self.block_comment_depth > 0) {
-                    if (self.i >= s.len) return error.InlineZigNotValid;
+                    if (self.i >= s.len) return self.fail(s[start..], "this comment never ends", .{});
                     const a = s[self.i];
                     const b = if (self.i + 1 < s.len) s[self.i + 1] else 0;
                     if (a == '/' and b == '*') {
@@ -93,6 +125,13 @@ const Tokenizer = struct {
                     self.i += 1;
                 }
                 continue;
+            }
+
+            // A multi-line string's line: everything after `\\` is text.
+            if (ch == '\\' and next_ch == '\\') {
+                const start = self.i;
+                while (self.i < s.len and s[self.i] != '\n') : (self.i += 1) {}
+                return Token{ .kind = .string_lit, .lexeme = s[start..self.i] };
             }
 
             // String literal
@@ -115,7 +154,7 @@ const Tokenizer = struct {
                         return Token{ .kind = .string_lit, .lexeme = s[start..self.i] };
                     }
                 }
-                return error.InlineZigNotValid;
+                return self.fail(s[start..], "this string never ends", .{});
             }
 
             // Character literal (ignore as a single token)
@@ -138,7 +177,7 @@ const Tokenizer = struct {
                         return Token{ .kind = .string_lit, .lexeme = s[start..self.i] };
                     }
                 }
-                return error.InlineZigNotValid;
+                return self.fail(s[start..], "this character literal never ends", .{});
             }
 
             // Two-char symbol
@@ -161,9 +200,9 @@ const Tokenizer = struct {
                 const start = self.i + 2;
                 self.i = start;
                 while (self.i < s.len and s[self.i] != '"') : (self.i += 1) {
-                    if (s[self.i] == '\\' or s[self.i] == '\n') return error.InlineZigNotValid;
+                    if (s[self.i] == '\\' or s[self.i] == '\n') return self.fail(s[start..], "a quoted name cannot hold an escape or a line break", .{});
                 }
-                if (self.i >= s.len) return error.InlineZigNotValid;
+                if (self.i >= s.len) return self.fail(s[start..], "this quoted name never ends", .{});
                 const name = s[start..self.i];
                 self.i += 1;
                 return Token{ .kind = .ident, .lexeme = name };
@@ -233,8 +272,7 @@ fn makeErrorUnionType(allocator: std.mem.Allocator, enum_path: []const u8, paylo
     return .{ .base = .Union, .union_type = union_type, .is_mutable = false };
 }
 
-/// Which side of an inline-Zig signature a type is being parsed for. Named so
-/// the slice parser and the top-level type parser share one enum type.
+/// Which side of an inline-Zig signature a type is being parsed for.
 const TypeWhich = enum { param, ret };
 
 /// Parse the remainder of a `[]const <element>` type. The opening `[` has
@@ -243,13 +281,13 @@ const TypeWhich = enum { param, ret };
 /// the injected `DoxaByte` marker so the two are unambiguous; `tetra[]` is
 /// `[]const bool`, and nesting is unbounded (`int[][]` is
 /// `[]const []const i64`).
-fn parseSliceAfterOpen(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhich) ErrorList!ast.TypeInfo {
-    const close = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(close, .symbol, "]")) return error.InlineZigNotValid;
-    const kw_const = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(kw_const, .ident, "const")) return error.InlineZigNotValid;
+fn parseSliceAfterOpen(allocator: std.mem.Allocator, ts: *Tokenizer) ErrorList!ast.TypeInfo {
+    const close = (try ts.next()) orelse return error.UnsupportedType;
+    if (!tokenIs(close, .symbol, "]")) return error.UnsupportedType;
+    const kw_const = (try ts.next()) orelse return error.UnsupportedType;
+    if (!tokenIs(kw_const, .ident, "const")) return error.UnsupportedType;
 
-    const elem = (try ts.next()) orelse return error.InlineZigNotValid;
+    const elem = (try ts.next()) orelse return error.UnsupportedType;
     if (elem.kind == .ident) {
         if (std.mem.eql(u8, elem.lexeme, "u8")) return .{ .base = .String, .is_mutable = false };
         if (std.mem.eql(u8, elem.lexeme, "DoxaByte")) return makeArrayType(allocator, .{ .base = .Byte, .is_mutable = false });
@@ -262,30 +300,24 @@ fn parseSliceAfterOpen(allocator: std.mem.Allocator, ts: *Tokenizer, which: Type
         }
     }
     if (elem.kind == .symbol and std.mem.eql(u8, elem.lexeme, "[")) {
-        const inner = try parseSliceAfterOpen(allocator, ts, which);
+        const inner = try parseSliceAfterOpen(allocator, ts);
         return makeArrayType(allocator, inner);
     }
 
-    return switch (which) {
-        .param => error.InvalidParamType,
-        .ret => error.InvalidReturnType,
-    };
+    return error.UnsupportedType;
 }
 
+/// `error.UnsupportedType` when the type cannot cross, which `parseType`
+/// reports.
 fn parseAllowedType(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhich) ErrorList!ast.TypeInfo {
-    const tok_opt = try ts.next();
-    if (tok_opt == null) switch (which) {
-        .param => return error.InvalidParamType,
-        .ret => return error.InvalidReturnType,
-    };
-    const tok = tok_opt.?;
+    const tok = (try ts.next()) orelse return error.UnsupportedType;
 
     if (tok.kind == .ident) {
         if (std.mem.eql(u8, tok.lexeme, "i64")) return .{ .base = .Int, .is_mutable = false };
         if (std.mem.eql(u8, tok.lexeme, "f64")) return .{ .base = .Float, .is_mutable = false };
         if (std.mem.eql(u8, tok.lexeme, "u8")) return .{ .base = .Byte, .is_mutable = false };
         if (std.mem.eql(u8, tok.lexeme, "bool")) return .{ .base = .Tetra, .is_mutable = false };
-        if (std.mem.eql(u8, tok.lexeme, "void")) return .{ .base = .Nothing, .is_mutable = false };
+        if (std.mem.eql(u8, tok.lexeme, "void") and which == .ret) return .{ .base = .Nothing, .is_mutable = false };
         // A Doxa enum crosses as its `i64` discriminant. The spelling
         // `DoxaEnum_<name>` carries the enum identity; the wrapper injects a
         // matching `const DoxaEnum_<name> = i64;`. The type is `.Enum` (not
@@ -308,10 +340,11 @@ fn parseAllowedType(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhi
         // set named after the enum so the body returns `error.<Variant>`. Only a
         // return may be fallible.
         if (std.mem.startsWith(u8, tok.lexeme, "DoxaError_")) {
-            if (which != .ret) return error.InvalidParamType;
-            const bang = (try ts.next()) orelse return error.InvalidReturnType;
-            if (!tokenIs(bang, .symbol, "!")) return error.InvalidReturnType;
+            if (which != .ret) return error.UnsupportedType;
+            const bang = (try ts.next()) orelse return error.UnsupportedType;
+            if (!tokenIs(bang, .symbol, "!")) return error.UnsupportedType;
             const payload = try parseAllowedType(allocator, ts, .ret);
+            if (payload.base == .Union) return error.UnsupportedType;
             return try makeErrorUnionType(allocator, tok.lexeme["DoxaError_".len..], payload);
         }
     }
@@ -319,13 +352,72 @@ fn parseAllowedType(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhi
     // Slice types: `string` (`[]const u8`), `byte[]` (`[]const DoxaByte`),
     // `int[]`/`float[]`/`tetra[]`/`string[]`, and nested forms like `int[][]`.
     if (tok.kind == .symbol and std.mem.eql(u8, tok.lexeme, "[")) {
-        return parseSliceAfterOpen(allocator, ts, which);
+        return parseSliceAfterOpen(allocator, ts);
     }
 
-    return switch (which) {
-        .param => error.InvalidParamType,
-        .ret => error.InvalidReturnType,
+    return error.UnsupportedType;
+}
+
+/// A signature's type, or a report of why the one written cannot cross. No
+/// token is peeked: the type follows a `:` or the `)` of the parameters.
+fn parseType(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhich) ErrorList!ast.TypeInfo {
+    const start = ts.save();
+    return parseAllowedType(allocator, ts, which) catch |err| switch (err) {
+        error.UnsupportedType => {
+            ts.restore(start);
+            return refuseType(ts, which);
+        },
+        else => return err,
     };
+}
+
+fn refuseType(ts: *Tokenizer, which: TypeWhich) ErrorList {
+    const from = ts.i;
+    var end = ts.i;
+    var depth: usize = 0;
+    var first: ?Token = null;
+    var after_error = false;
+    while (try ts.next()) |tok| {
+        if (tok.kind == .symbol and tok.lexeme.len == 1) switch (tok.lexeme[0]) {
+            // An error set's or a struct's braces are part of a result's
+            // type; any other `{` opens the body.
+            '{' => if (depth == 0 and which == .ret and !after_error) break else {
+                depth += 1;
+            },
+            '(', '[' => depth += 1,
+            ')', ']', '}' => if (depth == 0) break else {
+                depth -= 1;
+            },
+            ',', '=', ';' => if (depth == 0) break,
+            else => {},
+        };
+        after_error = tokenIs(tok, .ident, "error") or tokenIs(tok, .ident, "struct");
+        if (first == null) first = tok;
+        end = ts.i;
+    }
+    const text = std.mem.trim(u8, ts.input[from..end], &std.ascii.whitespace);
+    const side = if (which == .param) "parameter" else "return";
+    if (text.len == 0) return ts.fail(text, "expected a {s} type", .{side});
+    if (which == .ret) for ([_][]const u8{ "callconv", "align", "linksection", "addrspace" }) |modifier| {
+        if (tokenIs(first.?, .ident, modifier)) return ts.fail(text, "an exported function cannot have `{s}`", .{modifier});
+    };
+    return ts.fail(text, "{s} type `{s}` cannot cross between Doxa and Zig{s}", .{ side, text, typeHint(text, which) });
+}
+
+/// What to write instead of a type that cannot cross, where that is known.
+fn typeHint(text: []const u8, which: TypeWhich) []const u8 {
+    if (std.mem.indexOfScalar(u8, text, '!') != null) {
+        if (which == .param) return ": only a result can fail";
+        return if (std.mem.startsWith(u8, text, "DoxaError_")) "" else ": name its errors with a Doxa enum, as `DoxaError_<enum>!T`";
+    }
+    if (text[0] == '[') return ": an array is `[]const T`, where T is `i64`, `f64`, `bool`, `DoxaByte`, `[]const u8`, a `DoxaEnum_<name>` or another such array";
+    for ([_][]const u8{ "i8", "i16", "i32", "u16", "u32", "u64", "isize", "usize", "c_int", "c_uint", "c_long" }) |int| {
+        if (std.mem.eql(u8, text, int)) return ": use `i64`";
+    }
+    for ([_][]const u8{ "f16", "f32", "f80", "f128" }) |float| {
+        if (std.mem.eql(u8, text, float)) return ": use `f64`";
+    }
+    return "";
 }
 
 fn isFnQualifier(tok: Token) bool {
@@ -341,41 +433,34 @@ fn parseTopLevelImportConst(ts: *Tokenizer) ErrorList!void {
     // Grammar (strict):
     //   const IDENT = @import("...") ;
     //   const IDENT = @cImport( ... ) ;
-    const kw = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(kw, .ident, "const")) return error.InlineZigNotValid;
+    try ts.expect(.ident, "const");
+    const name = try ts.expectName("a name");
+    try ts.expect(.symbol, "=");
 
-    const name = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (name.kind != .ident) return error.InlineZigNotValid;
-
-    const eq = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(eq, .symbol, "=")) return error.InlineZigNotValid;
-
-    const builtin = (try ts.next()) orelse return error.InlineZigNotValid;
+    const builtin = try ts.require("`@import`");
     if (tokenIs(builtin, .ident, "@cImport")) return parseCImportRest(ts);
-    if (!tokenIs(builtin, .ident, "@import")) return error.InlineZigNotValid;
+    if (!tokenIs(builtin, .ident, "@import")) return refuseTopLevel(ts, name);
+    try ts.expect(.symbol, "(");
+    const path = try ts.require("a path string");
+    if (path.kind != .string_lit or !std.mem.startsWith(u8, path.lexeme, "\"")) {
+        return ts.fail(path.lexeme, "expected a path string, found `{s}`", .{path.lexeme});
+    }
+    try ts.expect(.symbol, ")");
+    try ts.expect(.symbol, ";");
+}
 
-    const lparen = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(lparen, .symbol, "(")) return error.InlineZigNotValid;
-
-    const path = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (path.kind != .string_lit or !std.mem.startsWith(u8, path.lexeme, "\"")) return error.InlineZigNotValid;
-
-    const rparen = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(rparen, .symbol, ")")) return error.InlineZigNotValid;
-
-    const semi = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(semi, .symbol, ";")) return error.InlineZigNotValid;
+fn refuseTopLevel(ts: *Tokenizer, at: Token) ErrorList {
+    return ts.fail(at.lexeme, "a `zig` block's top level holds only functions and `const X = @import(...)` or `@cImport(...)`; put other declarations in a function or an imported `.zig` file", .{});
 }
 
 /// The rest of `const IDENT = @cImport( ... );` after `@cImport`: a C import
 /// (`docs/zig.md`), whose body Zig checks. Its parentheses and braces balance
 /// in valid Zig, and a `)` or `}` inside a string literal is a single token.
 fn parseCImportRest(ts: *Tokenizer) ErrorList!void {
-    const lparen = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(lparen, .symbol, "(")) return error.InlineZigNotValid;
+    try ts.expect(.symbol, "(");
     var depth: usize = 1;
     while (depth > 0) {
-        const t = (try ts.next()) orelse return error.InlineZigNotValid;
+        const t = try ts.require("`)`");
         if (t.kind != .symbol or t.lexeme.len != 1) continue;
         switch (t.lexeme[0]) {
             '(', '{' => depth += 1,
@@ -383,28 +468,16 @@ fn parseCImportRest(ts: *Tokenizer) ErrorList!void {
             else => {},
         }
     }
-    const semi = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(semi, .symbol, ";")) return error.InlineZigNotValid;
+    try ts.expect(.symbol, ";");
 }
 
 fn parseTopLevelFnSig(allocator: std.mem.Allocator, ts: *Tokenizer) ErrorList!ast.ZigFnSig {
     // Grammar (restricted):
     //   (pub|export|inline|noinline|extern)* fn IDENT "(" (IDENT ":" AllowedType ("," IDENT ":" AllowedType)*)? ")" AllowedType "{"
     // Note: requires a body (`{ ... }`) per docs/inline.md.
-    while (true) {
-        const t = (try ts.peek()) orelse return error.InlineZigNotValid;
-        if (!isFnQualifier(t)) break;
-        _ = try ts.next();
-    }
-
-    const kw_fn = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(kw_fn, .ident, "fn")) return error.InlineZigNotValid;
-
-    const name = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (name.kind != .ident) return error.InlineZigNotValid;
-
-    const lparen = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(lparen, .symbol, "(")) return error.InlineZigNotValid;
+    _ = try skipFnQualifiers(ts);
+    const name = try ts.expectName("a function name");
+    try ts.expect(.symbol, "(");
 
     var param_types = std.array_list.Managed(ast.TypeInfo).init(allocator);
     errdefer {
@@ -413,42 +486,30 @@ fn parseTopLevelFnSig(allocator: std.mem.Allocator, ts: *Tokenizer) ErrorList!as
     }
 
     while (true) {
-        const t = (try ts.peek()) orelse return error.InlineZigNotValid;
-        if (tokenIs(t, .symbol, ")")) {
-            _ = try ts.next();
-            break;
+        const param_name = try ts.require("a parameter name or `)`");
+        if (tokenIs(param_name, .symbol, ")")) break; // none, or a trailing comma
+        if (param_name.kind != .ident) return ts.fail(param_name.lexeme, "expected a parameter name, found `{s}`", .{param_name.lexeme});
+        for ([_][]const u8{ "comptime", "noalias" }) |modifier| {
+            if (tokenIs(param_name, .ident, modifier)) {
+                return ts.fail(param_name.lexeme, "an exported function cannot have a `{s}` parameter: Doxa passes its arguments at run time", .{modifier});
+            }
         }
+        try ts.expect(.symbol, ":");
+        try param_types.append(try parseType(allocator, ts, .param));
 
-        const param_name = (try ts.next()) orelse return error.InlineZigNotValid;
-        if (param_name.kind != .ident) return error.InlineZigNotValid;
-
-        const colon = (try ts.next()) orelse return error.InlineZigNotValid;
-        if (!tokenIs(colon, .symbol, ":")) return error.InlineZigNotValid;
-
-        const ti = try parseAllowedType(allocator, ts, .param);
-        try param_types.append(ti);
-
-        // TODO: support defaults and extra param modifiers
-        const after = (try ts.peek()) orelse return error.InlineZigNotValid;
-        if (tokenIs(after, .symbol, "=")) return error.InlineZigNotValid;
-
-        if (tokenIs(after, .symbol, ",")) {
-            _ = try ts.next();
-            continue; // allow trailing comma before ')'
-        }
-        if (tokenIs(after, .symbol, ")")) {
-            _ = try ts.next();
-            break;
-        }
-        return error.InlineZigNotValid;
+        const after = try ts.require("`,` or `)`");
+        if (tokenIs(after, .symbol, ",")) continue;
+        if (tokenIs(after, .symbol, ")")) break;
+        if (tokenIs(after, .symbol, "=")) return ts.fail(after.lexeme, "a Zig parameter cannot have a default value: a Doxa call passes every argument", .{});
+        return ts.fail(after.lexeme, "expected `,` or `)`, found `{s}`", .{after.lexeme});
     }
 
-    var ret_ti = try parseAllowedType(allocator, ts, .ret);
+    var ret_ti = try parseType(allocator, ts, .ret);
     errdefer ret_ti.deinit(allocator);
 
-    // Require function body
-    const body = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(body, .symbol, "{")) return error.InlineZigNotValid;
+    const body = try ts.require("the function's body");
+    if (tokenIs(body, .symbol, ";")) return ts.fail(body.lexeme, "an exported function needs a body", .{});
+    if (!tokenIs(body, .symbol, "{")) return ts.fail(body.lexeme, "expected the function's body, found `{s}`", .{body.lexeme});
 
     return ast.ZigFnSig{
         .name = try allocator.dupe(u8, name.lexeme),
@@ -457,29 +518,28 @@ fn parseTopLevelFnSig(allocator: std.mem.Allocator, ts: *Tokenizer) ErrorList!as
     };
 }
 
-fn skipTopLevelFnHeader(ts: *Tokenizer) ErrorList!void {
-    // Consume remaining qualifiers (public, inline, noinline, extern)
+/// Past a function's qualifiers and its `fn`. True when one is `extern`.
+fn skipFnQualifiers(ts: *Tokenizer) ErrorList!bool {
+    var is_extern = false;
     while (true) {
-        const t = (try ts.peek()) orelse return error.InlineZigNotValid;
-        if (!isFnQualifier(t)) break;
-        _ = try ts.next();
+        const t = try ts.require("`fn`");
+        if (tokenIs(t, .ident, "fn")) return is_extern;
+        if (!isFnQualifier(t)) return refuseTopLevel(ts, t);
+        if (tokenIs(t, .ident, "extern")) is_extern = true;
     }
+}
 
-    // fn
-    const kw_fn = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(kw_fn, .ident, "fn")) return error.InlineZigNotValid;
-
-    // name
-    _ = (try ts.next()) orelse return error.InlineZigNotValid;
-
-    // (
-    const open = (try ts.next()) orelse return error.InlineZigNotValid;
-    if (!tokenIs(open, .symbol, "(")) return error.InlineZigNotValid;
+/// Past a helper function's header, through the `{` that opens its body.
+/// False when it has none: an `extern fn` declaration, which its `;` ends.
+fn skipTopLevelFnHeader(ts: *Tokenizer) ErrorList!bool {
+    const is_extern = try skipFnQualifiers(ts);
+    _ = try ts.expectName("a function name");
+    try ts.expect(.symbol, "(");
 
     // skip parameter list
     var parens: usize = 1;
     while (parens > 0) {
-        const t = (try ts.next()) orelse return error.InlineZigNotValid;
+        const t = try ts.require("`)`");
         if (t.kind == .symbol) {
             if (std.mem.eql(u8, t.lexeme, "(")) parens += 1;
             if (std.mem.eql(u8, t.lexeme, ")")) parens -= 1;
@@ -492,19 +552,23 @@ fn skipTopLevelFnHeader(ts: *Tokenizer) ErrorList!void {
     // fails validation with `InlineZigNotValid`.
     var prev_is_error = false;
     while (true) {
-        const t = (try ts.next()) orelse return error.InlineZigNotValid;
+        const t = try ts.require("the function's body");
+        if (tokenIs(t, .symbol, ";")) {
+            if (is_extern) return false;
+            return ts.fail(t.lexeme, "only an `extern fn` can have no body", .{});
+        }
         if (tokenIs(t, .symbol, "{")) {
             if (prev_is_error) {
                 var inner: usize = 1;
                 while (inner > 0) {
-                    const it = (try ts.next()) orelse return error.InlineZigNotValid;
+                    const it = try ts.require("`}`");
                     if (tokenIs(it, .symbol, "{")) inner += 1;
                     if (tokenIs(it, .symbol, "}")) inner -= 1;
                 }
                 prev_is_error = false;
                 continue;
             }
-            break;
+            return true;
         }
         prev_is_error = tokenIs(t, .ident, "error");
     }
@@ -550,7 +614,7 @@ fn skipDeclLenient(ts: *Tokenizer) ErrorList!void {
                     if (prev_is_error) {
                         var inner: usize = 1;
                         while (inner > 0) {
-                            const it = (try ts.next()) orelse return error.InlineZigNotValid;
+                            const it = try ts.require("`}`");
                             if (it.kind == .symbol and std.mem.eql(u8, it.lexeme, "{")) inner += 1;
                             if (it.kind == .symbol and std.mem.eql(u8, it.lexeme, "}")) inner -= 1;
                         }
@@ -574,11 +638,9 @@ fn skipDeclLenient(ts: *Tokenizer) ErrorList!void {
     }
 }
 
-fn validateAndExtract(allocator: std.mem.Allocator, input: []const u8, lenient: bool) ErrorList![]ast.ZigFnSig {
-    const trimmed = std.mem.trim(u8, input, " \t\n");
-    if (trimmed.len == 0) return error.EmptyInput;
-
-    var ts = Tokenizer.init(trimmed);
+fn validateAndExtract(allocator: std.mem.Allocator, input: []const u8, lenient: bool, problem: ?*?Problem) ErrorList![]ast.ZigFnSig {
+    var ts = Tokenizer.init(allocator, input, problem);
+    if (std.mem.trim(u8, input, &std.ascii.whitespace).len == 0) return ts.fail(input, "a `zig` block cannot be empty", .{});
 
     // Strict (inline blocks, docs/zig.md):
     // - Top-level: only `const X = @import("...");` and `fn ... { ... }` (plus comments/blank lines).
@@ -613,7 +675,7 @@ fn validateAndExtract(allocator: std.mem.Allocator, input: []const u8, lenient: 
                     _ = try ts.next();
                     continue;
                 }
-                return error.InlineZigNotValid;
+                return ts.fail(tok.lexeme, "this `}}` closes nothing", .{});
             }
             depth -= 1;
             _ = try ts.next();
@@ -655,16 +717,16 @@ fn validateAndExtract(allocator: std.mem.Allocator, input: []const u8, lenient: 
                 const sig = try parseTopLevelFnSig(allocator, &ts);
                 try out.append(sig);
             } else {
-                try skipTopLevelFnHeader(&ts);
+                if (!try skipTopLevelFnHeader(&ts)) continue;
             }
             depth = 1;
             continue;
         }
 
-        return error.InlineZigNotValid;
+        return refuseTopLevel(&ts, tok);
     }
 
-    if (depth != 0 and !lenient) return error.InlineZigNotValid;
+    if (depth != 0 and !lenient) return ts.fail(input[input.len..], "expected `}}`, but the block ends here", .{});
 
     return try out.toOwnedSlice();
 }
@@ -682,7 +744,7 @@ pub fn doxaEnumSpellings(allocator: std.mem.Allocator, source: []const u8) Error
 pub fn fileImports(allocator: std.mem.Allocator, source: []const u8) ErrorList![]const []const u8 {
     var spellings = std.array_list.Managed([]const u8).init(allocator);
     errdefer spellings.deinit();
-    var ts = Tokenizer.init(source);
+    var ts = Tokenizer.init(allocator, source, null);
     while (try ts.next()) |tok| {
         if (!tokenIs(tok, .ident, "@import")) continue;
         const open = (try ts.next()) orelse break;
@@ -701,7 +763,7 @@ pub fn fileImports(allocator: std.mem.Allocator, source: []const u8) ErrorList![
 fn spellingsWithPrefix(allocator: std.mem.Allocator, source: []const u8, prefix: []const u8) ErrorList![]const []const u8 {
     var spellings = std.array_list.Managed([]const u8).init(allocator);
     errdefer spellings.deinit();
-    var ts = Tokenizer.init(source);
+    var ts = Tokenizer.init(allocator, source, null);
     while (try ts.next()) |tok| {
         if (tok.kind != .ident or !std.mem.startsWith(u8, tok.lexeme, prefix)) continue;
         for (spellings.items) |seen| {
@@ -711,6 +773,8 @@ fn spellingsWithPrefix(allocator: std.mem.Allocator, source: []const u8, prefix:
     return spellings.toOwnedSlice();
 }
 
-pub fn sanitizeAndExtract(allocator: std.mem.Allocator, input: []const u8, lenient: bool) ErrorList![]ast.ZigFnSig {
-    return try validateAndExtract(allocator, input, lenient);
+/// The signatures `input` exports. On `error.InlineZigNotValid`, `problem`
+/// says why and where, when given.
+pub fn sanitizeAndExtract(allocator: std.mem.Allocator, input: []const u8, lenient: bool, problem: ?*?Problem) ErrorList![]ast.ZigFnSig {
+    return try validateAndExtract(allocator, input, lenient, problem);
 }

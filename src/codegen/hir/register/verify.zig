@@ -693,6 +693,12 @@ const Verifier = struct {
                 if (t.Array.size == null) {
                     if (a.length) |len| try self.expectDoxa(len, .Int);
                 } else if (a.length != null) return self.fail("array.new of a fixed array takes no length", .{});
+                if (a.fill) |fill| {
+                    var element = t;
+                    while (element == .Array and element.Array.size != null) element = element.Array.element.*;
+                    if (t.Array.size == null) return self.fail("array.new of a dynamic array takes no fill", .{});
+                    try self.expectDoxa(fill, element);
+                }
             },
             .array_from_fixed => |a| {
                 try self.expectArena(a.arena);

@@ -8,35 +8,26 @@ const Error = @import("../function.zig").Error;
 const HIRType = ir.HIRType;
 const ValueId = ir.ValueId;
 
-/// A fixed array of a struct with a descriptor holds pointers, each to a
-/// zeroed struct of its own, registered in `arena`.
-/// Nested fixed arrays are inline, so the struct pointers of every
-/// dimension are one contiguous run.
-pub fn defaultStructs(self: *FunctionEmitter, buffer: []const u8, arena: []const u8, ty: HIRType) Error!void {
+/// Give each pointer element of the fixed array at `buffer` its own copy of
+/// `fill`, in `arena`. Structs with a descriptor and dynamic arrays are held
+/// by pointer; a struct without `fill` starts zeroed.
+/// Nested fixed arrays are inline, so the pointers of every dimension are one
+/// contiguous run.
+pub fn fillFixed(self: *FunctionEmitter, buffer: []const u8, arena: []const u8, ty: HIRType, fill: ?[]const u8) Error!void {
     var count: u64 = 1;
     var cursor = ty;
     while (cursor == .Array and cursor.Array.size != null) : (cursor = cursor.Array.element.*) count *= cursor.Array.size.?;
-    if (cursor != .Struct or self.e.layout.isFlat(cursor.Struct)) return;
-    const template = try defaultStruct(self, arena, cursor.Struct);
-    try self.line("call void @doxa_fixed_structs_default(ptr {s}, ptr {s}, i64 {d}, ptr {s})", .{ arena, buffer, count, template });
-}
-
-/// A struct's default value, built in `arena`: zero for a scalar, `""`
-/// for a string, and `nothing` boxed for a union or group field — the
-/// member a declaration without an initializer holds.
-pub fn defaultStruct(self: *FunctionEmitter, arena: []const u8, id: ir.StructId) Error![]const u8 {
-    const field_types = self.e.layout.struct_fields[id];
-    const object = try zeroedStruct(self, arena, id);
-    for (field_types, 0..) |t, i| {
-        if (!t.isBoxed()) continue;
-        const header = try self.e.boxHeader(t);
-        const index = boxes.memberIndex(self, t, .Nothing) catch return self.e.faultf("a {s} field without `nothing` has no default", .{@tagName(t)});
-        const cell = try self.tmp("call ptr @doxa_scope_alloc(ptr {s}, i64 24, i64 8)", .{arena});
-        try self.line("store %DoxaValue {{ i32 {d}, i32 {d}, i64 0, i64 0 }}, ptr {s}", .{ @intFromEnum(rt.DoxaTag.Nothing), header | index, cell });
-        const bits = try self.tmp("ptrtoint ptr {s} to i64", .{cell});
-        try self.line("store i64 {s}, ptr {s}", .{ bits, try fieldPtr(self, object, id, layout.fieldOffset(field_types, @intCast(i))) });
+    switch (cursor) {
+        .Struct => |id| {
+            if (self.e.layout.isFlat(id)) return;
+            const template = fill orelse try zeroedStruct(self, arena, id);
+            try self.line("call void @doxa_fixed_structs_default(ptr {s}, ptr {s}, i64 {d}, ptr {s})", .{ arena, buffer, count, template });
+        },
+        .Array => if (fill) |template| {
+            try self.line("call void @doxa_fixed_arrays_default(ptr {s}, ptr {s}, i64 {d}, ptr {s})", .{ arena, buffer, count, template });
+        },
+        else => if (fill != null) return self.e.faultf("fills a fixed array of {s}", .{@tagName(cursor)}),
     }
-    return object;
 }
 
 /// A zeroed struct in `arena`. A described struct comes from the runtime

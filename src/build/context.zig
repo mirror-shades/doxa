@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const ArtifactCache = @import("../utils/artifact_cache.zig").ArtifactCache;
+const shared_file = @import("../utils/shared_file.zig");
 const MemoryManager = @import("../utils/memory.zig").MemoryManager;
 const Profiler = @import("../utils/profiler.zig").Profiler;
 const Reporting = @import("../utils/reporting.zig");
@@ -42,6 +43,9 @@ pub const Build = struct {
     target_arg: []u8,
     native_cpu_key: NativeCpuKey,
     artifacts: ArtifactCache,
+    /// Held from the first file named after `stem` until the binary is built
+    /// and, for `doxa run`, started.
+    outputs: shared_file.Lock,
     obj_ext: []const u8,
 
     pub fn init(
@@ -92,6 +96,7 @@ pub const Build = struct {
             .target_arg = undefined,
             .native_cpu_key = undefined,
             .artifacts = undefined,
+            .outputs = undefined,
             .obj_ext = undefined,
         };
         errdefer build.paths_arena.deinit();
@@ -129,11 +134,13 @@ pub const Build = struct {
         defer allocator.free(artifacts_dir);
         build.artifacts = try ArtifactCache.init(io, allocator, artifacts_dir);
         errdefer build.artifacts.deinit();
+        build.outputs = try shared_file.Lock.acquire(io, allocator, build.cache_dir, build.stem);
 
         return build;
     }
 
     pub fn deinit(self: *Build) void {
+        self.outputs.release(self.io);
         self.artifacts.deinit();
         self.allocator.free(self.target_arg);
         self.allocator.free(self.toolchain);

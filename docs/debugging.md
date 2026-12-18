@@ -59,8 +59,8 @@ What a debugger sees:
   struct is its fields, each at the offset the runtime lays it at; a
   union or group is its box. A fixed array expands element by element. A
   dynamic array points at its header: `len` is its length and `data` points at
-  its elements, so view `data` as an array of `len` to browse them. A function value is a
-  pointer to its signature, and each function's own signature is described.
+  its elements, so view `data` as an array of `len` to browse them. Each
+  function's own signature is described.
 - **Optimized builds** (`--opt=1..3`) keep what survives optimization. That is
   the usual optimized-debugging experience: a statement the optimizer merged
   away has no stop of its own, and a value it folded away has no name.

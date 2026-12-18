@@ -5,6 +5,7 @@ const Reporting = @import("../../utils/reporting.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const ErrorCode = @import("../../utils/errors.zig").ErrorCode;
 const ErrorList = @import("../../utils/errors.zig").ErrorList;
+const type_ops = @import("type_ops.zig");
 const StructTable = @import("../../common/struct_table.zig").StructTable;
 const GroupTable = @import("../../common/group_table.zig").GroupTable;
 const Types = @import("../../types/types.zig");
@@ -728,6 +729,7 @@ pub fn subtractTypeFromUnion(self: *SemanticAnalyzer, union_type_info: *const as
 /// `[65, 66]` under `byte[]` holds bytes, and a literal initializing an
 /// `int[3]` is laid out fixed — codegen reads all of it from the literal.
 fn contextualizeArrayLiteral(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, actual: *ast.TypeInfo, elements: []const *ast.Expr, span: ast.SourceSpan) infer_type.SemanticError!void {
+    if (!try type_ops.checkLiteralLength(self, expected, elements.len, span.location)) return;
     if (expected.array_type) |element_type| {
         for (elements) |element| {
             const element_actual = try infer_type.inferTypeFromExpr(self, element);
@@ -851,13 +853,12 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
         return;
     }
 
-    if (expected.base == .Array and actual.base == .Array and
-        expected.array_storage == .fixed and actual.array_storage == .fixed and
-        expected.array_size != actual.array_size)
-    {
-        self.reporter.reportCompileError(span.location, ErrorCode.TYPE_MISMATCH, "Array length mismatch: expected {d}, got {d}", .{ expected.array_size.?, actual.array_size.? });
-        self.fatal_error = true;
-        return;
+    if (expected.base == .Array and actual.base == .Array) {
+        if (type_ops.knownLength(expected)) |want| if (type_ops.knownLength(actual)) |got| if (want != got) {
+            self.reporter.reportCompileError(span.location, ErrorCode.TYPE_MISMATCH, "Array length mismatch: expected {d}, got {d}", .{ want, got });
+            self.fatal_error = true;
+            return;
+        };
     }
 
     // ── Phase 4: Non-union structural equality + implicit conversions ──

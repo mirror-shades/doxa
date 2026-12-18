@@ -1,0 +1,3 @@
+# A condition does not call the function it names (B3).
+function ready() returns tetra { return true }
+if ready then @print("yes\n")

@@ -1,0 +1,3 @@
+zig Z {
+    const limit = 5;
+}

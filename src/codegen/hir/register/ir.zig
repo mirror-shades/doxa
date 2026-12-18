@@ -232,7 +232,10 @@ pub const Op = union(enum) {
     // An element or field store keeps the value as given: lowering places a
     // heap value in the container's arena first (`arena_of`), a `clone` or
     // a `rehome` there.
-    array_new: struct { arena: ValueId, length: ?ValueId },
+    /// `fill`: what each innermost element of a fixed array starts as, copied
+    /// per element; null where zeroed storage already is that value, or where
+    /// every element is about to be stored.
+    array_new: struct { arena: ValueId, length: ?ValueId, fill: ?ValueId = null },
     array_from_fixed: ArenaOperand,
     array_range: struct { arena: ValueId, start: ValueId, end: ValueId },
     array_get: struct { array: ValueId, index: ValueId },
@@ -468,6 +471,9 @@ pub const Signature = struct {
     params: []const Type,
     roles: []const ParamRole,
     ret: HIRType,
+    /// The member of `ret` that is a fallible Zig function's error: its
+    /// payload may be an enum too.
+    zig_error: ?HIRType = null,
 
     pub fn callerArena(self: Signature) ?u32 {
         for (self.roles, 0..) |role, i| {

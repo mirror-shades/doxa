@@ -1,0 +1,4 @@
+# A `var` holds a value, and a function is not one (B3).
+function f() returns int { return 1 }
+var x is f
+@print("{x}\n")

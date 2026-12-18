@@ -12,6 +12,16 @@ const inline_zig_compiler = @import("../src/inline_zig/compiler.zig");
 const module_graph = @import("../src/module/graph.zig");
 const ModuleLoader = @import("../src/module/loader.zig").ModuleLoader;
 
+/// `src` is refused where `at` begins, with a message that starts `message`.
+fn expectRefused(src: []const u8, at: []const u8, message: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var problem: ?inline_zig.Problem = null;
+    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(arena.allocator(), src, false, &problem));
+    try testing.expectEqual(std.mem.indexOf(u8, src, at).?, problem.?.at);
+    try testing.expectStringStartsWith(problem.?.message, message);
+}
+
 test "inline zig: accepts import consts and function bodies" {
     const src =
         \\const std = @import("std");
@@ -21,7 +31,7 @@ test "inline zig: accepts import consts and function bodies" {
         \\}
     ;
 
-    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false);
+    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false, null);
     defer {
         for (sigs) |sig| {
             testing.allocator.free(sig.name);
@@ -49,7 +59,7 @@ test "inline zig: accepts multiline signatures" {
         \\}
     ;
 
-    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false);
+    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false, null);
     defer {
         for (sigs) |sig| {
             testing.allocator.free(sig.name);
@@ -68,17 +78,17 @@ test "inline zig: accepts multiline signatures" {
 
 test "inline zig: rejects non-import const at top level" {
     const src = "const x = 123;";
-    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false));
+    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false, null));
 }
 
 test "inline zig: rejects invalid parameter type on pub fn" {
     const src = "pub fn bad(x: i32) i64 { _ = x; return 0; }";
-    try testing.expectError(error.InvalidParamType, inline_zig.sanitizeAndExtract(testing.allocator, src, false));
+    try expectRefused(src, "i32) i64", "parameter type `i32` cannot cross between Doxa and Zig: use `i64`");
 }
 
 test "inline zig: rejects invalid return type on pub fn" {
     const src = "pub fn bad(x: i64) i32 { _ = x; return 0; }";
-    try testing.expectError(error.InvalidReturnType, inline_zig.sanitizeAndExtract(testing.allocator, src, false));
+    try expectRefused(src, "i32 {", "return type `i32` cannot cross between Doxa and Zig: use `i64`");
 }
 
 test "inline zig: rejects pub const struct at top level" {
@@ -86,12 +96,24 @@ test "inline zig: rejects pub const struct at top level" {
         \\pub const S = struct { x: i64 };
         \\pub fn f() i64 { return 1; }
     ;
-    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false));
+    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false, null));
 }
 
-test "inline zig: rejects extern declarations without bodies" {
-    const src = "extern fn f(x: i64) i64;";
-    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false));
+test "inline zig: an extern declaration ends at its semicolon" {
+    const src =
+        \\extern fn puts(s: [*:0]const u8) callconv(.c) c_int;
+        \\pub fn f() i64 { return 1; }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const sigs = try inline_zig.sanitizeAndExtract(arena.allocator(), src, false, null);
+    try testing.expectEqual(@as(usize, 1), sigs.len);
+    try testing.expectEqualStrings("f", sigs[0].name);
+}
+
+test "inline zig: refuses other functions without bodies" {
+    try expectRefused("fn f() i64;", ";", "only an `extern fn` can have no body");
+    try expectRefused("pub extern fn f() i64;", ";", "an exported function needs a body");
 }
 
 test "inline zig: parses 1-D array parameter and return signatures" {
@@ -101,7 +123,7 @@ test "inline zig: parses 1-D array parameter and return signatures" {
         \\pub fn flags(xs: []const bool) []const bool { return xs; }
     ;
 
-    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false);
+    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false, null);
     defer {
         for (sigs) |*sig| {
             testing.allocator.free(sig.name);
@@ -131,7 +153,7 @@ test "inline zig: parses 1-D array parameter and return signatures" {
 
 test "inline zig: rejects unsupported array element types" {
     const src = "pub fn bad(xs: []const i32) void { _ = xs; }";
-    try testing.expectError(error.InvalidParamType, inline_zig.sanitizeAndExtract(testing.allocator, src, false));
+    try expectRefused(src, "[]const i32", "parameter type `[]const i32` cannot cross between Doxa and Zig");
 }
 
 test "inline zig: parses byte and nested array signatures" {
@@ -140,7 +162,7 @@ test "inline zig: parses byte and nested array signatures" {
         \\pub fn deep(xs: []const []const i64) []const []const []const u8 { return &[_][]const []const u8{}; }
     ;
 
-    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false);
+    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false, null);
     defer {
         for (sigs) |*sig| {
             testing.allocator.free(sig.name);
@@ -176,7 +198,7 @@ test "inline zig: parses enum mirror signatures" {
         \\pub fn total(xs: []const DoxaEnum_Species) DoxaEnum_Species { _ = xs; return 0; }
     ;
 
-    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false);
+    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, false, null);
     defer {
         for (sigs) |*sig| {
             testing.allocator.free(sig.name);
@@ -233,7 +255,7 @@ test "inline zig: lenient mode tolerates arbitrary top-level and extracts only D
         \\}
     ;
 
-    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, true);
+    const sigs = try inline_zig.sanitizeAndExtract(testing.allocator, src, true, null);
     defer {
         for (sigs) |sig| {
             testing.allocator.free(sig.name);

@@ -366,13 +366,12 @@ const sum is plus
 sum(2, 3)              # ✓ 5: a call of add
 ```
 
-A `var` may be given another function before it is called, so a call through
-one is not a call of one known function, and Doxa rejects it (E5002). So does
-a call through any other function value, such as an array element.
+A function is not a value. Apart from calling it or naming it with `const`,
+using one (in a `var`, an array, an argument, a condition or a string) is
+rejected with E5017.
 
 ```doxa
-var op is add
-op(2, 3)               # ✗ E5002: bind it with `const`, or call add itself
+var op is add          # ✗ E5017: bind it with `const`, or call add itself
 ```
 
 ## Logic

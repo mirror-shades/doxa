@@ -1,0 +1,5 @@
+zig Z {
+    pub fn f() error{A}!i64 {
+        return 1;
+    }
+}

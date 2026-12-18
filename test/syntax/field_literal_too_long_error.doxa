@@ -1,0 +1,3 @@
+struct P { pub xs :: int[3], pub grid :: int[2][2] }
+var p :: P
+p.xs is [1, 2, 3, 4]

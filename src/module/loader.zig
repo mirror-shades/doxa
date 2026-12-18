@@ -283,7 +283,7 @@ pub const ModuleLoader = struct {
         const source = try self.readFile(path);
         if (self.reporter.source_cache) |cache| cache.load(path, source) catch {};
 
-        const sigs = inline_zig.sanitizeAndExtract(self.allocator, source, true) catch {
+        const sigs = inline_zig.sanitizeAndExtract(self.allocator, source, true, null) catch {
             self.reporter.reportCompileError(
                 try self.fileLocation(path),
                 ErrorCode.INVALID_IMPORT,

@@ -34,13 +34,3 @@ pub fn updateBestSuggestion(name: []const u8, candidate: []const u8, best: *?[]c
         }
     }
 }
-
-pub fn isEnumTypeRequiringInitializer(type_info: *const TypeInfo, analyzer: anytype) bool {
-    if (type_info.base == .Enum) return true;
-    if (type_info.base == .Custom and type_info.custom_type != null) {
-        if (analyzer.custom_types.get(type_info.custom_type.?.resolved())) |custom_type| {
-            return custom_type.kind == .Enum;
-        }
-    }
-    return false;
-}

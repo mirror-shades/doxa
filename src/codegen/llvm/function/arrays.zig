@@ -15,15 +15,16 @@ pub fn arrayLen(self: *FunctionEmitter, array: []const u8) Error![]const u8 {
     return self.tmp("load i64, ptr {s}", .{slot});
 }
 
-pub fn arrayNew(self: *FunctionEmitter, inst: *const ir.Inst, arena: ValueId, length: ?ValueId) Error!void {
+pub fn arrayNew(self: *FunctionEmitter, inst: *const ir.Inst, arena: ValueId, length: ?ValueId, fill: ?ValueId) Error!void {
     const ty = self.f.typeOf(inst.result.?).doxa;
     const element = ty.Array.element.*;
     if (ty.Array.size != null) {
-        // A fixed array is a zeroed flat buffer in its arena.
+        // A fixed array is a flat buffer in its arena, zeroed, then filled
+        // where an element is a pointer.
         const bytes = layout.fixedBytes(&self.e.layout, ty);
         try self.def(inst, "call ptr @doxa_scope_alloc(ptr {s}, i64 {d}, i64 8)", .{ self.name(arena), bytes });
         try self.line("call void @llvm.memset.p0.i64(ptr align 8 {s}, i8 0, i64 {d}, i1 false)", .{ self.name(inst.result.?), bytes });
-        try structs.defaultStructs(self, self.name(inst.result.?), self.name(arena), ty);
+        try structs.fillFixed(self, self.name(inst.result.?), self.name(arena), ty, if (fill) |f| self.name(f) else null);
         return;
     }
     try self.def(inst, "call ptr @doxa_array_new(ptr {s}, i64 {d}, i64 {d}, i64 {s})", .{

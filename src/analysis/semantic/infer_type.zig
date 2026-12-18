@@ -7,6 +7,7 @@ const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const Errors = @import("../../utils/errors.zig");
 const ErrorList = Errors.ErrorList;
 const helpers = @import("./helpers.zig");
+const type_ops = @import("type_ops.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 
 const access = @import("infer/access.zig");
@@ -53,6 +54,7 @@ pub fn inferTypeIn(self: *SemanticAnalyzer, expr: *ast.Expr, expected: *const as
     const element_type = expected.array_type orelse return inferTypeFromExpr(self, expr);
     if (self.type_cache.get(expr.base.id)) |cached| return cached;
     const start = self.reporter.diagnostics.items.len;
+    _ = try type_ops.checkLiteralLength(self, expected, expr.data.Array.len, getLocationFromBase(expr.base));
     for (expr.data.Array) |element| {
         const actual = try inferTypeIn(self, element, element_type);
         if (!helpers.adoptByteLiteral(self, element, actual, element_type)) break;
@@ -75,11 +77,16 @@ pub fn inferTypeFromExpr(self: *SemanticAnalyzer, expr: *ast.Expr) SemanticError
     // the grant covers only the inference it was given for.
     const discarded = self.discarded_grant;
     self.discarded_grant = false;
+    const may_name_function = self.function_name_grant;
+    self.function_name_grant = false;
     if (self.type_cache.get(expr.base.id)) |cached| {
         return cached;
     }
     const start = self.reporter.diagnostics.items.len;
+    // Parentheses around a name are still that name.
+    if (expr.data == .Grouping) self.function_name_grant = may_name_function;
     const inferred = try inferTypeFromExprUncached(self, expr, discarded);
+    if (inferred.base == .Function and !may_name_function) reportFunctionValue(self, expr);
     // A failed expression is not a value: whatever reported an error while
     // it was analyzed, its type is poison, which every check accepts.
     if (self.reporter.firstErrorSince(start) != null) inferred.* = .{ .base = .Error };
@@ -91,6 +98,22 @@ pub fn inferTypeFromExpr(self: *SemanticAnalyzer, expr: *ast.Expr) SemanticError
     };
     if (!declares and helpers.incompleteness(inferred) != .complete) try self.incomplete.append(self.allocator, expr);
     return inferred;
+}
+
+fn reportFunctionValue(self: *SemanticAnalyzer, expr: *const ast.Expr) void {
+    const name = switch (expr.data) {
+        .Variable => |token| token.lexeme,
+        .FieldAccess => |access_expr| access_expr.field.lexeme,
+        // What it was read from has been reported.
+        else => return,
+    };
+    self.reporter.reportCompileError(
+        getLocationFromBase(expr.base),
+        Errors.ErrorCode.FUNCTION_NOT_A_VALUE,
+        "Function '{s}' is not a value: call it, or bind it with `const` to give it another name",
+        .{name},
+    );
+    self.fatal_error = true;
 }
 
 fn inferTypeFromExprUncached(self: *SemanticAnalyzer, expr: *ast.Expr, discarded: bool) SemanticError!*ast.TypeInfo {

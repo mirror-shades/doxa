@@ -3,6 +3,7 @@ const ir = @import("../../hir/register/ir.zig");
 const rt = @import("../../../runtime/doxa_rt.zig");
 const layout = @import("../layout.zig");
 const structs = @import("structs.zig");
+const boxes = @import("boxes.zig");
 const FunctionEmitter = @import("../function.zig").FunctionEmitter;
 const Error = @import("../function.zig").Error;
 const HIRType = ir.HIRType;
@@ -58,7 +59,7 @@ pub fn callZig(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.ZigFunct
             const b = try self.tmp("call i1 {s}({s})", .{ symbol, text.items });
             try self.def(inst, "zext i1 {s} to i2", .{b});
         },
-        .Union => try fallibleZig(self, inst, symbol, text.items, sig.ret, args, sig.roles),
+        .Union => try fallibleZig(self, inst, symbol, text.items, sig, args),
         else => try self.def(inst, "call {s} {s}({s})", .{ layout.doxaType(sig.ret), symbol, text.items }),
     }
 }
@@ -173,12 +174,13 @@ fn zigStruct(self: *FunctionEmitter, arena: []const u8, id: ir.StructId, slots: 
 /// A fallible Zig call (`DoxaError_<path>!<payload>`): the wrapper
 /// returns -1 on success, else the error's variant, and writes a payload
 /// through out-parameters. The result is the union, boxed either way.
-pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const u8, args: []const u8, result_type: HIRType, values: []const ValueId, roles: []const ir.ParamRole) Error!void {
+pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const u8, args: []const u8, sig: ir.Signature, values: []const ValueId) Error!void {
+    const result_type = sig.ret;
     var error_index: u32 = 0;
     var payload_index: u32 = 0;
     var payload: HIRType = .Nothing;
     for (try self.e.boxMembers(result_type), 0..) |m, i| {
-        if (m == .Enum) error_index = @intCast(i) else {
+        if (m.eql(sig.zig_error.?)) error_index = @intCast(i) else {
             payload_index = @intCast(i);
             payload = m;
         }
@@ -197,11 +199,27 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
             len = try self.tmp("load i64, ptr {s}", .{slots.len});
             break :blk r;
         },
-        .Array, .Int => blk: {
-            const slot = try self.alloca(if (payload == .Int) "i64" else "ptr");
-            try self.line("store {s} {s}, ptr {s}", .{ if (payload == .Int) "i64" else "ptr", if (payload == .Int) "0" else "null", slot });
+        .Array => blk: {
+            const slot = try self.alloca("ptr");
+            try self.line("store ptr null, ptr {s}", .{slot});
             const r = try self.tmp("call i64 {s}({s}{s}ptr {s})", .{ symbol, args, sep, slot });
-            word = if (payload == .Int) try self.tmp("load i64, ptr {s}", .{slot}) else try self.tmp("ptrtoint ptr {s} to i64", .{try self.tmp("load ptr, ptr {s}", .{slot})});
+            word = try self.tmp("ptrtoint ptr {s} to i64", .{try self.tmp("load ptr, ptr {s}", .{slot})});
+            break :blk r;
+        },
+        .Int, .Enum, .Float, .Byte, .Tetra => blk: {
+            const stored = switch (payload) {
+                .Float => "double",
+                // A tetra comes back as a Zig `bool`, a byte in memory.
+                .Byte, .Tetra => "i8",
+                else => "i64",
+            };
+            const slot = try self.alloca(stored);
+            // A failed call leaves the slot unwritten.
+            try self.line("store {s} {s}, ptr {s}", .{ stored, if (payload == .Float) "0.0" else "0", slot });
+            const r = try self.tmp("call i64 {s}({s}{s}ptr {s})", .{ symbol, args, sep, slot });
+            const loaded = try self.tmp("load {s}, ptr {s}", .{ stored, slot });
+            const v = if (payload == .Tetra) try self.tmp("zext i1 {s} to i2", .{try self.tmp("trunc i8 {s} to i1", .{loaded})}) else loaded;
+            word = (try boxes.payloadWords(self, v, payload)).bits;
             break :blk r;
         },
         // The struct is built only on success: a failed call leaves its
@@ -217,7 +235,7 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
             try self.line("br i1 {s}, label %{s}, label %{s}", .{ ok, build, join });
             try self.enter(build);
             var cursor: usize = 0;
-            const object = try zigStruct(self, callerArena(self, values, roles), id, slots.items, &cursor);
+            const object = try zigStruct(self, callerArena(self, values, sig.roles), id, slots.items, &cursor);
             const bits = try self.tmp("ptrtoint ptr {s} to i64", .{object});
             const built_from = self.label;
             try self.line("br label %{s}", .{join});

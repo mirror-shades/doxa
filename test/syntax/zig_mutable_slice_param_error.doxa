@@ -1,0 +1,5 @@
+zig Z {
+    pub fn f(a: []u8) i64 {
+        return 1;
+    }
+}

@@ -1,0 +1,11 @@
+function count(text :: string, start :: int) returns int {
+    var n is start
+    var s is text
+    while @length(s) > 0 {
+        const c is @pop(s)
+        if c == "a" then n += 1
+    }
+    return n
+}
+@print("before\n")
+@print("{count("aba", 9223372036854775806)}\n")

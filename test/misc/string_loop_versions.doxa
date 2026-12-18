@@ -1,0 +1,37 @@
+# Both counters and the emptied buffer are live after the loop.
+function drain(text :: string, high :: int, low :: int) {
+    var up is high
+    var down is low
+    var s is text
+    while @length(s) > 0 {
+        const c is @pop(s)
+        if c == "a" then up += 1
+        if c == "b" then down -= 1
+    }
+    @print("{up} {down} [{s}]\n")
+}
+
+# Each trip of the outer loop needs a fresh decision.
+function repeat(text :: string, start :: int) returns int {
+    var n is start
+    for r while r < 3 do r += 1 {
+        var s is text
+        while @length(s) > 0 {
+            const c is @pop(s)
+            if c == "a" then n += 1
+        }
+    }
+    return n
+}
+
+public entry function main() {
+    const big is 9223372036854775807
+    const small is -9223372036854775807 - 1
+    drain("", big, small)
+    drain("aaab", big - 4, small + 4)
+    drain("zzz", big, small)
+    drain("aab", big - 2, small + 1)
+    drain("aaa", big - 3, small + 3)
+    drain("bbb", big - 3, small + 3)
+    @print("{repeat("az", big - 3)}\n")
+}

@@ -1,5 +1,6 @@
 //! Type utilities: deep copies, array sizes, annotations, and constant initializers.
 
+const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
 const Memory = @import("../../utils/memory.zig");
@@ -212,13 +213,9 @@ fn literalArrayLength(expr: *ast.Expr) usize {
 }
 
 pub fn ensureDynamicArrayStorage(self: *SemanticAnalyzer, array_type: *const ast.TypeInfo, location: Location, usage: []const u8) bool {
-    if (array_type.array_storage == .dynamic) return true;
+    if (array_type.array_storage == .dynamic and !array_type.declared_fixed) return true;
 
-    const storage_desc = switch (array_type.array_storage) {
-        .fixed => "fixed-size",
-        .const_literal => "const literal",
-        .dynamic => unreachable,
-    };
+    const storage_desc = if (array_type.array_storage == .const_literal) "const literal" else "fixed-size";
 
     self.reporter.reportCompileError(
         location,
@@ -280,3 +277,120 @@ const ConstantNames = struct {
         return @intCast(storage.type_info.array_size orelse return null);
     }
 };
+
+/// The part of a type that has no default value, and what kind of type it is.
+const NoDefault = struct { type_info: *const ast.TypeInfo, kind: []const u8 };
+
+/// What keeps `type_info` from having a default value, or null when it has
+/// one. An enum or group has none. A struct has one when every field does, a
+/// fixed array when its element does, and a union takes its first member's
+/// (docs/unions.md). `open` holds the structs being walked: reaching one again
+/// is E2034, reported where the struct is declared.
+fn withoutDefault(self: *SemanticAnalyzer, type_info: *const ast.TypeInfo, open: *std.ArrayListUnmanaged(ast.TypeRef)) ErrorList!?NoDefault {
+    switch (type_info.base) {
+        .Enum => return .{ .type_info = type_info, .kind = "enum" },
+        .Function => return .{ .type_info = type_info, .kind = "function" },
+        .Struct, .Custom => {
+            const ref = (type_info.custom_type orelse return null).resolved();
+            const custom = (try self.customType(ref)) orelse return null;
+            switch (custom.kind) {
+                .Enum => return .{ .type_info = type_info, .kind = "enum" },
+                .Group => return .{ .type_info = type_info, .kind = "group" },
+                .Struct => {},
+            }
+            for (open.items) |outer| if (outer.eql(ref)) return null;
+            try open.append(self.allocator, ref);
+            defer _ = open.pop();
+            for (custom.struct_fields orelse &.{}) |field| {
+                if (try withoutDefault(self, field.field_type_info, open)) |missing| return missing;
+            }
+            return null;
+        },
+        .Array => {
+            if (!defaultHasElements(type_info)) return null;
+            return withoutDefault(self, type_info.array_type orelse return null, open);
+        },
+        .Union => {
+            const members = (type_info.union_type orelse return null).types;
+            return if (members.len == 0) null else withoutDefault(self, members[0], open);
+        },
+        else => return null,
+    }
+}
+
+/// Whether the default of the array type `type_info` has elements: it is a
+/// fixed array, or a struct field written with a length. A length still
+/// waiting for its constant is taken not to be zero.
+pub fn defaultHasElements(type_info: *const ast.TypeInfo) bool {
+    if (type_info.array_storage == .fixed) return (type_info.array_size orelse 1) != 0;
+    return type_info.declared_fixed and (type_info.declared_size orelse 1) != 0;
+}
+
+/// The type an array field written with a length is checked and stored as: the
+/// fixed array it names. Any other type is itself, as is a field whose length
+/// still waits for its constant.
+pub fn writtenForm(self: *SemanticAnalyzer, type_info: *const ast.TypeInfo) ErrorList!*const ast.TypeInfo {
+    if (type_info.base != .Array) return type_info;
+    const element = type_info.array_type orelse return type_info;
+    const written_element = try writtenForm(self, element);
+    const fixed = type_info.declared_fixed and type_info.declared_size != null;
+    if (!fixed and written_element == element) return type_info;
+    const out = try self.allocator.create(ast.TypeInfo);
+    out.* = type_info.*;
+    out.array_type = @constCast(written_element);
+    if (fixed) {
+        out.array_storage = .fixed;
+        out.array_size = type_info.declared_size;
+        out.declared_fixed = false;
+        out.declared_size = null;
+    }
+    return out;
+}
+
+/// The length every value of the array type `type_info` has, or null when it
+/// may vary.
+pub fn knownLength(type_info: *const ast.TypeInfo) ?usize {
+    return if (type_info.array_storage == .fixed) type_info.array_size else type_info.declared_size;
+}
+
+/// Check an array literal of `count` elements against the fixed array it
+/// makes: it has no more than the length, and the elements it leaves out have
+/// a default. False after reporting an error.
+pub fn checkLiteralLength(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, count: usize, location: ?Location) ErrorList!bool {
+    if (expected.base != .Array or expected.array_storage != .fixed) return true;
+    const length = expected.array_size orelse return true;
+    if (count == length) return true;
+    if (count > length) {
+        self.reporter.reportCompileError(location, ErrorCode.TYPE_MISMATCH, "Array length mismatch: expected {d}, got {d}", .{ length, count });
+        self.fatal_error = true;
+        return false;
+    }
+    var open: std.ArrayListUnmanaged(ast.TypeRef) = .empty;
+    defer open.deinit(self.allocator);
+    const missing = (try withoutDefault(self, expected.array_type orelse return true, &open)) orelse return true;
+    self.reporter.reportCompileError(
+        location,
+        ErrorCode.REQUIRES_INITIALIZER,
+        "array literal gives {d} of {d} elements, and {s} {s} has no default value for the rest",
+        .{ count, length, missing.kind, try helpers.typeSpelling(self, missing.type_info) },
+    );
+    self.fatal_error = true;
+    return false;
+}
+
+/// Check that `name`, declared as `type_info` without an initializer, has a
+/// default to start from. A type that has none is reported and poisoned: the name is still
+/// declared, so its uses report nothing more.
+pub fn requireDefault(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, name: ast.Token, location: ?Location) ErrorList!void {
+    var open: std.ArrayListUnmanaged(ast.TypeRef) = .empty;
+    defer open.deinit(self.allocator);
+    const missing = (try withoutDefault(self, type_info, &open)) orelse return;
+    self.reporter.reportCompileError(
+        location,
+        ErrorCode.REQUIRES_INITIALIZER,
+        "'{s}' must be initialized: {s} {s} has no default value",
+        .{ name.lexeme, missing.kind, try helpers.typeSpelling(self, missing.type_info) },
+    );
+    self.fatal_error = true;
+    type_info.* = .{ .base = .Error, .is_mutable = type_info.is_mutable };
+}

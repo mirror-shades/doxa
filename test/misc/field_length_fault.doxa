@@ -1,0 +1,5 @@
+struct P { pub xs :: int[3] }
+function two() returns int[] { return [1, 2] }
+var p :: P
+p.xs is two()
+@print("{p.xs}\n")

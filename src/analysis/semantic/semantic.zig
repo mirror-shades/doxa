@@ -124,6 +124,10 @@ pub const SemanticAnalyzer = struct {
     /// every nested inference is a value position unless re-granted (an `if`
     /// re-grants its branches when it is itself discarded).
     discarded_grant: bool = false,
+    /// The next expression inferred may name a function: it is a callee, or
+    /// the initializer of a `const`, which becomes another name for it. A
+    /// function is not a value anywhere else.
+    function_name_grant: bool = false,
     current_scope: ?*Scope,
     type_cache: std.AutoHashMap(NodeId, *ast.TypeInfo),
     /// What a store through a name writes and what the name reads there, per
@@ -353,10 +357,6 @@ pub const SemanticAnalyzer = struct {
     pub fn methodsOf(self: *SemanticAnalyzer, ref: TypeRef) ErrorList!?std.StringHashMap(StructMethodInfo) {
         try self.ensureTypes(ref.module);
         return self.struct_methods.get(ref);
-    }
-
-    pub fn isEnumTypeRequiringInitializer(self: *SemanticAnalyzer, type_info: *const ast.TypeInfo) bool {
-        return eval.isEnumTypeRequiringInitializer(type_info, self);
     }
 
     // ── The per-record driver ───────────────────────────────────────────────
