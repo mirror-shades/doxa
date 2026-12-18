@@ -1,0 +1,9 @@
+function grow() returns int {
+    var n is 0
+    for i while i < 4 do i += 1 {
+        for j while j < 4 do j += 1 { n += 1_152_921_504_606_846_976 }
+    }
+    return n
+}
+@print("before\n")
+@print("{grow()}\n")

@@ -92,7 +92,7 @@ pub const Bound = enum { element, insertion };
 /// (`docs/performance.md`); the check is dropped only where the ranges
 /// prove the index in bounds.
 pub fn boundsCheck(self: *FunctionEmitter, index: ValueId, length: []const u8, fixed: ?u64, bound: Bound) Error!void {
-    const r = self.ranges[@intFromEnum(index)];
+    const r = self.range(index);
     if (fixed) |n| {
         const limit: i64 = @intCast(if (bound == .element) n else n + 1);
         if (r.lo >= 0 and r.hi < limit) return;

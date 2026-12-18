@@ -1,0 +1,15 @@
+function up(start :: int) returns int {
+    var n is start
+    for i while i < 100 do i += 1 { n += 1 }
+    return n
+}
+function down(start :: int) returns int {
+    var n is start
+    for i while i < 100 do i += 1 { n -= 1 }
+    return n
+}
+const big is 9223372036854775807
+const small is -9223372036854775807 - 1
+public entry function main() {
+    @print("{up(big - 100)} {down(small + 100)}\n")
+}

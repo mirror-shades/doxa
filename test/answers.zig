@@ -1774,3 +1774,56 @@ pub const expected_tui_styles_results = [_]print_result{
             tui_restore,
     },
 };
+
+pub const expected_string_byte_equality_results = [_]print_result{
+    .{ .value = "true false true true false" },
+    .{ .value = "true false true false true" },
+    .{ .value = "false true false true false" },
+    .{ .value = "false true false false true" },
+    .{ .value = "true false true false false" },
+    .{ .value = "false true false false true" },
+    .{ .value = "false true false true true" },
+    .{ .value = "false true false true false" },
+    .{ .value = "false true false true false" },
+    .{ .value = "false true false true false" },
+    .{ .value = "false true false true false" },
+    .{ .value = "true false false true" },
+    .{ .value = "2" },
+};
+
+pub const expected_string_slice_views_results = [_]print_result{
+    .{ .value = "[hello] 5" },
+    .{ .value = "[ell] 3" },
+    .{ .value = "[lo] 2" },
+    .{ .value = "[] 0" },
+    .{ .value = "[] 0" },
+    .{ .value = "[] 0" },
+    .{ .value = "[] 0" },
+    .{ .value = "[o] 1" },
+    .{ .value = "[] 0" },
+    .{ .value = "[o!] 2" },
+    .{ .value = "c Y X [ab]" },
+    .{ .value = "[b] [a] [] [Q] 1" },
+    .{ .value = "z [] 0" },
+    .{ .value = "Q []" },
+    .{ .value = "h [g]" },
+    .{ .value = "p mn o" },
+    .{ .value = "w uv!" },
+};
+
+pub const expected_memory_string_append_in_place_results = [_]print_result{
+    .{ .value = "[] 0" },
+    .{ .value = "80" },
+    .{ .value = "ab abX abY" },
+    .{ .value = "162 abXa" },
+    .{ .value = "babXaba" },
+    .{ .value = "165" },
+    .{ .value = "ggggg!" },
+    .{ .value = "p qrs" },
+    .{ .value = "fghijklmnopqrstuvwxyz0123456789" },
+    .{ .value = "252 <><0><01><01 ><0123456789abcdefghij>" },
+};
+
+pub const expected_overflow_loop_counter_limits_results = [_]print_result{
+    .{ .value = "9223372036854775807 -9223372036854775808" },
+};

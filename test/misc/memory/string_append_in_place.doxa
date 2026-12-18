@@ -1,0 +1,64 @@
+# `@push` of one string appends in place while the variable still holds its
+# bytes and they fit; otherwise it moves to a bigger buffer. Either way a
+# string that showed the old bytes keeps them.
+
+var g is ""
+
+struct Box {
+    public text :: string,
+}
+
+function addTo(^s :: string, t :: string) {
+    @push(s, t)
+}
+
+entry function main() {
+    var s is ""
+    @push(s, "")
+    @print("[{s}] {@length(s)}\n")
+    for i while i < 40 do i += 1 {
+        @push(s, "ab")
+    }
+    @print("{@length(s)}\n")
+
+    # A copy shares the bytes; pushing onto either leaves the other intact.
+    const snap is s
+    @push(s, "X")
+    var t is snap
+    @push(t, "Y")
+    @print("{@slice(snap, 78, 5)} {@slice(s, 78, 5)} {@slice(t, 78, 5)}\n")
+
+    # A part that is the buffer itself, or bytes of it.
+    @push(s, s)
+    @print("{@length(s)} {@slice(s, 78, 4)}\n")
+    @push(s, @slice(s, 0, 3))
+    @print("{@slice(s, 158, 10)}\n")
+    @push(s, "")
+    @print("{@length(s)}\n")
+
+    # Through an alias, a global, an element and a field.
+    for i while i < 5 do i += 1 {
+        addTo(^g, "g")
+    }
+    @push(g, "!")
+    @print("{g}\n")
+    var parts is ["p", "q"]
+    @push(parts[1], "r")
+    @push(parts[1], "s")
+    @print("{parts[0]} {parts[1]}\n")
+    var box is $Box { text is "f" }
+    @push(box.text, "gh")
+    @push(box.text, "ijklmnopqrstuvwxyz0123456789")
+    @print("{box.text}\n")
+
+    # Every piece length the inline copy handles, and longer.
+    const src is "0123456789abcdefghijklmnopqrstuvwxyz"
+    var all is ""
+    for n while n <= 20 do n += 1 {
+        var piece is "<"
+        @push(piece, @slice(src, 0, n))
+        @push(piece, ">")
+        @push(all, piece)
+    }
+    @print("{@length(all)} {@slice(all, 0, 12)} {@slice(all, @length(all) - 23, 23)}\n")
+}
