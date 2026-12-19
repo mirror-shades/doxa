@@ -2,6 +2,8 @@
 //! into another arena. `clone` makes a fresh copy; `rehome` makes one only
 //! when the source arena does not already outlive the destination.
 
+const std = @import("std");
+const fault = @import("fault.zig");
 const scope_arena = @import("scope_arena.zig");
 const instrument = @import("instrument.zig");
 const abi = @import("abi.zig");
@@ -186,9 +188,36 @@ pub export fn doxa_struct_rehome(scope: *Scope, ptr: ?*anyopaque) callconv(.c) ?
 fn arrayCloneIn(scope: *Scope, src: *ArrayHeader) *ArrayHeader {
     const result = arrays.arrayNewIn(scope, src.elem_size, src.elem_tag, src.len);
     result.elem_words = src.elem_words;
+    // Array slots hold a 64-bit pointer word followed by a 64-bit length.
+    // Use the accessors below on targets where that differs from DoxaString.
+    if (@sizeOf(usize) == 8 and src.elem_tag == 3 and src.elem_size == @sizeOf(abi.DoxaString) and src.len != 0) {
+        cloneStrings(result, src);
+        return result;
+    }
     var idx: u64 = 0;
     while (idx < src.len) : (idx += 1) copyElement(result, idx, src, idx);
     return result;
+}
+
+/// Allocate the payload once. Each element still gets its own range of
+/// bytes, even for repeated or overlapping views of the same source.
+fn cloneStrings(dst: *ArrayHeader, src: *const ArrayHeader) void {
+    const input: [*]const abi.DoxaString = @ptrCast(@alignCast(src.data.?));
+    const output: [*]abi.DoxaString = @ptrCast(@alignCast(dst.data.?));
+    const items = input[0..@intCast(src.len)];
+    var total: usize = 0;
+    for (items) |item| {
+        total = std.math.add(usize, total, @intCast(item.len)) catch fault.outOfMemory();
+    }
+    var bytes = scope_arena.allocSlice(dst.scope, u8, total);
+    for (items, 0..) |item, i| {
+        // arrayNewIn zeroes the slots, including the null pointer of "".
+        if (item.len == 0) continue;
+        const n: usize = @intCast(item.len);
+        @memcpy(bytes[0..n], item.ptr.?[0..n]);
+        output[i] = .{ .ptr = bytes.ptr, .len = item.len };
+        bytes = bytes[n..];
+    }
 }
 
 /// Deep-copy an array into `scope`: `clone` of an array.
@@ -264,4 +293,33 @@ pub export fn doxa_array_slice(scope: *Scope, h: *ArrayHeader, start: i64, lengt
     var i: u64 = 0;
     while (i < out_len) : (i += 1) copyElement(out, i, h, s + i);
     return out;
+}
+
+test "cloning string arrays packs independent payloads and keeps empty elements null" {
+    const arena = scope_arena.enter(scope_arena.root());
+    defer scope_arena.exit(arena);
+    const src = arrays.arrayNewIn(arena, 16, 3, 0);
+    try std.testing.expectEqual(0, arrayCloneIn(arena, src).len);
+    arrays.doxa_array_set_str(src, 0, null, 0);
+    var data = [_]u8{ 'a', 0, 'b' };
+    arrays.doxa_array_set_str(src, 1, &data, data.len);
+    arrays.doxa_array_set_str(src, 2, &data, 0);
+    arrays.doxa_array_set_str(src, 3, data[1..].ptr, 2);
+    const copy = arrayCloneIn(arena, src);
+    @memset(&data, 'x');
+    var first: ?[*]u8 = null;
+    for ([_][]const u8{ "", "a\x00b", "", "\x00b" }, 0..) |expected, i| {
+        var ptr: ?[*]u8 = undefined;
+        var len: u64 = undefined;
+        arrays.doxa_array_get_str(copy, i, &ptr, &len);
+        try std.testing.expectEqual(expected.len, len);
+        if (len == 0) {
+            try std.testing.expect(ptr == null);
+        } else {
+            try std.testing.expectEqualSlices(u8, expected, ptr.?[0..@intCast(len)]);
+            if (first) |p| {
+                if (@sizeOf(usize) == 8) try std.testing.expect(ptr.? == p + data.len);
+            } else first = ptr;
+        }
+    }
 }
