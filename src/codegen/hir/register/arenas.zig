@@ -11,6 +11,8 @@
 //!   is the value itself; one whose region is an arena the destination
 //!   outlives is a `clone`. Any other stays a `rehome`, the one copy decided
 //!   at runtime.
+//! - **Returned arrays.** A fresh string array built solely for the caller
+//!   can be allocated there if every element's bytes also live that long.
 //! - **Arenas.** An arena this function opens — its `scope.enter`, the
 //!   `scope.reset`s of it, and the block parameters that carry it — is dead
 //!   when no instruction names it but those, so the scope is not entered at
@@ -201,8 +203,116 @@ fn refineCopies(alloc: Alloc, program: *const ir.Program, f: *const ir.Function,
             }
         }
     }
-    if (!any) return null;
+    if (!any) return placeReturnedStrings(alloc, program, f, record, &edit);
     return try edit.apply(alloc, f);
+}
+
+/// Try once the ordinary copies have settled. Restrict the move to a single
+/// fresh array in the entry block, built in place and returned on every normal
+/// exit. In particular, moving allocations out of a loop could keep every
+/// discarded iteration alive in the caller.
+fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record, edit: *Edit) Alloc.Error!?ir.Function {
+    if (f.ret != .Array or f.ret.Array.size != null or f.ret.Array.element.* != .String) return null;
+    const caller = f.params()[f.callerArena() orelse return null];
+    var result: ?ValueId = null;
+    for (f.blocks, 0..) |block, b| {
+        if (block.term != .@"return") continue;
+        if (result != null) return null;
+        const value = block.term.@"return" orelse return null;
+        const def = f.values[@intFromEnum(value)].def;
+        if (def != .inst or @intFromEnum(def.inst.block) != b) return null;
+        // The clone must be the final snapshot, with no later mutations.
+        for (block.insts[def.inst.index + 1 ..]) |inst| switch (inst.op) {
+            .scope_exit, .debug_value => {},
+            else => return null,
+        };
+        result = value;
+    }
+    const returned = result orelse return null;
+    const copy_at = f.values[@intFromEnum(returned)].def.inst;
+    const copy = f.blocks[@intFromEnum(copy_at.block)].insts[copy_at.index];
+    if (copy.op != .clone or copy.op.clone.arena != caller) return null;
+    const array = copy.op.clone.operand;
+    const def = f.values[@intFromEnum(array)].def;
+    if (def != .inst or def.inst.block != .entry) return null;
+    var make = f.blocks[0].insts[def.inst.index].op;
+    if (make != .array_new or make.array_new.arena == caller) return null;
+
+    // No escaping aliases, loans, or other mutations. Record the inputs to
+    // each string slot so a loop of slices can be followed backwards once.
+    const Use = struct {
+        fn check(id: ValueId, operand: ValueId) error{Escapes}!void {
+            if (id == operand) return error.Escapes;
+        }
+    };
+    const writes = try alloc.alloc(std.ArrayListUnmanaged(ValueId), f.slots.len);
+    @memset(writes, .empty);
+    var work: std.ArrayListUnmanaged(ValueId) = .empty;
+    for (f.blocks) |block| {
+        ir.forEachTermOperand(&block.term, array, Use.check) catch return null;
+        for (block.insts) |inst| {
+            if (inst.result == returned) continue;
+            switch (inst.op) {
+                .debug_value, .array_len => continue,
+                .array_push => |p| if (p.array == array) {
+                    try work.append(alloc, p.value);
+                    continue;
+                },
+                .array_set => |s| if (s.array == array) {
+                    try work.append(alloc, s.value);
+                    continue;
+                },
+                .str_set => |s| if (localSlot(f, s.buffer)) |slot| {
+                    try writes[slot].append(alloc, s.value);
+                },
+                else => {},
+            }
+            ir.forEachOperand(&inst.op, array, Use.check) catch return null;
+        }
+    }
+
+    // Only the slot's lifetime requirement changes. Its storage stays on
+    // the stack. Check every write, including updates on other paths, with
+    // the same verifier that checks ordinary arena placement. An append,
+    // loan or local allocation that cannot meet the requirement keeps the
+    // original deep copy.
+    const slots = try alloc.dupe(ir.SlotInfo, f.slots);
+    const seen = try alloc.alloc(bool, f.values.len);
+    @memset(seen, false);
+    while (work.pop()) |v| {
+        const i = @intFromEnum(v);
+        if (seen[i]) continue;
+        seen[i] = true;
+        const d = f.values[i].def;
+        if (d != .inst) continue;
+        switch (f.blocks[@intFromEnum(d.inst.block)].insts[d.inst.index].op) {
+            .str_substring => |s| try work.append(alloc, s.string),
+            .str_char => |s| try work.append(alloc, s.string),
+            .str_view => |s| if (localSlot(f, s.buffer)) |slot| {
+                if (slots[slot].arena == caller) continue;
+                slots[slot].arena = caller;
+                try work.appendSlice(alloc, writes[slot].items);
+            },
+            else => {},
+        }
+    }
+    make.array_new.arena = caller;
+    edit.replace[0][def.inst.index] = make;
+    edit.alias[@intFromEnum(returned)] = array;
+    edit.drop_inst[@intFromEnum(copy_at.block)][copy_at.index] = true;
+    var candidate = f.*;
+    candidate.slots = slots;
+    const placed = try edit.apply(alloc, &candidate);
+    if (try verify.verify(alloc, program, &placed) != null) return null;
+    try record.copy(f, copy, .outlives);
+    return placed;
+}
+
+fn localSlot(f: *const ir.Function, buffer: ValueId) ?usize {
+    const d = f.values[@intFromEnum(buffer)].def;
+    if (d != .inst) return null;
+    const op = f.blocks[@intFromEnum(d.inst.block)].insts[d.inst.index].op;
+    return if (op == .slot_addr) @intFromEnum(op.slot_addr) else null;
 }
 
 // ── Values ──
