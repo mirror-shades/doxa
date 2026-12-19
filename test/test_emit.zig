@@ -2362,6 +2362,29 @@ test "string equality: a one-byte side compares bytes inline; others call the ru
     try testing.expect(std.mem.indexOf(u8, body, ".streq.byte.") != null);
 }
 
+test "string search: short literals use bounded loads and other needles call the runtime" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    const text = try emitIrFor(allocator, &tmp, @embedFile("misc/memory/string_search_and_return.doxa"), "--opt=0");
+    defer allocator.free(text);
+    const body = functionBody(text, "search") orelse return error.FunctionNotEmitted;
+    try expectContains(body, "load i8, ptr ");
+    try expectContains(body, "load i16, ptr ");
+    try expectContains(body, ".find.slow.");
+    // The single-byte tail, a longer literal, a dynamic needle and "".
+    try testing.expectEqual(4, std.mem.count(u8, body, "call i64 @doxa_find_str("));
+
+    const pieces = functionBody(text, "pieces") orelse return error.FunctionNotEmitted;
+    try expectContains(pieces, "call ptr @doxa_array_new(ptr %p0,");
+    try testing.expect(std.mem.indexOf(u8, pieces, "@doxa_array_clone") == null);
+    try testing.expect(std.mem.indexOf(u8, pieces, "@doxa_scope_enter") == null);
+    for ([_][]const u8{ "mixed", "lent" }) |name| {
+        const fallback = functionBody(text, name) orelse return error.FunctionNotEmitted;
+        try expectContains(fallback, "call ptr @doxa_array_clone(ptr %p0,");
+    }
+}
+
 const stringJoinSource =
     \\function line(i :: int, name :: string) returns string {
     \\    const x is @float(i) + 0.25

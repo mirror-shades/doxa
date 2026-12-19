@@ -288,6 +288,28 @@ points between same-build runs; judge those rows by Doxa's own time. What the ti
 see, the memory gate does: cases in `zig build test` cap the bytes a string loop asks for
 (`test/cases.zig`, `max_bytes_asked`).
 
+**Short searches and returned strings.** In `strscan` the three counting loops vectorize,
+but the window search also needs the first occurrence of `"da"`. The emitter compares
+two bytes at a time using unaligned loads, advancing by one byte until the last possible
+match. For a one-byte literal such as the comma in `strsplit`, it checks up to eight bytes
+inline before falling back to the runtime's vector search. Empty, longer and dynamic
+needles use the runtime directly.
+
+The array of slices in `strsplit` is now built in the caller's arena. Its elements borrow
+the input's immutable bytes. This eliminates the return copy of 1,700 strings per round.
+When [the lifetime check](memory.md) requires a deep copy, the runtime batches the
+string bytes into one allocation on 64-bit targets.
+
+On Linux x86-64 (Skylake, `-O2`), the unchanged suite measured mean compute times
+5.46% below C for `strscan` and 36.88% below C for `strsplit` over ten runs. A separate
+comparison interleaved the previous build (`dd5c347d`), the updated build and C on
+one core. The table shows median compute times for 71 samples after four warmups.
+
+| Workload | Previous Doxa | Updated Doxa | C | Doxa speedup |
+| --- | ---: | ---: | ---: | ---: |
+| `strscan` | 1.351 ms | 0.897 ms | 0.949 ms | 1.51× |
+| `strsplit` | 8.268 ms | 3.633 ms | 6.430 ms | 2.28× |
+
 ---
 
 ## 6. Cashing the edge (roadmap)
