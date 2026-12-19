@@ -140,7 +140,7 @@ const Suite = struct {
             profile: ?struct {
                 sites: []const struct {
                     kind: []const u8,
-                    trace: ?struct { bytes: u64 } = null,
+                    trace: ?struct { bytes: u64, peak_live: u64 } = null,
                 },
             } = null,
         };
@@ -151,7 +151,12 @@ const Suite = struct {
         var asked: u64 = 0;
         for (profile.sites) |site| {
             if (std.mem.eql(u8, site.kind, "arena")) continue;
-            if (site.trace) |trace| asked += trace.bytes;
+            if (site.trace) |trace| {
+                asked += trace.bytes;
+                if (case.max_site_peak) |limit| {
+                    if (trace.peak_live > limit) return .{ .fail = try std.fmt.allocPrint(arena, "{s} site peaked at {d} live bytes, above the limit of {d}", .{ site.kind, trace.peak_live, limit }) };
+                }
+            }
         }
         const limit = case.max_bytes_asked.?;
         if (asked > limit) return .{ .fail = try std.fmt.allocPrint(arena, "asked for {d} bytes, above the limit of {d}", .{ asked, limit }) };
@@ -207,7 +212,7 @@ const Compiled = struct {
     fn build(compiled: *const Compiled, worker: *Worker, index: usize) void {
         const suite = compiled.suite;
         const target = &compiled.builds[index];
-        const out = cases.outputPathFor(worker.arena.allocator(), target.path) catch |err| {
+        const out = cases.outputPathFor(worker.arena.allocator(), target.path, target.program) catch |err| {
             target.harness_error = err;
             return;
         };
@@ -247,7 +252,7 @@ const Compiled = struct {
             return failure.outcome(target.capture.?);
         }
 
-        const out = try cases.outputPathFor(arena, case.path);
+        const out = try cases.outputPathFor(arena, case.path, suite.programs[index]);
         const binary = try std.fmt.allocPrint(arena, "{s}{c}{s}{s}", .{
             suite.doxa.root, std.fs.path.sep, out, comptime builtin.target.exeFileExt(),
         });

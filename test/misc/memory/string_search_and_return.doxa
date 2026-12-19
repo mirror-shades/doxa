@@ -1,0 +1,62 @@
+function search(s :: string, needle :: string) {
+    @print("{@find(s, "a")} {@find(s, "ab")} {@find(s, "abc")} {@find(s, needle)} {@find(s, "")}\n")
+}
+
+# The array holds only views of the caller's input, including an empty one.
+function pieces(text :: string) returns string[] {
+    var parts :: string[] is []
+    var rest is text
+    var atComma is @find(rest, ",")
+    while atComma >= 0 {
+        @push(parts, @slice(rest, 0, atComma))
+        rest is @slice(rest, atComma + 1, @length(rest))
+        atComma is @find(rest, ",")
+    }
+    @push(parts, rest)
+    return parts
+}
+
+# A single write can change where all later slices get their bytes.
+function mixed(text :: string, replace :: int) returns string[] {
+    var parts :: string[] is []
+    var rest is text
+    if replace > 0 then rest is text + "!"
+    @push(parts, rest)
+    @push(parts, "")
+    @push(parts, @slice(rest, 1, 8))
+    return parts
+}
+
+function append(^s :: string) {
+    @push(s, "!")
+}
+
+function lent(text :: string) returns string[] {
+    var parts :: string[] is []
+    var s is text
+    append(^s)
+    @push(parts, s)
+    return parts
+}
+
+public entry function main() {
+    search("", "")
+    search("a", "ab")
+    search("aababc", "bc")
+    search("1234567ab", "7a")
+    search("12345678ab", "a")
+    search("12345678901234567890", "90")
+    const nul is @pack([0x78, 0x00, 0x61, 0x62])
+    @print("{@find(nul, "ab")} {@find("xéy", "é")} {@find("éab", "ab")}\n")
+
+    var input is "ab,,cd"
+    const views is pieces(input)
+    const kept is mixed(input, 0)
+    var copied is mixed(input, 1)
+    const via is lent(input)
+    @push(input, "X")
+    @push(copied[0], "Y")
+    @print("[{views[0]}][{views[1]}][{views[2]}] {input}\n")
+    @print("{kept[0]} [{kept[1]}] {kept[2]}\n")
+    @print("{copied[0]} [{copied[1]}] {copied[2]} {via[0]}\n")
+}

@@ -97,10 +97,19 @@ Because a value can only be reached while its allocating scope is on the stack, 
 - **Clone on return.** A function frees its body scope on `return`; a heap
   return value is placed in the caller's arena first. A struct or array
   literal written in the `return` is built there directly, with the literals
-  nested in it, so the deep copy is folded into construction.
+  nested in it, so the deep copy is folded into construction. The compiler
+  can also build a fresh `string[]` in the caller's arena when the function
+  fills it locally and returns it on its only normal exit. It follows the
+  inputs to string views through slices and local assignments. The HIR
+  verifier checks that every store keeps the bytes alive for the caller.
+  A split into views of an input string qualifies. A part backed by a
+  local concatenation still requires a copy.
 - **Placed on element and field store.** A heap value stored into an array or a struct is placed in the arena that container lives in (the `ArrayHeader.scope` field, or a struct's header), copied there or re-homed, which is what makes `^`-aliased containers safe — a value built in a callee is copied into the caller's container before the callee tears down. The store itself then keeps it as given. A literal stored this way is built in the container's arena to begin with. A fixed array has no header: where it lives is known at compile time (its owner's storage, or what holds it), and that arena is used. Stack-sized fixed buffers and 1-D scalar const literals lower to flat buffers hoisted to the function's entry block; buffers of 64 KiB or more use the scope arena. When a flat array flows into dynamic storage (a `T[]` declaration, mutating parameter, or return), it is materialised into a fresh heap header; whole-array assignment copies into the target's own storage.
 
 Structs and arrays are cloned recursively: string fields and array fields are re-cloned into the destination arena, so a deep copy is genuinely independent of the source.
+On 64-bit targets a deep clone of a string array allocates the combined
+payload once. Even overlapping source slices get separate byte ranges in
+the copy. Empty strings have a null pointer and a length of zero.
 
 ## Seeing where memory goes
 

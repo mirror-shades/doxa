@@ -57,6 +57,66 @@ pub fn toString(self: *FunctionEmitter, arena: []const u8, operand: ValueId) Err
     };
 }
 
+/// Search short literals one byte at a time. The needle and candidate
+/// are loaded at the same width, so the comparison is endian independent.
+/// The last legal start is len - width, even for overlapping matches.
+pub fn find(self: *FunctionEmitter, inst: *const ir.Inst, string: ValueId, needle: ValueId) Error!void {
+    const a = try self.stringParts(self.name(string));
+    const b = try self.stringParts(self.name(needle));
+    const width = literalLength(self.f, needle) orelse 0;
+    const call = "call i64 @doxa_find_str(ptr {s}, i64 {s}, ptr {s}, i64 {s})";
+    const args = .{ a.ptr, a.len, b.ptr, b.len };
+    if (width != 1 and width != 2) return self.def(inst, call, args);
+
+    const prep = try self.split("find.prep");
+    const loop = try self.split("find.loop");
+    const step = try self.split("find.step");
+    const done = try self.split("find.done");
+    const from = self.label;
+    const short = try self.tmp("icmp ult i64 {s}, {d}", .{ a.len, width });
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ short, done, prep });
+    try self.enter(prep);
+    const want = try self.tmp("load i{d}, ptr {s}, align 1", .{ width * 8, b.ptr });
+    const last = try self.tmp("sub nuw i64 {s}, {d}", .{ a.len, width });
+    try self.line("br label %{s}", .{loop});
+    try self.enter(loop);
+    const next = try self.temp();
+    const i = try self.tmp("phi i64 [ 0, %{s} ], [ {s}, %{s} ]", .{ prep, next, step });
+    const ptr = try self.tmp("getelementptr inbounds i8, ptr {s}, i64 {s}", .{ a.ptr, i });
+    const got = try self.tmp("load i{d}, ptr {s}, align 1", .{ width * 8, ptr });
+    const hit = try self.tmp("icmp eq i{d} {s}, {s}", .{ width * 8, got, want });
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ hit, done, step });
+    try self.enter(step);
+    try self.line("{s} = add nuw i64 {s}, 1", .{ next, i });
+    const more = try self.tmp("icmp ult i64 {s}, {s}", .{ i, last });
+    if (width == 1) {
+        // Keep the runtime's vector search for distant single-byte matches.
+        // Restarting at the original base keeps the offset and -1 unchanged.
+        const slow = try self.split("find.slow");
+        const early = try self.tmp("icmp ult i64 {s}, 8", .{next});
+        const again = try self.tmp("and i1 {s}, {s}", .{ more, early });
+        const miss = try self.split("find.miss");
+        try self.line("br i1 {s}, label %{s}, label %{s}", .{ again, loop, miss });
+        try self.enter(miss);
+        try self.line("br i1 {s}, label %{s}, label %{s}", .{ more, slow, done });
+        try self.enter(slow);
+        const result = try self.tmp(call, args);
+        try self.line("br label %{s}", .{done});
+        try self.enter(done);
+        return self.def(inst, "phi i64 [ -1, %{s} ], [ {s}, %{s} ], [ -1, %{s} ], [ {s}, %{s} ]", .{ from, i, loop, miss, result, slow });
+    }
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ more, loop, done });
+    try self.enter(done);
+    try self.def(inst, "phi i64 [ -1, %{s} ], [ {s}, %{s} ], [ -1, %{s} ]", .{ from, i, loop, step });
+}
+
+fn literalLength(f: *const ir.Function, v: ValueId) ?usize {
+    const def = f.values[@intFromEnum(v)].def;
+    if (def != .inst) return null;
+    const op = f.blocks[@intFromEnum(def.inst.block)].insts[def.inst.index].op;
+    return if (op == .constant and op.constant == .string) op.constant.string.len else null;
+}
+
 /// `@slice(string, start, length)` inline, exactly as `doxa_substring`: the
 /// bytes from `start`, `length` long, clamped to the end; `(null, 0)` when
 /// `start` or `length` is negative or `start` is not below the length. A view,

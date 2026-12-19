@@ -1,0 +1,31 @@
+# A parameter needle takes the runtime path. Compare it to literal searches.
+function check(s :: string, one :: string, two :: string) {
+    if @find(s, "a") != @find(s, one) then @print("single mismatch [{s}]\n")
+    if @find(s, "ab") != @find(s, two) then @print("pair mismatch [{s}]\n")
+}
+
+function parts(i :: int) returns string[] {
+    var text is "ab{i},tail"
+    var result :: string[] is []
+    @push(result, text)
+    @push(result, @slice(text, 2, @length(text)))
+    return result
+}
+
+public entry function main() {
+    const held is parts(12345)
+    var seed is 17
+    var total is 0
+    for i while i < 4096 do i += 1 {
+        var s is ""
+        for j while j < i % 33 do j += 1 {
+            seed is (seed * 48271) % 2147483647
+            var k is seed % 4
+            @push(s, @slice("abcx", k, k + 1))
+        }
+        check(s, "a", "ab")
+        const current is parts(i)
+        total += @length(current[0]) + @length(current[1])
+    }
+    @print("{held[0]} {held[1]} {total}\n")
+}

@@ -94,11 +94,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
                 try self.line("call void @doxa_str_append(ptr {s}, ptr {s}, ptr {s}, i64 {s}, ptr {s}, i64 {d})", .{ self.name(a.arena), self.name(a.buffer), from.ptr, from.len, parts, a.parts.len });
             }
         },
-        .str_find => |s| {
-            const a = try self.stringParts(self.name(s.string));
-            const b = try self.stringParts(self.name(s.needle));
-            try self.def(inst, "call i64 @doxa_find_str(ptr {s}, i64 {s}, ptr {s}, i64 {s})", .{ a.ptr, a.len, b.ptr, b.len });
-        },
+        .str_find => |s| try text.find(self, inst, s.string, s.needle),
         .str_insert => |s| {
             const a = try self.stringParts(self.name(s.string));
             const b = try self.stringParts(self.name(s.insert));

@@ -76,6 +76,8 @@ pub const Case = struct {
     /// the linear and the quadratic outcome with a wide margin each way, never
     /// at the measured value, so an allocator change does not move it.
     max_bytes_asked: ?u64 = null,
+    /// Maximum simultaneously live bytes at any one allocation site.
+    max_site_peak: ?u64 = null,
 
     pub fn runsOn(self: Case, pipeline: Pipeline) bool {
         for (self.pipelines) |candidate| {
@@ -93,6 +95,8 @@ pub const Case = struct {
         const runs = self.input != null or self.extra_args.len != 0;
         if ((self.max_bytes_asked != null) != self.runsOn(.memtrace))
             return "a memory limit and the memtrace pipeline go together";
+        if (self.max_site_peak != null and !self.runsOn(.memtrace))
+            return "a live byte limit requires memtrace";
         if (self.max_bytes_asked != null and self.mode == .reject)
             return "a reject case never runs, so it has no memory limit";
         if (self.expect_stdout != null and self.mode != .terminate)
@@ -127,11 +131,9 @@ fn sourceStem(path: []const u8) []const u8 {
     return base;
 }
 
-/// Compiled artifacts live at `test/out/<stem>` (the CLI appends the platform
-/// executable suffix). Every source stem in the table is unique, so the output
-/// path is a pure function of the source path.
-pub fn outputPathFor(allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "test/out/{s}", .{sourceStem(source_path)});
+/// A source can be compiled with multiple flag sets in the same suite.
+pub fn outputPathFor(allocator: std.mem.Allocator, source_path: []const u8, program: usize) ![]u8 {
+    return std.fmt.allocPrint(allocator, "test/out/{s}-{d}", .{ sourceStem(source_path), program });
 }
 
 /// The memory suite (`test/misc/memory/`) runs plain and under memcheck.
@@ -655,6 +657,37 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_memory_string_append_in_place_results[0..],
         .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
         .max_bytes_asked = 1_000_000,
+    },
+    .{
+        .name = "memory: opt=0 short searches and returned string arrays survive arena reuse",
+        .path = "./test/misc/memory/string_search_and_return.doxa",
+        .expected_print = answers.expected_string_search_and_return_results[0..],
+        .build_args = &.{"--opt=0"},
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "memory: opt=0 literal searches match runtime and temporary arrays are reclaimed",
+        .path = "./test/misc/memory/string_churn.doxa",
+        .expected_print = &.{.{ .value = "ab12345,tail 12345,tail 79700" }},
+        .build_args = &.{"--opt=0"},
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "memory: short searches and returned string arrays survive arena reuse",
+        .path = "./test/misc/memory/string_search_and_return.doxa",
+        .expected_print = answers.expected_string_search_and_return_results[0..],
+        .build_args = &.{"--opt=2"},
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "memory: literal searches match runtime and temporary arrays are reclaimed",
+        .path = "./test/misc/memory/string_churn.doxa",
+        .expected_print = &.{.{ .value = "ab12345,tail 12345,tail 79700" }},
+        .build_args = &.{"--opt=2"},
+        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .max_bytes_asked = 16_000_000,
+        // Retaining even one 16-byte descriptor per iteration takes 64 KiB.
+        .max_site_peak = 16_384,
     },
     .{
         .name = "string slices and pops are clamped views",
@@ -3184,9 +3217,7 @@ pub const program_of = blk: {
     for (cases, 0..) |case, index| {
         ordinals[index] = for (cases[0..index], 0..) |earlier, earlier_index| {
             if (std.mem.eql(u8, earlier.path, case.path)) {
-                if (!sameArgs(earlier.build_args, case.build_args)) {
-                    @compileError("cases sharing " ++ case.path ++ " must share its build_args");
-                }
+                if (!sameArgs(earlier.build_args, case.build_args)) continue;
                 break ordinals[earlier_index];
             }
         } else fresh: {
@@ -3204,8 +3235,7 @@ comptime {
     for (cases) |case| {
         if (case.contradiction()) |why| @compileError(std.fmt.comptimePrint("case '{s}': {s}", .{ case.name, why }));
     }
-    // Compiled artifacts are keyed by source stem, so a collision would make
-    // one program's binary shadow another's. Fail the build instead.
+    // Instrumentation reports are looked up by source stem.
     var stems: [cases.len][]const u8 = undefined;
     for (cases, 0..) |case, index| stems[index] = sourceStem(case.path);
     for (stems, 0..) |stem, index| {
