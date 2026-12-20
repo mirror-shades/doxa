@@ -2,7 +2,8 @@
 
 This document specifies **groups**: a nominal type that merges existing enums, structs, and other groups into a single type, re-exporting their members under qualified names. A group is a **named tagged union** — it provides a single type arm for function signatures and APIs without creating new values.
 
-**Status:** specification. Replaces the prior `set` design. When implemented, update [syntax.md](syntax.md) and [unions.md](unions.md) to reference this page.
+Groups have no default value. Initialize a group with one of its members
+to avoid `E1030`. See also [union defaults](unions.md#default-behavior).
 
 ---
 

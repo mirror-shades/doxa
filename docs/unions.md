@@ -90,6 +90,10 @@ narrowed first — with `as`, or by matching it ([control.md](control.md)). Narr
 holds for the branch that selected the member and no further; which branches narrow
 is described under [match](control.md#match-values-and-union-types).
 
+Narrowing applies to a variable or a direct field such as `x.value`.
+For a deeper path such as `a.b.c` or a field read through `this`, bind the
+value to a local variable and narrow that variable.
+
 Printing or peeking a union (or group) value shows the member it holds. An enum
 member is written with its type, since a union may hold variants of several enums;
 once narrowed, it is a plain enum again:

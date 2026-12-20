@@ -1,0 +1,76 @@
+# A recoverable result with the current bridge. In the proposal Err lives in std.error.
+public enum Kind {
+    Other,
+    NotFound,
+    AccessDenied,
+    InvalidInput,
+    Timeout,
+    Unsupported,
+}
+
+public struct Err {
+    public kind :: Kind,
+    public res :: string,
+
+    public function new(kind :: Kind, res :: string) returns Err {
+        return $Err { kind is kind, res is res }
+    }
+}
+
+struct TextResult {
+    public ok :: tetra,
+    public value :: string,
+    public kind :: Kind,
+    public cause :: string,
+}
+
+zig Example {
+    fn lookup(key: i64) ![]const u8 {
+        return switch (key) {
+            0 => "",
+            1 => "ExampleFailure",
+            2 => error.ExampleFailure,
+            else => error.FileNotFound,
+        };
+    }
+
+    pub fn text(key: i64) DoxaStruct_TextResult {
+        // Enums cross as integers. Keep this in the order of Doxa's Kind.
+        const Kind = enum(i64) { Other, NotFound, AccessDenied, InvalidInput, Timeout, Unsupported };
+        const value = lookup(key) catch |err| {
+            // The error set is specific, so Zig rejects a name it cannot hold.
+            const kind: Kind = switch (err) {
+                error.FileNotFound => .NotFound,
+                else => .Other,
+            };
+            return .{ .ok = false, .value = "", .kind = @intFromEnum(kind), .cause = @errorName(err) };
+        };
+        return .{ .ok = true, .value = value, .kind = @intFromEnum(Kind.Other), .cause = "" };
+    }
+
+    // This lookup only returns short strings. A length cannot be negative.
+    pub fn lengthOrMissing(key: i64) i64 {
+        const value = lookup(key) catch return -1;
+        return @intCast(value.len);
+    }
+}
+
+function lookup(key :: int) returns string | Err {
+    const result is Example.text(key)
+    if result.ok then return result.value
+    return Err.new(result.kind, result.cause)
+}
+
+entry function main() {
+    const empty is lookup(0) as string else @panic("empty string rejected")
+    const text is lookup(1) as string else @panic("text rejected")
+    const failure is lookup(2) as Err else @panic("failure lost")
+    const missing is lookup(3) as Err else @panic("missing key accepted")
+    if missing.kind != Kind.NotFound or missing.res != "FileNotFound" then @panic("wrong category")
+    if failure.kind != Kind.Other then @panic("unknown cause misclassified")
+    if empty != "" then @panic("wrong empty result")
+    if text != "ExampleFailure" or failure.res != text then @panic("wrong error name")
+    if Example.lengthOrMissing(0) != 0 then @panic("zero length lost")
+    if Example.lengthOrMissing(2) != -1 then @panic("sentinel lost")
+    @print("handled failures passed\n")
+}

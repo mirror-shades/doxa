@@ -3,20 +3,49 @@ module std from @std()
 
 enum Error {
     TOO_FEW_ARGS,
+    MISSING_ARG,
     NOT_A_FILE,
     BAD_ARG,
     NOT_A_DOXA_FILE,
+    INTERNAL_COMPILER_ERROR,
+}
+
+enum ExecMode {
+    RUN,
+    COMPILE,
+    HELP
+}
+
+struct ArgContext {
+    exec :: ExecMode
+    src :: string
 }
 
 # todo: compiler fix, this return statement was run without error 
 # while missing the 'returns' decl
-public entry function main() returns Error {
-    const argc is std.process.argc() as int else 0
+public entry function main() returns nothing | Error {
+    const argc is std.process.argc()
+    
     if argc < 2 then {
         @print("{Error.TOO_FEW_ARGS}\n")
         return Error.TOO_FEW_ARGS
     }
-    const src_path is std.process.argv(1) as string else {
+    const arg_list is std.process.args()
+    arg_list?
+    const arg_context is processArgs(arg_list) as ArgContext else {
+        const err is arg_context as Error else Error.INTERNAL_COMPILER_ERROR
+        @print("{err}/n")
+        return err
+    }
+    var program_src is std.file.read(arg_context.src)
+    program_src?
+    @print("{program_src}\n")
+}
+
+function processArgs(arg_list :: string[]) returns ArgContext | Error {
+    const execution_mode is arg_list[1]
+    execution_mode?
+    const src_path is std.process.argv(2) as string else {
         @print("{Error.BAD_ARG}\n")
         return Error.BAD_ARG
     }
@@ -39,8 +68,4 @@ public entry function main() returns Error {
             }
         }
     }
-
-    var program_src is std.file.read(src_path)
-    program_src?
-    @print("{program_src}\n")
-}
+} 

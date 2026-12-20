@@ -1,0 +1,132 @@
+# Proposed additions to std/error.doxa. Use the existing Method enum.
+import error from @std()
+
+# File and directory operations, including archive extraction.
+public enum FileError {
+    NotFound,
+    AlreadyExists,
+    AccessDenied,
+    InvalidPath,
+    PathTooLong,
+    NotDirectory,
+    IsDirectory,
+    DirectoryNotEmpty,
+    LinkLoop,
+    Busy,
+    ReadOnly,
+    OutOfSpace,
+    TooLarge,
+    InvalidArchive,
+    UnsupportedArchive,
+    ReadFailed,
+    WriteFailed,
+    ResourceLimit,
+    OutOfMemory,
+    Canceled,
+    Unknown,
+}
+
+# End of input is still nothing.
+public enum IoError {
+    ReadFailed,
+    WriteFailed,
+    LineTooLong,
+    BrokenPipe,
+    Canceled,
+    Unknown,
+}
+
+# A child that ran has a Term, even when it exited unsuccessfully.
+public enum ProcessError {
+    ProgramNotFound,
+    InvalidExecutable,
+    InvalidArgument,
+    AccessDenied,
+    PathTooLong,
+    WorkingDirectoryGone,
+    OutputTooLarge,
+    ReadFailed,
+    ResourceLimit,
+    OutOfMemory,
+    Unsupported,
+    Canceled,
+    Unknown,
+}
+
+# Only failures specific to the build driver. Launch errors stay ProcessError.
+public enum BuildError {
+    MissingOperatingSystem,
+    CompilerPathUnavailable,
+}
+
+public enum HostError {
+    CpuDetectionFailed,
+    ResourceLimit,
+    Canceled,
+    Unknown,
+}
+
+# A stale node still has Kind.Invalid. A missing field still yields nothing.
+public enum JsonError {
+    InvalidSyntax,
+    UnexpectedEnd,
+    DuplicateKey,
+    InvalidUtf8,
+    TooLarge,
+    OutOfMemory,
+    Unknown,
+}
+
+# Client, server and WebSocket operations. HTTP statuses are response data.
+public enum HttpError {
+    InvalidUrl,
+    InvalidMethod,
+    InvalidHeaders,
+    InvalidPort,
+    InvalidLimit,
+    InvalidHandle,
+    InvalidState,
+    AddressInUse,
+    AccessDenied,
+    HostNotFound,
+    NetworkUnreachable,
+    ConnectionRefused,
+    ConnectionReset,
+    Closed,
+    Timeout,
+    TlsFailed,
+    TooManyRedirects,
+    TooLarge,
+    ProtocolError,
+    ReadFailed,
+    WriteFailed,
+    DestinationFailed,
+    ResourceLimit,
+    OutOfMemory,
+    Unsupported,
+    Canceled,
+    Unknown,
+}
+
+# The current TUI backend has a closed set of session failures.
+public enum TuiError {
+    Unsupported,
+    NoSession,
+    ReadFailed,
+    WriteFailed,
+    OutOfMemory,
+}
+
+# For applications that propagate several domains. Individual APIs use
+# the narrowest applicable enum. Qualify variants shared by several domains.
+public group StdError {
+    error.Method,
+    FileError,
+    IoError,
+    ProcessError,
+    BuildError,
+    HostError,
+    JsonError,
+    HttpError,
+    TuiError,
+}
