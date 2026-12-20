@@ -44,6 +44,7 @@ plugins:
 
 nav:
   - Home: index.md
+  - Beta Support: supported-surface.md
   - Getting Started:
       - Hello World: getstarted/1-hello.md
       - Variables: getstarted/2-variables.md

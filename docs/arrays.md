@@ -32,11 +32,10 @@ Doxa tracks three array storage kinds:
 
 - **Dynamic** (`int[]`, the default): heap-backed and growable or shrinkable.
 - **Fixed** (`int[N]`): a constant length in a flat buffer in the owning arena.
-  Stack-sized fixed buffers and 1-D scalar `const` literals are hoisted into
-  the function's entry block, so declaring one inside a loop does not grow the
-  stack on every iteration; buffers of 64 KiB or more use the scope arena.
 - **Const literal** (`const x is [...]`): a compile-time literal whose elements
   are read-only. A `const` binding that aliases it keeps the same kind.
+  An unsized literal uses the dynamic array header even for scalar elements.
+  The compiler enforces the read-only restriction during type checking.
 
 A literal shorter than the fixed array it initializes leaves the remaining
 elements at their default; a longer one is a compile error. Struct fields
@@ -59,7 +58,7 @@ Conversions copy rather than alias:
 - `var dyn :: int[] is fixed` materialises fresh dynamic storage, so growing
   `dyn` does not change the fixed source.
 - Whole-array assignment copies. Assigning a fixed array declared inside a loop
-  to an outer variable copies out of the hoisted loop buffer, so later
+  to an outer variable copies out of the loop body’s arena, so later
   iterations do not change the outer value.
 
 Intrinsic methods such as `@push` and `@pop` change the length of a dynamic array. An index out of bounds or a pop from an empty array causes a [runtime fault](methods.md#runtime-faults).

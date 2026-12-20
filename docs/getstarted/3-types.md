@@ -13,7 +13,7 @@ When we talk about **size** below, we mean what a value of that type *occupies a
 | `byte` | 8-bit unsigned integer | `0` (`0x00`) |
 | `string` | Reference to UTF-8 text elsewhere | `""` |
 | `tetra` | 2-bit unsigned integer | `false` |
-| `enum` | **Discriminant** as an integer index |
+| `enum` | **Discriminant** as an integer index | Explicit initializer required (`E1030`) |
 | `nothing` | No payload  | `nothing` |
 
 The runtime represents enum variants with type names for introspection, but the **logical** sizes and defaults match the table above. If you embed Doxa and exchange values through the C-facing runtime, values are passed as a tagged `DoxaValue` (tag + reserved flags + 64-bit payload); see `src/runtime/doxa_rt.zig` in the repo for the exact ABI.

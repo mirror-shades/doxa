@@ -28,6 +28,7 @@ test "memtrace pipeline" {
 
 test {
     _ = @import("test_build_script.zig");
+    _ = @import("test_cli.zig");
     _ = @import("test_emit.zig");
     _ = @import("test_exit_hooks.zig");
     _ = @import("test_lsp_session.zig");

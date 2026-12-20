@@ -50,6 +50,10 @@ pub fn parse(init: std.process.Init) !Command {
         if (args.len != 2) return fail("Error: `doxa --version` takes no arguments\n", .{});
         return .version;
     }
+    if (std.mem.eql(u8, verb, "--help") or std.mem.eql(u8, verb, "-h")) {
+        help.print();
+        return error.Help;
+    }
     if (std.mem.eql(u8, verb, "init")) {
         const project_name: ?[]const u8 = if (args.len > 2) blk: {
             if (args.len > 3) return fail("Error: `doxa init` takes at most one project name\n", .{});

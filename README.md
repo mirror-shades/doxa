@@ -174,11 +174,14 @@ Doxa is based upon a very small number of types with enums, structs, and type un
 
 ## Known limitations
 
+See [Beta support](docs/supported-surface.md) for the platform, language,
+standard library and editor support matrix.
+
 - `std.tui` is **experimental** in beta. Only headless sessions under pipes
   are supported; when stdin or stdout is a real terminal, `tui.enter()` returns
   `ZigError.Unsupported` because the POSIX and Windows terminal backends are
   deferred. See [Standard Library](docs/stdlib.md#tui).
-- The LSP server is a **beta preview** supporting incremental sync, completion,
+- The LSP server is a **beta preview** supporting full-document sync, completion,
   hover, signature help, inlay hints, and document symbols. Definition,
   references, rename, code actions, and semantic tokens are not implemented.
 - On macOS, fault backtraces read the cache's object files rather than the

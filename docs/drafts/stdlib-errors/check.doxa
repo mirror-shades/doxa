@@ -1,0 +1,111 @@
+# Two adapters for the existing bridge. Run from the repository root.
+module errors from "errors.doxa"
+
+struct RawPath {
+    public path :: string,
+    public cause :: string,
+}
+
+zig Native {
+    const std = @import("std");
+
+    // Widen at the catch site so either spelling is legal on both Zig versions.
+    fn directoryError(err: anyerror) @"DoxaError_errors.FileError" {
+        return switch (err) {
+            error.FileNotFound, error.PathNotFound => error.NotFound,
+            error.BadPathName, error.InvalidUtf8, error.InvalidWtf8 => error.InvalidPath,
+            error.NameTooLong, error.PathTooLong, error.PathExceedsLimit => error.PathTooLong,
+            error.PermissionDenied, error.AccessDenied => error.AccessDenied,
+            error.NotDir => error.NotDirectory,
+            error.SymLinkLoop => error.LinkLoop,
+            error.ProcessFdQuotaExceeded, error.SystemFdQuotaExceeded, error.SystemResources => error.ResourceLimit,
+            error.OutOfMemory => error.OutOfMemory,
+            error.Canceled => error.Canceled,
+            else => error.Unknown,
+        };
+    }
+
+    pub fn checkDirectory(path: []const u8) @"DoxaError_errors.FileError"!void {
+        if (path.len == 0) return error.InvalidPath;
+        const io = std.Io.Threaded.global_single_threaded.io();
+        var dir = std.Io.Dir.cwd().openDir(io, path, .{}) catch |err| return directoryError(err);
+        dir.close(io);
+    }
+
+    // A scratch buffer like std.build's compilerPath. Doxa copies both strings
+    // into the caller's arena before the next invocation can reuse the buffer.
+    pub fn cwdRaw() DoxaStruct_RawPath {
+        const Storage = struct {
+            var buffer: [std.fs.max_path_bytes + 1]u8 = undefined;
+        };
+        var scratch = std.heap.FixedBufferAllocator.init(&Storage.buffer);
+        const io = std.Io.Threaded.global_single_threaded.io();
+        const path = std.process.currentPathAlloc(io, scratch.allocator()) catch |err|
+            return .{ .path = "", .cause = @errorName(err) };
+        return .{ .path = path, .cause = "" };
+    }
+}
+
+# This record is constructed in Doxa. The native name is for diagnostics only.
+struct ProcessFailure {
+    public code :: errors.ProcessError,
+    public native_name :: string,
+}
+
+function cwdFailure(name :: string) returns ProcessFailure {
+    var code is errors.ProcessError.Unknown
+    if name == "NameTooLong" or name == "PathTooLong" or name == "PathExceedsLimit" then code is errors.ProcessError.PathTooLong
+    if name == "CurrentDirUnlinked" then code is errors.ProcessError.WorkingDirectoryGone
+    if name == "OutOfMemory" then code is errors.ProcessError.OutOfMemory
+    if name == "Canceled" then code is errors.ProcessError.Canceled
+    return $ProcessFailure { code is code, native_name is name }
+}
+
+function cwdDetailed() returns string | ProcessFailure {
+    const raw is Native.cwdRaw()
+    if raw.cause == "" then return raw.path
+    return cwdFailure(raw.cause)
+}
+
+function cwd() returns string | errors.ProcessError {
+    const path is cwdDetailed() as string else {
+        return path.code
+    }
+    return path
+}
+
+function checkFileDomain(e :: errors.StdError) {
+    match e {
+        errors.FileError then {
+            if e != errors.FileError.InvalidPath then @panic("wrong file error")
+        },
+        else @panic("wrong error domain"),
+    }
+}
+
+function checkProcessDomain(e :: errors.StdError) {
+    match e {
+        errors.ProcessError then {
+            if e != errors.ProcessError.PathTooLong then @panic("wrong process error")
+        },
+        else @panic("lost process domain"),
+    }
+}
+
+entry function main() {
+    const path is cwd() as string else @panic("cannot get working directory")
+    Native.checkDirectory(path) as errors.FileError then @panic("cannot open working directory") else {}
+    const bad is Native.checkDirectory("") as errors.FileError else @panic("empty path accepted")
+    checkFileDomain(bad)
+
+    # Simulate a changed error set without depending on a particular OS failure.
+    const old is cwdFailure("NameTooLong")
+    const newer is cwdFailure("PathExceedsLimit")
+    const other is cwdFailure("FutureNativeError")
+    if old.code != errors.ProcessError.PathTooLong then @panic("old path error")
+    if newer.code != old.code then @panic("new path error")
+    checkProcessDomain(newer.code)
+    if other.code != errors.ProcessError.Unknown then @panic("missing fallback")
+    if other.native_name != "FutureNativeError" then @panic("lost native name")
+    @print("stdlib error draft passed\n")
+}
