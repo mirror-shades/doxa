@@ -74,6 +74,8 @@ pub const Doxa = struct {
         args: []const []const u8,
         /// The repository root when null.
         cwd: ?[]const u8 = null,
+        /// Inherited when null.
+        environ_map: ?*const std.process.Environ.Map = null,
         stdin: ?[]const u8 = null,
         /// See `process.Options.stdout_file`.
         stdout_file: ?Io.File = null,
@@ -86,6 +88,7 @@ pub const Doxa = struct {
         return process.run(gpa, io, .{
             .argv = argv,
             .cwd = invocation.cwd orelse doxa.root,
+            .environ_map = invocation.environ_map,
             .stdin = invocation.stdin,
             .stdout_file = invocation.stdout_file,
             .timeout = timeout(),

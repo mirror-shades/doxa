@@ -24,6 +24,7 @@ pub fn compile(build: *const Build, graph: *const module_graph.ModuleGraph) ![]c
         build.reporter,
         build.zig_exe_path,
         build.cache_dir,
+        build.shared_dir,
         build.config.opt.zigFlag(),
         target_triple,
         build.target.os,

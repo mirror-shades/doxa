@@ -325,6 +325,8 @@ pub fn build(b: *std.Build) void {
     // test-bin/doxa resolves the bundled std and zig through ../lib.
     run_program_suites.step.dependOn(b.getInstallStep());
     run_program_suites.setEnvironmentVariable("DOXA_BIN", test_doxa_path);
+    // The suites neither read nor fill the machine's own shared cache.
+    run_program_suites.setEnvironmentVariable("DOXA_SHARED_CACHE_DIR", b.pathFromRoot(".zig-cache/doxa-tests/shared"));
 
     // Unit, then LSP, then the program suites: run steps never spawn
     // concurrently, keeping their inherited output in order. The chain is also

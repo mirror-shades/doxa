@@ -88,6 +88,14 @@ Builds are ordinary Doxa programs driven by the standard-library build module.
 Use a single name of up to 255 ASCII letters, digits, underscores or hyphens.
 Leading hyphens and Windows device names are reserved.
 
+The first build compiles the runtime and the standard library's Zig code, which
+takes a while. Those objects are kept in a cache shared by all your projects:
+`~/.cache/doxa` on Linux (or under `$XDG_CACHE_HOME`), `~/Library/Caches/doxa`
+on macOS and `%LOCALAPPDATA%\doxa\cache` on Windows. Set
+`DOXA_SHARED_CACHE_DIR` to put it elsewhere. If it cannot be written, they go in
+the project's own `.doxa-cache`. The shared cache is safe to delete, though on
+macOS the debug information of binaries already built is read from it.
+
 Run `doxa init` without a name to use the current directory. If it contains
 other files, confirm with `y` or `yes`. An existing `src` or `build.doxa`
 always stops initialization. From the project directory, build with

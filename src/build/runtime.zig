@@ -33,18 +33,17 @@ pub fn compile(build: *const Build) ![]u8 {
         build.target_arg,
         build.target.cpuKey(build.native_cpu_key.bytes()),
         build.config.opt.zigFlag(),
-        build.include_dirs,
     );
-    if (build.artifacts.containsValidObject(key, build.obj_ext)) return build.artifacts.pathAlloc(key, build.obj_ext);
+    if (build.shared_artifacts.containsValidObject(key, build.obj_ext)) return build.shared_artifacts.pathAlloc(key, build.obj_ext);
 
     build.profiler.begin("runtime-stage");
-    const root_path = try stageSources(io, allocator, runtime_sources, root_source, build.cache_dir);
+    const root_path = try stageSources(io, allocator, runtime_sources, root_source, build.shared_dir);
     defer allocator.free(root_path);
     build.profiler.end();
 
     build.profiler.begin("runtime-build");
     defer build.profiler.end();
-    const staged = try build.artifacts.stagingPathAlloc(key, build.obj_ext);
+    const staged = try build.shared_artifacts.stagingPathAlloc(key, build.obj_ext);
     defer allocator.free(staged);
     var args = std.array_list.Managed([]const u8).init(allocator);
     defer args.deinit();
@@ -56,19 +55,9 @@ pub fn compile(build: *const Build) ![]u8 {
     try args.append(build.config.opt.zigFlag());
     try args.append(config.zig_object_backend_flag);
     try args.append("-lc");
-    var include_flags = std.array_list.Managed([]const u8).init(allocator);
-    defer {
-        for (include_flags.items) |f| allocator.free(f);
-        include_flags.deinit();
-    }
-    for (build.include_dirs) |dir| {
-        const flag = try std.fmt.allocPrint(allocator, "-I{s}", .{dir});
-        try include_flags.append(flag);
-        try args.append(flag);
-    }
     var child = try std.process.spawn(io, .{
         .argv = args.items,
-        .cwd = .{ .path = build.cache_dir },
+        .cwd = .{ .path = build.shared_dir },
         .stdout = .inherit,
         .stderr = .inherit,
     });
@@ -83,7 +72,7 @@ pub fn compile(build: *const Build) ![]u8 {
             return error.Unexpected;
         },
     }
-    return build.artifacts.publishObject(key, build.obj_ext) catch |err| switch (err) {
+    return build.shared_artifacts.publishObject(key, build.obj_ext) catch |err| switch (err) {
         error.InvalidObjectArtifact => {
             build.reporter.reportBuildArtifactInvalid("compiling the runtime object");
             return error.Unexpected;
@@ -140,18 +129,18 @@ fn freeRuntimeSources(allocator: std.mem.Allocator, sources: []RuntimeSource) vo
     allocator.free(sources);
 }
 
-// Write the root and the runtime sources into `<cache_dir>/runtime/<hash>/`,
+// Write the root and the runtime sources into `<shared_dir>/runtime/<hash>/`,
 // named by their content: builds with other sources or another root (an
 // instrumented one) may share the cache and compile at the same time. The
 // sources go in `runtime/` there, so the root can `@import` them (Zig forbids
 // imports outside the root file's directory). Returns the root's owned path.
-fn stageSources(io: std.Io, allocator: std.mem.Allocator, sources: []const RuntimeSource, root_source: []const u8, cache_dir: []const u8) ![]u8 {
+fn stageSources(io: std.Io, allocator: std.mem.Allocator, sources: []const RuntimeSource, root_source: []const u8, shared_dir: []const u8) ![]u8 {
     var kb = hashing.KeyBuilder.init("doxa-runtime-sources-v1");
     kb.addBytes(root_source);
     for (sources) |s| kb.addSource(.{ .name = s.name, .content = s.content });
     const hash = hashing.shortHexOf(kb.finish());
 
-    const root_dir = try std.fs.path.join(allocator, &.{ cache_dir, "runtime", &hash });
+    const root_dir = try std.fs.path.join(allocator, &.{ shared_dir, "runtime", &hash });
     defer allocator.free(root_dir);
     const source_dir = try std.fs.path.join(allocator, &.{ root_dir, "runtime" });
     defer allocator.free(source_dir);
@@ -216,7 +205,9 @@ fn buildRootSource(allocator: std.mem.Allocator, members: instrument.Members) ![
 
 // Cache key for the compiled root+runtime object. Everything that can change
 // the object participates: toolchain, target, optimization, the runtime source
-// closure, and the generated root source.
+// closure, and the generated root source. The program's `--include` dirs do
+// not: the runtime imports no C, and keying on them would split the shared
+// object by project.
 pub fn runtimeObjectKey(
     sources: []const RuntimeSource,
     root_source: []const u8,
@@ -224,16 +215,14 @@ pub fn runtimeObjectKey(
     target_arg: []const u8,
     cpu_key: []const u8,
     opt_flag: []const u8,
-    include_dirs: []const []const u8,
 ) hashing.Digest {
-    var kb = hashing.KeyBuilder.init("doxa-runtime-object-v3");
+    var kb = hashing.KeyBuilder.init("doxa-runtime-object-v4");
     kb.addBytes(toolchain);
     kb.addBytes(target_arg);
     kb.addBytes(cpu_key);
     kb.addBytes(opt_flag);
     kb.addBytes(config.zig_object_backend_flag);
     kb.addBytes(root_source);
-    for (include_dirs) |dir| kb.addBytes(dir);
     for (sources) |s| kb.addSource(.{ .name = s.name, .content = s.content });
     return kb.finish();
 }

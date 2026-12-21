@@ -921,9 +921,6 @@ fn generateWrapperZigFile(
     };
 }
 
-/// Compile every inline-Zig unit of the program to an object. `cache_dir` and
-/// `include_dirs` are absolute: each `zig build-obj` runs inside the cache
-/// directory, as every toolchain step does (`compileToNative`).
 pub const ShimKeyInputs = struct {
     toolchain: []const u8,
     zig_path: []const u8,
@@ -933,6 +930,9 @@ pub const ShimKeyInputs = struct {
     cpu_key: []const u8,
     zig_opt_flag: []const u8,
     include_dirs: []const []const u8,
+    /// The files the block imports. They are built in place, so the object's
+    /// debug information names them: equal files of two installs differ here.
+    imports: []const module_graph.ZigImport = &.{},
 };
 
 /// Content-addressed cache key for a shim object.
@@ -959,9 +959,41 @@ pub fn shimObjectKey(inputs: ShimKeyInputs) hashing.ShortHex {
     for (inputs.include_dirs) |dir| {
         kb.addBytes(dir);
     }
+    for (inputs.imports) |import| kb.addBytes(import.path);
     return hashing.shortHexOf(kb.finish());
 }
 
+/// Whether a unit is the standard library's, so the same in every program that
+/// imports it. A record's key begins with the tag of the root it lies under.
+fn isStd(record: *const ModuleRecord) bool {
+    return std.mem.startsWith(u8, record.stable_module_key, "std//");
+}
+
+/// Where shims are built, under one cache directory.
+const ShimStore = struct {
+    /// Absolute; each `zig build-obj` runs here.
+    root: []const u8,
+    /// The generated wrappers and their published objects.
+    wrappers: []const u8,
+    /// Zig's own local cache for the shim builds, where `build-obj --listen`
+    /// writes each object before it is copied to its published name.
+    zig_local: []const u8,
+
+    fn init(io: std.Io, arena: std.mem.Allocator, root: []const u8) !ShimStore {
+        const store: ShimStore = .{
+            .root = root,
+            .wrappers = try std.fmt.allocPrint(arena, "{s}/zig/cache", .{root}),
+            .zig_local = try std.fmt.allocPrint(arena, "{s}/zig/build-obj", .{root}),
+        };
+        try std.Io.Dir.cwd().createDirPath(io, store.wrappers);
+        return store;
+    }
+};
+
+/// Compile every inline-Zig unit of the program to an object: the standard
+/// library's in `shared_dir`, the program's own in `cache_dir`. Those and
+/// `include_dirs` are absolute: each `zig build-obj` runs inside its cache
+/// directory, as every toolchain step does (`compileToNative`).
 pub fn compileInlineZigObjects(
     io: std.Io,
     memoryManager: *MemoryManager,
@@ -969,6 +1001,7 @@ pub fn compileInlineZigObjects(
     reporter: *Reporter,
     zig_exe_path: []const u8,
     cache_dir: []const u8,
+    shared_dir: []const u8,
     zig_opt_flag: []const u8,
     target_triple: []const u8,
     target_os: []const u8,
@@ -981,13 +1014,10 @@ pub fn compileInlineZigObjects(
     const units = try programZigUnits(memoryManager.getAllocator(), graph);
     defer memoryManager.getAllocator().free(units);
 
-    const zig_cache_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/zig/cache", .{cache_dir});
-    defer memoryManager.getAllocator().free(zig_cache_path);
-    try std.Io.Dir.cwd().createDirPath(io, zig_cache_path);
-    // Zig's own local cache for the shim builds, where `build-obj --listen`
-    // writes each object before it is copied to its published name.
-    const zig_local_cache = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/zig/build-obj", .{cache_dir});
-    defer memoryManager.getAllocator().free(zig_local_cache);
+    var store_arena = std.heap.ArenaAllocator.init(memoryManager.getAllocator());
+    defer store_arena.deinit();
+    const program_store: ShimStore = try .init(io, store_arena.allocator(), cache_dir);
+    const std_store: ShimStore = try .init(io, store_arena.allocator(), shared_dir);
 
     var out_paths = std.array_list.Managed([]const u8).init(memoryManager.getAllocator());
     errdefer {
@@ -996,8 +1026,13 @@ pub fn compileInlineZigObjects(
     }
 
     for (units) |record| {
+        const store = if (isStd(record)) std_store else program_store;
+        // The library imports no C, so a program's header directories have no
+        // part in its objects, nor in their keys, which would split them by
+        // project.
+        const unit_include_dirs: []const []const u8 = if (isStd(record)) &.{} else include_dirs;
         profiler.begin("wrapper-gen");
-        var gen = try generateWrapperZigFile(io, memoryManager.getAllocator(), reporter, zig_cache_path, cache_dir, graph, record);
+        var gen = try generateWrapperZigFile(io, memoryManager.getAllocator(), reporter, store.wrappers, store.root, graph, record);
         profiler.end();
         defer gen.deinit(memoryManager.getAllocator());
 
@@ -1012,7 +1047,8 @@ pub fn compileInlineZigObjects(
             .target_triple = target_triple,
             .cpu_key = cpu_key,
             .zig_opt_flag = zig_opt_flag,
-            .include_dirs = include_dirs,
+            .include_dirs = unit_include_dirs,
+            .imports = record.zig.?.imports,
         });
 
         try out_paths.ensureUnusedCapacity(1);
@@ -1036,7 +1072,7 @@ pub fn compileInlineZigObjects(
                 zig_exe_path,
                 "build-obj",
                 "--cache-dir",
-                zig_local_cache,
+                store.zig_local,
                 "--listen=-",
                 // The full trace, so an error raised inside Zig's std still
                 // reaches the unit's call into it. It costs only on failure.
@@ -1052,9 +1088,9 @@ pub fn compileInlineZigObjects(
             try module_flags.append(zig_opt_flag);
             if (target_triple.len > 0) try module_flags.appendSlice(&.{ "-target", target_triple });
             if (cpu_arg.len > 0) try module_flags.append(cpu_arg);
-            // The build module's `--include` dirs apply to every module's
+            // The build module's `--include` dirs apply to every program module's
             // @cImport, matching how the artifact's `zig cc` step consumes them.
-            for (include_dirs) |dir| {
+            for (unit_include_dirs) |dir| {
                 try module_flags.append(try std.fmt.allocPrint(arg_arena.allocator(), "-I{s}", .{dir}));
             }
 
@@ -1076,7 +1112,7 @@ pub fn compileInlineZigObjects(
             // `plan/libc-dependence.md`.
             try args_list.append("-lc");
 
-            var built = try buildObject(io, memoryManager.getAllocator(), args_list.items, cache_dir);
+            var built = try buildObject(io, memoryManager.getAllocator(), args_list.items, store.root);
             defer built.errors.deinit(memoryManager.getAllocator());
             if (built.errors.errorMessageCount() > 0) {
                 try reportZigErrors(io, memoryManager.getAnalysisAllocator(), reporter, built.errors, record.zig.?, gen);
@@ -1088,7 +1124,7 @@ pub fn compileInlineZigObjects(
             // is copied to a name of its own and moved into place once complete.
             // A shim truncated by an interrupted copy would otherwise be
             // trusted by the `size > 0` check above on every later run.
-            const built_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/o/{s}/{s}.{s}", .{ zig_local_cache, digest[0..], zig_stem, obj_ext });
+            const built_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}/o/{s}/{s}.{s}", .{ store.zig_local, digest[0..], zig_stem, obj_ext });
             defer memoryManager.getAllocator().free(built_path);
             const staging_path = try std.fmt.allocPrint(memoryManager.getAllocator(), "{s}.{s}.tmp", .{ obj_path, shared_file.token(io) });
             defer memoryManager.getAllocator().free(staging_path);

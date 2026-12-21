@@ -27,6 +27,7 @@ test {
     _ = @import("src/runtime/clone.zig");
     _ = @import("src/runtime/fault.zig");
     _ = @import("src/build/paths.zig");
+    _ = @import("src/build/shared_cache.zig");
     _ = @import("src/instrument/report.zig");
     _ = @import("std/tui/input.zig");
     _ = @import("std/tui/screen.zig");
