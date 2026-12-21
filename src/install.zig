@@ -34,6 +34,20 @@ pub fn runtimeSourceDir(io: std.Io, allocator: std.mem.Allocator) (Error || erro
     return dir;
 }
 
+/// The first part of the install that is missing, or null when it is whole.
+/// The bundled Zig is checked where it is resolved.
+pub fn missingPart(io: std.Io, allocator: std.mem.Allocator) Error!?[]u8 {
+    for ([_][]const []const u8{
+        &.{ "lib", "std", "std.doxa" },
+        &.{ "lib", "runtime", "doxa_rt.zig" },
+    }) |parts| {
+        const path = try underPrefix(io, allocator, parts);
+        std.Io.Dir.cwd().access(io, path, .{}) catch return path;
+        allocator.free(path);
+    }
+    return null;
+}
+
 /// `<prefix>/<parts...>`, where `<prefix>` is the executable's directory's
 /// parent.
 fn underPrefix(io: std.Io, allocator: std.mem.Allocator, parts: []const []const u8) Error![]u8 {

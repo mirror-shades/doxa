@@ -46,6 +46,8 @@ pub const Pipeline = struct {
         const script_path = self.script_path;
         const source = self.source;
 
+        try checkDirectories(io, allocator, options.build.include_dirs.items);
+
         profiler.begin("compile");
 
         profiler.begin("lex");
@@ -134,17 +136,8 @@ pub const Pipeline = struct {
         profiler.end();
 
         profiler.begin("native");
-        var target = TargetTriple.resolve(allocator, options.build.target_arch, options.build.target_os, options.build.target_abi) catch |err| switch (err) {
-            error.MissingTargetOs => {
-                std.debug.print("Error: cross-compiling requires --os=<os>; a target without an OS would silently fall back to the host\n", .{});
-                std.process.exit(constants.EXIT_CODE_USAGE);
-            },
-            error.MissingTargetArch => {
-                std.debug.print("Error: cross-compiling requires --arch=<arch>; a target without an arch is not a valid triple\n", .{});
-                std.process.exit(constants.EXIT_CODE_USAGE);
-            },
-            else => return err,
-        };
+        // The command line's target was checked when it was parsed.
+        var target = try TargetTriple.resolve(allocator, options.build.target_arch, options.build.target_os, options.build.target_abi);
         defer target.deinit(allocator);
         const exe_path = try build_paths.nativeOutputPath(allocator, options.build.mode, options.build.output_path, options.build.cache_dir, script_path, target.isWindows());
         defer allocator.free(exe_path);
@@ -178,6 +171,23 @@ fn lexicAnalysis(io: std.Io, memoryManager: *MemoryManager, source: []const u8, 
     try lexer.initKeywords();
     const tokens = try lexer.lexTokens();
     return tokens;
+}
+
+/// The directories a compile reads its modules from, checked before any work:
+/// a missing one is the user's to fix, not a failure of a phase.
+fn checkDirectories(io: std.Io, allocator: std.mem.Allocator, include_dirs: []const []const u8) !void {
+    if (try install.missingPart(io, allocator)) |path| {
+        defer allocator.free(path);
+        std.debug.print("Error: this doxa install is incomplete: '{s}' is missing. Keep `bin` and `lib` together when moving it.\n", .{path});
+        std.process.exit(constants.EXIT_CODE_USAGE);
+    }
+    for (include_dirs) |path| {
+        var dir = std.Io.Dir.cwd().openDir(io, path, .{}) catch {
+            std.debug.print("Error: --include={s} is not a directory that can be read\n", .{path});
+            std.process.exit(constants.EXIT_CODE_USAGE);
+        };
+        dir.close(io);
+    }
 }
 
 /// The installed standard library and `--include=` directories become the

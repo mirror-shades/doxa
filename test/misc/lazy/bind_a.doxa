@@ -1,3 +1,0 @@
-public function helper() returns int {
-    return 1
-}

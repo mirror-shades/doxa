@@ -79,6 +79,14 @@ jobs:
           # The scaffold's build script writes bin/app.
           "$doxa" run build.doxa
           expect_output 'Hello, World!' "./bin/app$exe"
+          # A moved install keeps working, with the project's existing cache.
+          mkdir "../moved install"
+          mv "../$root" "../moved install/doxa"
+          doxa="$(cd .. && pwd)/moved install/doxa/bin/doxa$exe"
+          expect_output 'Hello, World!' "$doxa" run src/main.doxa
+          rm "bin/app$exe"
+          "$doxa" run build.doxa
+          expect_output 'Hello, World!' "./bin/app$exe"
 
   publish:
     needs: smoke

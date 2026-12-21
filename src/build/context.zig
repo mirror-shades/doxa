@@ -2,6 +2,7 @@
 //! cache handle one build needs, resolved once and shared by its phases.
 
 const std = @import("std");
+const constants = @import("../common/constants.zig");
 const ArtifactCache = @import("../utils/artifact_cache.zig").ArtifactCache;
 const shared_file = @import("../utils/shared_file.zig");
 const MemoryManager = @import("../utils/memory.zig").MemoryManager;
@@ -32,6 +33,8 @@ pub const Build = struct {
     /// Holds what every program shares (`shared_cache.zig`); `cache_dir` when
     /// there is no such place.
     shared_dir: []const u8,
+    /// What every Zig this build runs is given (`shared_cache.zigEnvironment`).
+    zig_environ: *const std.process.Environ.Map,
     exe: []const u8,
     /// The basename of `exe` without `.exe`, for cache artifacts (`<stem>.ll`).
     stem: []const u8,
@@ -72,13 +75,8 @@ pub const Build = struct {
 
         profiler.begin("dirs");
         const cwd = std.Io.Dir.cwd();
-        cwd.createDir(io, config.cache_dir, .default_dir) catch |err| switch (err) {
-            error.PathAlreadyExists => {},
-            else => return err,
-        };
-        if (std.fs.path.dirname(exe_path)) |dir| {
-            try cwd.createDirPath(io, dir);
-        }
+        try createDir(io, "build cache", config.cache_dir);
+        if (std.fs.path.dirname(exe_path)) |dir| try createDir(io, "output", dir);
         profiler.end();
 
         var build: Build = .{
@@ -93,6 +91,7 @@ pub const Build = struct {
             .invocation_dir = undefined,
             .cache_dir = undefined,
             .shared_dir = undefined,
+            .zig_environ = undefined,
             .exe = undefined,
             .stem = undefined,
             .exe_stem = undefined,
@@ -114,6 +113,7 @@ pub const Build = struct {
         build.invocation_dir = try cwd.realPathFileAlloc(io, ".", arena);
         build.cache_dir = try std.fs.path.resolve(arena, &.{ build.invocation_dir, config.cache_dir });
         build.shared_dir = try shared_cache.resolve(io, arena, environ_map, build.invocation_dir, build.cache_dir);
+        build.zig_environ = try shared_cache.zigEnvironment(io, arena, environ_map, build.shared_dir);
         build.exe = try std.fs.path.resolve(arena, &.{ build.invocation_dir, exe_path });
         build.include_dirs = try paths.resolveAll(arena, build.invocation_dir, config.include_dirs.items);
         build.lib_dirs = try paths.resolveAll(arena, build.invocation_dir, config.lib_dirs.items);
@@ -163,3 +163,18 @@ pub const Build = struct {
         self.paths_arena.deinit();
     }
 };
+
+/// Create a directory the command line named, or say why it cannot be.
+fn createDir(io: std.Io, what: []const u8, path: []const u8) !void {
+    std.Io.Dir.cwd().createDirPath(io, path) catch |err| {
+        const reason = switch (err) {
+            error.AccessDenied, error.PermissionDenied => "permission denied",
+            error.ReadOnlyFileSystem => "the file system is read-only",
+            error.NotDir => "part of the path is not a directory",
+            error.NoSpaceLeft => "no space left on the device",
+            else => |e| return e,
+        };
+        std.debug.print("Error: cannot create the {s} directory '{s}': {s}\n", .{ what, path, reason });
+        std.process.exit(constants.EXIT_CODE_USAGE);
+    };
+}

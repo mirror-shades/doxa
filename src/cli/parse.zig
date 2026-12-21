@@ -9,6 +9,7 @@ const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
 const build_config = @import("../build/config.zig");
 const Options = @import("options.zig").Options;
+const TargetTriple = @import("../build/target.zig").TargetTriple;
 const help = @import("help.zig");
 
 pub const LspOptions = struct {
@@ -92,7 +93,7 @@ pub fn parse(init: std.process.Init) !Command {
     else if (std.mem.eql(u8, verb, "compile"))
         .compile
     else
-        return fail("Error: specify `run` or `compile`\n", .{});
+        return fail("Error: unknown command '{s}'\n", .{verb});
 
     const allocator = init.gpa;
     var options = Options.init(allocator, mode);
@@ -122,68 +123,59 @@ pub fn parse(init: std.process.Init) !Command {
     var expecting_output = false;
     for (option_args) |arg| {
         if (expecting_output) {
+            if (arg.len == 0) return invalid("Error: -o/--output requires a path\n", .{});
             try replaceOwned(allocator, &options.build.output_path, arg);
             expecting_output = false;
             continue;
         }
         if (std.mem.eql(u8, arg, "--debug-verbose")) {
-            options.reporter_options.debug_verbose = true;
+            options.reporter_options.debug_lexer = true;
+            options.reporter_options.debug_parser = true;
+            options.reporter_options.debug_memory = true;
         } else if (std.mem.eql(u8, arg, "--debug-lexer")) {
             options.reporter_options.debug_lexer = true;
         } else if (std.mem.eql(u8, arg, "--debug-parser")) {
             options.reporter_options.debug_parser = true;
-        } else if (std.mem.eql(u8, arg, "--debug-semantic")) {
-            options.reporter_options.debug_semantic = true;
         } else if (std.mem.eql(u8, arg, "--debug-memory")) {
             options.reporter_options.debug_memory = true;
         } else if (std.mem.eql(u8, arg, "--profile")) {
             options.profile = true;
-        } else if (std.mem.startsWith(u8, arg, "--profile-out=")) {
-            const path = arg["--profile-out=".len..];
-            if (path.len == 0) {
-                std.debug.print("Error: --profile-out requires a file path\n", .{});
-                return error.Usage;
-            }
+        } else if (try flagValue(arg, "--profile-out=")) |path| {
             options.profile = true;
             try replaceOwned(allocator, &options.profile_out, path);
         } else if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--output")) {
+            if (mode == .run) return compileOnly(arg);
             expecting_output = true;
-        } else if (std.mem.startsWith(u8, arg, "--cache-dir=")) {
-            const dir = arg["--cache-dir=".len..];
+        } else if (try flagValue(arg, "--cache-dir=")) |dir| {
             if (options.build.cache_dir_owned) allocator.free(options.build.cache_dir);
             options.build.cache_dir = try allocator.dupe(u8, dir);
             options.build.cache_dir_owned = true;
-        } else if (std.mem.startsWith(u8, arg, "--arch=")) {
-            try replaceOwned(allocator, &options.build.target_arch, arg["--arch=".len..]);
-        } else if (std.mem.startsWith(u8, arg, "--os=")) {
-            try replaceOwned(allocator, &options.build.target_os, arg["--os=".len..]);
-        } else if (std.mem.startsWith(u8, arg, "--abi=")) {
-            try replaceOwned(allocator, &options.build.target_abi, arg["--abi=".len..]);
-        } else if (std.mem.startsWith(u8, arg, "--link=")) {
-            try options.build.link_libs.append(try allocator.dupe(u8, arg["--link=".len..]));
-        } else if (std.mem.startsWith(u8, arg, "--libdir=")) {
-            try options.build.lib_dirs.append(try allocator.dupe(u8, arg["--libdir=".len..]));
-        } else if (std.mem.startsWith(u8, arg, "--framework=")) {
-            try options.build.frameworks.append(try allocator.dupe(u8, arg["--framework=".len..]));
-        } else if (std.mem.startsWith(u8, arg, "--include=")) {
-            try options.build.include_dirs.append(try allocator.dupe(u8, arg["--include=".len..]));
+        } else if (try flagValue(arg, "--arch=")) |name| {
+            if (mode == .run) return compileOnly(arg);
+            try replaceOwned(allocator, &options.build.target_arch, name);
+        } else if (try flagValue(arg, "--os=")) |name| {
+            if (mode == .run) return compileOnly(arg);
+            try replaceOwned(allocator, &options.build.target_os, name);
+        } else if (try flagValue(arg, "--abi=")) |name| {
+            if (mode == .run) return compileOnly(arg);
+            try replaceOwned(allocator, &options.build.target_abi, name);
+        } else if (try flagValue(arg, "--link=")) |value| {
+            try options.build.link_libs.append(try allocator.dupe(u8, value));
+        } else if (try flagValue(arg, "--libdir=")) |value| {
+            try options.build.lib_dirs.append(try allocator.dupe(u8, value));
+        } else if (try flagValue(arg, "--framework=")) |value| {
+            try options.build.frameworks.append(try allocator.dupe(u8, value));
+        } else if (try flagValue(arg, "--include=")) |value| {
+            try options.build.include_dirs.append(try allocator.dupe(u8, value));
         } else if (std.mem.startsWith(u8, arg, "--opt-mode=")) {
             options.build.opt = build_config.Opt.fromMode(arg["--opt-mode=".len..]) orelse {
                 std.debug.print("Error: invalid --opt-mode (expected debug|safe|fast|small): {s}\n", .{arg});
                 return error.Usage;
             };
         } else if (std.mem.startsWith(u8, arg, "--opt=")) {
-            const level = std.fmt.parseInt(i32, arg["--opt=".len..], 10) catch {
-                std.debug.print("Error: invalid --opt level: {s}\n", .{arg});
-                return error.Usage;
-            };
-            options.build.opt = build_config.Opt.fromLevel(level);
-        } else if (arg.len >= 3 and arg[0] == '-' and arg[1] == 'O') {
-            const level = std.fmt.parseInt(i32, arg[2..], 10) catch {
-                std.debug.print("Error: invalid optimization flag: {s}\n", .{arg});
-                return error.Usage;
-            };
-            options.build.opt = build_config.Opt.fromLevel(level);
+            options.build.opt = try optLevel(arg, arg["--opt=".len..]);
+        } else if (std.mem.startsWith(u8, arg, "-O")) {
+            options.build.opt = try optLevel(arg, arg["-O".len..]);
         } else if (std.mem.eql(u8, arg, "--emit-opt-ir")) {
             options.build.emit_opt_ir = true;
         } else if (std.mem.eql(u8, arg, "--emit-asm")) {
@@ -202,16 +194,21 @@ pub fn parse(init: std.process.Init) !Command {
             help.print();
             return error.Help;
         } else if (std.mem.endsWith(u8, arg, constants.DOXA_EXTENSION)) {
-            try replaceOwned(allocator, &options.script_path, arg);
+            if (options.script_path) |first| {
+                return invalid("Error: more than one source file: '{s}' and '{s}'\n", .{ first, arg });
+            }
+            options.script_path = try allocator.dupe(u8, arg);
         } else {
-            return fail("Error: Unknown command or invalid file: '{s}'\n", .{arg});
+            return fail("Error: unknown option or not a .doxa file: '{s}'\n", .{arg});
         }
     }
 
+    if (expecting_output) return invalid("Error: -o/--output requires a path\n", .{});
     if (options.script_path == null) return fail("Error: No file specified\n", .{});
     if (mode == .compile and options.build.output_path == null) {
         return fail("Error: compile mode requires -o/--output <path>\n", .{});
     }
+    try checkTarget(allocator, &options.build);
 
     if (mode == .run) {
         const script = options.script_path orelse unreachable;
@@ -239,6 +236,58 @@ fn fail(comptime fmt: []const u8, args: anytype) error{Usage} {
     std.debug.print(fmt, args);
     help.print();
     return error.Usage;
+}
+
+/// Report a bad value in one line; the usage text would bury it.
+fn invalid(comptime fmt: []const u8, args: anytype) error{Usage} {
+    std.debug.print(fmt, args);
+    return error.Usage;
+}
+
+fn compileOnly(arg: []const u8) error{Usage} {
+    return invalid("Error: '{s}' is only valid with `doxa compile`\n", .{arg});
+}
+
+/// The value of a `--name=<value>` argument, or null when `arg` is not that
+/// flag. An empty value is an error.
+fn flagValue(arg: []const u8, comptime prefix: []const u8) error{Usage}!?[]const u8 {
+    if (!std.mem.startsWith(u8, arg, prefix)) return null;
+    if (arg.len == prefix.len) return invalid("Error: " ++ prefix ++ " requires a value\n", .{});
+    return arg[prefix.len..];
+}
+
+fn optLevel(arg: []const u8, text: []const u8) error{Usage}!build_config.Opt {
+    if (text.len != 1 or text[0] < '0' or text[0] > '3') {
+        return invalid("Error: invalid optimization level (expected 0 to 3): {s}\n", .{arg});
+    }
+    return build_config.Opt.fromLevel(text[0] - '0');
+}
+
+/// Refuse a cross target the bundled Zig cannot name before compiling
+/// anything. Zig parses the triple itself, so the two cannot disagree.
+fn checkTarget(allocator: std.mem.Allocator, config: *const build_config.Config) !void {
+    var target = TargetTriple.resolve(allocator, config.target_arch, config.target_os, config.target_abi) catch |err| switch (err) {
+        error.MissingTargetOs => return invalid("Error: cross-compiling requires --os=<os>; a target without an OS would silently fall back to the host\n", .{}),
+        error.MissingTargetArch => return invalid("Error: cross-compiling requires --arch=<arch>; a target without an arch is not a valid triple\n", .{}),
+        else => |e| return e,
+    };
+    defer target.deinit(allocator);
+    if (!target.isCross()) return;
+    // Doxa uses the OS name directly for output naming and linking. A
+    // combined value like windows-gnu would silently supply Zig's ABI too.
+    if (std.mem.indexOfScalar(u8, config.target_arch.?, '-') != null)
+        return invalid("Error: --arch requires an architecture alone, got '{s}'\n", .{config.target_arch.?});
+    if (std.meta.stringToEnum(std.Target.Os.Tag, target.os) == null)
+        return invalid("Error: unknown operating system '{s}'; use --os=<os> and optionally --abi=<abi>\n", .{target.os});
+    _ = std.Target.Query.parse(.{ .arch_os_abi = target.triple }) catch |err| {
+        const reason = switch (err) {
+            error.UnknownArchitecture => "unknown architecture",
+            error.UnknownOperatingSystem => "unknown operating system",
+            error.UnknownApplicationBinaryInterface => "unknown ABI",
+            else => "not a valid target",
+        };
+        return invalid("Error: cannot compile for '{s}': {s}\n", .{ target.triple, reason });
+    };
 }
 
 fn replaceOwned(allocator: std.mem.Allocator, slot: *?[]const u8, value: []const u8) !void {

@@ -43,8 +43,11 @@ whenever constructing a default would require one. For example, with
 itself indefinitely is rejected with `E2034`.
 
 Narrowing through `a.b.c` or `this.field` is deferred. Bind the value to a
-local variable before narrowing it. Unused-variable and discarded-value
-warnings are also deferred.
+local variable before narrowing it.
+
+The compiler warns about unused variables, types, functions and
+parameters (`W2006` to `W2008`). It does not warn about a value discarded in an `if` or
+`as` block, or about an `as` binding unused because both branches return.
 
 ## Zig interoperability
 

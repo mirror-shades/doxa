@@ -44,7 +44,7 @@ jobs:
       # checkout keeps LF line endings, which `zig fmt` requires.
       - name: Check formatting
         if: matrix.os == 'ubuntu-latest'
-        run: zig fmt --check src test scripts std build.zig
+        run: zig fmt --check src test scripts std build.zig test.zig
 
       - name: Build
         run: zig build
@@ -76,11 +76,9 @@ jobs:
       - name: Test
         shell: bash
         env:
-          # A cold runner builds libc (mingw, or glibc for cross-target
-          # probes) on first link for each optimize mode, with every test
-          # worker waiting on it at once. Windows and the Intel macOS runner
-          # are slow enough to pass the default 120s.
-          DOXA_TEST_TIMEOUT: ${{ runner.os != 'Linux' && '900' || '' }}
+          # Cold scaffold and no-home builds can exceed 120s even on Linux.
+          # First links may build libc for each optimization mode.
+          DOXA_TEST_TIMEOUT: '900'
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then ulimit -c unlimited; fi
           zig build test

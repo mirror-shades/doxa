@@ -39,41 +39,40 @@ doxa run src/main.doxa
 Usage:
   doxa --version                  # Print the compiler version
   doxa init [project-name]        # Scaffold a new Doxa project
-  doxa run [general options] <file.doxa>
-  doxa compile [general options] <file.doxa> -o <output> [compile options]
-  doxa report <binary> [--json]   # Show what --instrument / --emit-* found
-  doxa --lsp [--lsp-debug-io]     # Start the Language Server Protocol loop
+  doxa run [build options] <file.doxa> [-- <program arguments>]
+  doxa compile [build options] [compile options] <file.doxa> -o <output>
+  doxa report <binary> [--json] [--cache-dir=<dir>]
+                                  # Show what --instrument / --emit-* found
+  doxa --lsp [--lsp-debug-io]     # Start the language server; optionally trace raw I/O
   doxa --lsp-debug <file.doxa>    # Run the in-process LSP debug harness
+  doxa --help, -h                 # Show this help message
 
-General options:
-  --profile                         # Print a per-phase compilation profile
-  --profile-out=<path>              # Also write the profile as JSON to <path>
-  --help, -h                        # Show this help message
-  --debug-[stage]                   # Enable debug output for [stage]
-                                    # lexer, parser, semantic, hir, memory
-  --debug-verbose                   # Enable all debug output
+Build options (run and compile):
   --cache-dir=<dir>                 # Build cache directory (default: .doxa-cache)
+  --opt-mode=<debug|safe|fast|small># Zig release mode for the runtime and link step
+  -O0..-O3 | --opt=0..3             # clang -O level for the program (-O2 == zig cc -O2)
   --strip                           # Omit debug info (on by default: debugger, profiler, backtraces)
+  --include=<dir>                   # Module and header search path (-I<dir>); repeatable
+  --link=<name>                     # Link a native library (-l<name>); repeatable
+  --libdir=<dir>                    # Library search path (-L<dir>); repeatable
+  --framework=<name>                # Link a macOS framework; repeatable
   --instrument=calls,lines,memtrace # Count calls / statements / memory by site; read with doxa report
   --instrument=memcheck             # Fault on a read of memory an arena reclaimed
   --emit-complexity                 # Write static loop findings; read with doxa report
   --emit-memory                     # Write where allocations live and every copy; read with doxa report
+  --emit-hir                        # Also write the register HIR (<stem>.hir) to cache
+  --emit-opt-ir                     # Also write optimized LLVM IR (<stem>.opt.ll) to cache
+  --emit-asm                        # Also write target assembly (<stem>.s) to cache
+  --profile                         # Print a per-phase compilation profile
+  --profile-out=<path>              # Also write the profile as JSON to <path>
+  --debug-<stage>                   # Print debug output for lexer, parser or memory
+  --debug-verbose                   # Print debug output for all three stages
 
 Compile options:
   -o, --output <path>               # Output executable path (required)
   --arch=<arch>                     # Target CPU architecture (default: host)
   --os=<os>                         # Target operating system (default: host)
   --abi=<abi>                       # Target ABI (optional)
-  --link=<name>                     # Link a native library (-l<name>); repeatable
-  --libdir=<dir>                    # Library search path (-L<dir>); repeatable
-  --framework=<name>                # Link a macOS framework; repeatable
-  --include=<dir>                   # Header search path (-I<dir>); repeatable
-  --opt-mode=<debug|safe|fast|small># Zig release mode for the runtime and link step
-  -O0..-O3 | --opt=0..3             # clang -O level for the program (-O2 == zig cc -O2)
-  --emit-opt-ir                     # Also write optimized LLVM IR (<stem>.opt.ll) to cache
-  --emit-asm                        # Also write target assembly (<stem>.s) to cache
-  --emit-hir                        # Also write the register HIR (<stem>.hir) to cache
-  --lsp-debug-io                    # Trace raw LSP I/O when used with --lsp
 
 Examples:
   doxa run file.doxa
@@ -93,7 +92,10 @@ takes a while. Those objects are kept in a cache shared by all your projects:
 `~/.cache/doxa` on Linux (or under `$XDG_CACHE_HOME`), `~/Library/Caches/doxa`
 on macOS and `%LOCALAPPDATA%\doxa\cache` on Windows. Set
 `DOXA_SHARED_CACHE_DIR` to put it elsewhere. If it cannot be written, they go in
-the project's own `.doxa-cache`. The shared cache is safe to delete, though on
+the project's own `.doxa-cache`. The bundled Zig keeps its own cache in
+`~/.cache/zig` (`%LOCALAPPDATA%\zig` on Windows, or `ZIG_GLOBAL_CACHE_DIR`), which
+moves beside Doxa's when it cannot be written, so a build needs no home
+directory. The shared cache is safe to delete, though on
 macOS the debug information of binaries already built is read from it.
 
 Run `doxa init` without a name to use the current directory. If it contains

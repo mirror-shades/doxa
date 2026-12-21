@@ -9,7 +9,7 @@ New language features go to the post-beta list. Anything unfinished must be
 finished or explicitly marked experimental/deferred and removed from beta
 promises.
 
-**Phase 0 complete** · Last updated 2026-12-20
+**Phase 0 complete, Phase 1 in progress** · Last updated 2026-12-21
 
 - Verified cutoff: [`73956cf7c5569991f6d2458cb6493cc00fac8f94`](https://github.com/mirror-shades/doxa/commit/73956cf7c5569991f6d2458cb6493cc00fac8f94) (master, Zig 0.16.0).
 - [Beta support](docs/supported-surface.md) records the frozen scope. One change
@@ -30,7 +30,7 @@ promises.
 | Language | Freeze current scalar/composite types, arrays/storage kinds, structs/methods, unions, groups, alias parameters, loops/control flow, modules, inline Zig, stdlib (after the error migration below), LSP subset. No new features. |
 | `std.tui` | **Experimental/deferred**: headless sessions under pipes only. A real terminal returns `ZigError.Unsupported`, becoming `error.Err` with `Kind.Unsupported` in the Phase 3 error migration; POSIX/Windows terminal backends are post-beta. Do not advertise terminal UI as supported. |
 | Uninitialized struct/group declarations | A struct defaults to its fields' defaults; a fixed array, or an array field written with a length, to that many defaulted elements; a union to its first type. Enums and groups, and anything whose default would hold one, are **rejected** with `E1030`. A struct whose default would hold itself is rejected with `E2034`. An array field written with a length is a fixed array, as a variable is: its elements may change, its length may not (`E6018`). (Changed 2026-12-18; was: reject every uninitialized struct.) |
-| Discarded-value / unused-variable warnings | **Deferred** to post-beta. |
+| Discarded-value / unused-variable warnings | Unused variables, functions and parameters warn (`W2006`–`W2008`). Warnings for a value discarded in an `if`/`as` block, and for an `as` binding unused because both branches return, are **deferred** to post-beta. (Corrected 2026-12-21; the general unused warnings already existed.) |
 | Inline Zig | Freeze the matrix documented in `docs/zig.md`; unsupported signatures/forms must produce located compile errors, never `NotImplemented`. |
 | Stdlib errors | Replace `zerr.ZigError` with `error.Err` and remove `std.zerr` **before** freezing stdlib signatures. The fatal inline-Zig `!T` form is post-beta. (Changed 2026-12-20; was: freeze `std.zerr`.) |
 | LSP | **Beta preview** with the documented capability subset; definition/references/rename/code actions/semantic tokens are post-beta. |
@@ -125,7 +125,7 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 
 | Location | Item | Why deferred |
 | --- | --- | --- |
-| `src/analysis/semantic/infer/cast.zig:75-76` | Discarded-value and unused-variable warnings | Beta decision table: warnings are post-beta |
+| `src/analysis/semantic/infer/cast.zig:75-76` | Discarded values in `if`/`as` blocks, and `as` bindings unused because both branches return | Beta decision table: these two warnings are post-beta |
 | `src/analysis/semantic/infer/cast.zig:223` | Narrowing through `a.b.c` and `this.field` | The compiler rejects these reads. See [Unions](docs/unions.md) |
 | `src/codegen/hir/lower_expr.zig:688` | Flat struct literal built in the arena and then copied instead of written in place | Correct today; performance only. Goes with the performance roadmap |
 | `std/tui/tui.zig:17, 66`, `std/tui/posix.zig:5`, `std/tui/windows.zig:6` | Terminal backends and kitty-keyboard cleanup | `std.tui` is experimental/headless in beta |
@@ -158,16 +158,22 @@ empty is filled in.
 
 Mostly verification of existing code; close gaps found in Phase 0.
 
-- [ ] Fresh clone builds and tests from `external/` archives with no hidden
-      local `doxa/lib/zig` state.
+- [x] Fresh clone builds and tests from `external/` archives with no hidden
+      local `doxa/lib/zig` state. Passed on Linux x64, 2026-12-21, with empty
+      Doxa, Zig and home caches. CI repeats it on every target.
 - [ ] Installed layout (`bin/`, `lib/std`, `lib/runtime`, `lib/zig`) works when
-      moved outside the checkout.
+      moved outside the checkout. Checked by hand on Linux x64, 2026-12-21: an
+      install in a path with a space ran, was moved again, and kept working with
+      the same project cache. The archive smoke test in `release.yml` now moves
+      the install into a path with a space and rebuilds; it passed locally on
+      Linux x64. The other targets wait on the release workflow.
 - [x] Isolate concurrent builds sharing a cache (B9, `test/test_shared_cache.zig`).
-- [ ] Verify module graph and artifact cache behavior outside the fresh-checkout
+- [x] Verify module graph and artifact cache behavior outside the fresh-checkout
       path: cold and warm cache runs, moved stdlib, and the existing
       `test_module_graph.zig`, `test_artifact_cache.zig`, `test_shim_cache.zig`,
-      and `test_native_cpu_cache.zig` suites pass with no hidden local state.
-- [ ] CLI contract matches README:
+      and `test_native_cpu_cache.zig` suites pass with no hidden local state. Passed in the clean clone.
+      A moved install and an edited stdlib were also checked by hand.
+- [x] CLI contract matches README:
   - [x] `doxa --version` prints the build version and exits 0.
   - [x] top-level `doxa --help` and `-h` exit 0 and match README
         (`test/test_cli.zig` checks the exit and that no error precedes the usage).
@@ -176,23 +182,52 @@ Mostly verification of existing code; close gaps found in Phase 0.
         `test/test_cli.zig` passed on Linux x86_64 with Zig 0.16.0 and
         `DOXA_TEST_TIMEOUT=900` after the cold build exceeded 120 seconds.
         The generated `bin/app` printed `Hello, World!`.
-  - [ ] `run`, `compile`, `report`, `init`, `--lsp`, and debug/profile/instrument
-        flags match docs.
+  - [x] `run`, `compile`, `report`, `init`, `--lsp`, and debug/profile/instrument
+        flags match docs. `test/test_cli.zig` checks that the README's usage
+        block is the help text, that invalid command lines exit 1 with a
+        reason, and that each `--debug-` flag prints its stage. Removed
+        `--debug-hir` (documented, never accepted) and `--debug-semantic`
+        (accepted, did nothing). `run` now refuses `-o` and the cross-target
+        flags. Unknown targets, empty values, a second source file and
+        optimization levels outside 0–3 are refused before compiling.
+  - [x] A missing `lib/` or `--include` directory, and a cache or output
+        directory that cannot be created, are named without `E8001`.
+- [x] Builds need no home directory. When Zig's global cache cannot be written
+      (`HOME` unset, missing or read-only), it moves beside Doxa's own
+      (`zigEnvironment` in `src/build/shared_cache.zig`). Every such build
+      failed before.
 - [ ] End-to-end scaffold gate on every CI platform:
       `doxa init example && cd example && doxa run build.doxa`, then execute
       the produced binary (and keep the release-smoke `doxa run src/main.doxa`
-      path covered).
-- [ ] Release rehearsal. The release workflow automates the items below, but
-      its latest runs (three on 2026-12-17, before the cutoff) failed in the
-      test jobs, so the archive smoke tests have never run in them. Rerun it
-      on the new cutoff:
-  - [ ] all five archives produced with deterministic names
-  - [ ] `SHA256SUMS` verified
+      path covered). `test/test_cli.zig` now does all of this in `zig build test`,
+      which CI runs on every target. Passed on Linux x64, 2026-12-21; tick this
+      once CI is green on all five.
+- [ ] CI green on the current tree. [Run 50733234087](https://github.com/mirror-shades/doxa/actions/runs/50733234087)
+      on `07035988` failed on Windows only: `test/test_shared_cache.zig` expected
+      LF where `println` writes CRLF. The test is fixed; CI has not rerun.
+- [ ] Release rehearsal. The release workflow automates it, but its latest runs
+      (three on 2026-12-17, before the cutoff) failed in the test jobs, so its
+      archive smoke tests have never run. Rehearsed locally on Linux x64,
+      2026-12-21, as `0.5.0-beta.1` from the uncommitted tree on `07035988`.
+      Rerun the workflow on the new cutoff:
+  - [x] all five archives produced with deterministic names, each holding
+        binaries for its own target
+  - [x] `SHA256SUMS` verified
   - [ ] archive smoke test from outside the checkout passes on all five targets
-  - [ ] prerelease tag rules work
-  - [ ] `doxa --version` matches the release tag
-- [ ] Repo hygiene: remove tracked cruft, keep generated artifacts ignored, and
-      keep `zig fmt --check` as a required CI gate.
+        (Linux x64 passed locally, with an empty home directory)
+  - [x] prerelease tag rules work: the workflow's scripts, run with `zig` and `gh`
+        stubbed, publish `v0.5.0-beta.1` as a prerelease and `v0.5.0` as a
+        normal release, and refuse `v0.5.0+x`, `0.5.0` and `vx`
+  - [ ] `doxa --version` matches the release tag (Linux x64 passed; the smoke
+        test checks it on every target)
+- [ ] Repo hygiene:
+  - [x] Remove tracked cruft: three unreferenced fixtures (`long_test_atomic.doxa`
+        and `long_test_molecular.doxa`, which no longer compiled, and
+        `lazy/bind_a.doxa`) and the unread `test/benchmark/stats_legacy.csv`.
+        No tracked file matches an ignore rule.
+  - [x] CI fails on `zig fmt --check`, which now also covers `test.zig`.
+  - [ ] Make the CI jobs required on `master`. It has no branch protection, and
+        its one ruleset ("basic") is disabled, so nothing blocks a red merge.
 
 **Exit:** a clean clone builds, tests, packages, installs, and runs a scaffolded
 project on every supported target without hidden state.
@@ -230,7 +265,9 @@ Split into three independently verifiable tracks.
       blocker. Record the seed and case count in the CI log.
 - [ ] Add regression tests for every bug fixed in this phase; remove
       unreferenced/dead fixtures.
-- [x] Unused/discarded warnings: explicitly deferred (see Deferred list).
+- [x] Remaining unused/discarded warnings: explicitly deferred (see Deferred list).
+- [x] Unused warnings name an unused struct, enum or group a "type" and come
+      out in source order within each scope (`test/test_cli.zig`).
 
 ### 2B — Inline Zig freeze
 
@@ -372,7 +409,8 @@ cross-platform CI, and a tested release candidate.
 - Fatal inline-Zig `!T` returns ([plan](docs/drafts/stdlib-errors/migration.md), step 3).
 - Full TUI terminal backends (POSIX termios/size/SIGWINCH, Windows
   console/code page/input, kitty-keyboard cleanup).
-- Unused-variable and discarded-value warnings.
+- Warnings for discarded `if`/`as` block values and for `as` bindings unused
+  because both branches return.
 - Narrowing through deeper paths (`a.b.c`, `this.field`).
 - Writing a flat struct literal into its element in place, rather than
   building it and copying.

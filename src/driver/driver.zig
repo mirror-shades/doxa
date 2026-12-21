@@ -64,7 +64,7 @@ fn build(init: std.process.Init, options: *const Options) !void {
     var sourceCache = source_cache.SourceCache.init(gpa);
     defer sourceCache.deinit();
 
-    var reporter = Reporter.init(init.io, gpa, .{}, &sourceCache);
+    var reporter = Reporter.init(init.io, gpa, options.reporter_options, &sourceCache);
     defer reporter.deinit();
     reporter.detectAnsi(init.environ_map);
 

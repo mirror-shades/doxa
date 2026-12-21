@@ -4,6 +4,7 @@ const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const Memory = @import("../../utils/memory.zig");
 const Scope = Memory.Scope;
+const Variable = Memory.Variable;
 const Errors = @import("../../utils/errors.zig");
 const ErrorList = Errors.ErrorList;
 const ErrorCode = Errors.ErrorCode;
@@ -278,24 +279,55 @@ pub fn closeBlockScope(self: *SemanticAnalyzer, scope: *Scope) void {
 
 fn reportUnusedIn(self: *SemanticAnalyzer, scope: *Scope) void {
     if (scope.is_deinited) return;
+    // The map has no order, so each pass takes the next one in the source.
+    var last: ?*const Variable = null;
+    while (nextUnused(self, scope, last)) |variable| : (last = variable) {
+        const storage = self.memory.scope_manager.value_storage.get(variable.storage_id).?;
+        const location = variable.decl_location;
+        if (storage.type_info.base == .Function) {
+            self.reporter.reportWarning(location, ErrorCode.UNUSED_FUNCTION, "unused function '{s}'", .{variable.name});
+        } else if (variable.is_param) {
+            self.reporter.reportWarning(location, ErrorCode.UNUSED_PARAMETER, "unused parameter '{s}'", .{variable.name});
+        } else if (variable.is_type) {
+            self.reporter.reportWarning(location, ErrorCode.UNUSED_VARIABLE, "unused type '{s}'", .{variable.name});
+        } else {
+            self.reporter.reportWarning(location, ErrorCode.UNUSED_VARIABLE, "unused variable '{s}'", .{variable.name});
+        }
+    }
+}
+
+/// The unused declaration of `scope` that follows `last` in the source, or the
+/// first when `last` is null.
+fn nextUnused(self: *SemanticAnalyzer, scope: *Scope, last: ?*const Variable) ?*const Variable {
+    var next: ?*const Variable = null;
     var it = scope.variables.valueIterator();
     while (it.next()) |variable_ptr| {
         const variable = variable_ptr.*;
-        if (variable.used) continue;
-        if (variable.is_alias) continue;
+        if (variable.used or variable.is_alias) continue;
         // A narrowing view declares nothing: it is the variable it narrows.
         if (variable.is_view) continue;
-
-        const storage = self.memory.scope_manager.value_storage.get(variable.storage_id).?;
-        if (storage.type_info.base == .Function) {
-            if (self.entry_point_name) |entry| if (std.mem.eql(u8, variable.name, entry)) continue;
-            self.reporter.reportWarning(variable.decl_location, ErrorCode.UNUSED_FUNCTION, "unused function '{s}'", .{variable.name});
-        } else if (variable.is_param) {
-            self.reporter.reportWarning(variable.decl_location, ErrorCode.UNUSED_PARAMETER, "unused parameter '{s}'", .{variable.name});
-        } else {
-            self.reporter.reportWarning(variable.decl_location, ErrorCode.UNUSED_VARIABLE, "unused variable '{s}'", .{variable.name});
-        }
+        if (self.entry_point_name) |entry| if (std.mem.eql(u8, variable.name, entry)) {
+            const storage = self.memory.scope_manager.value_storage.get(variable.storage_id).?;
+            if (storage.type_info.base == .Function) continue;
+        };
+        if (last) |previous| if (!declaredBefore(previous, variable)) continue;
+        if (next) |best| if (!declaredBefore(variable, best)) continue;
+        next = variable;
     }
+    return next;
+}
+
+fn declaredBefore(a: *const Variable, b: *const Variable) bool {
+    const a_start = declarationStart(a);
+    const b_start = declarationStart(b);
+    if (a_start[0] != b_start[0]) return a_start[0] < b_start[0];
+    if (a_start[1] != b_start[1]) return a_start[1] < b_start[1];
+    return a.id < b.id;
+}
+
+fn declarationStart(variable: *const Variable) [2]usize {
+    const location = variable.decl_location orelse return .{ 0, 0 };
+    return .{ location.range.start_line, location.range.start_col };
 }
 
 /// An `import` in the entry file whose name is never referenced. Unused
