@@ -171,8 +171,11 @@ Mostly verification of existing code; close gaps found in Phase 0.
   - [x] `doxa --version` prints the build version and exits 0.
   - [x] top-level `doxa --help` and `-h` exit 0 and match README
         (`test/test_cli.zig` checks the exit and that no error precedes the usage).
-  - [ ] `doxa init` validates arguments, handles existing/non-empty directories,
-        and produces a buildable project; reject or sanitize unsafe paths.
+  - [x] `doxa init` validates arguments, handles existing/non-empty directories,
+        rejects unsafe paths, and produces a buildable project. All four tests in
+        `test/test_cli.zig` passed on Linux x86_64 with Zig 0.16.0 and
+        `DOXA_TEST_TIMEOUT=900` after the cold build exceeded 120 seconds.
+        The generated `bin/app` printed `Hello, World!`.
   - [ ] `run`, `compile`, `report`, `init`, `--lsp`, and debug/profile/instrument
         flags match docs.
 - [ ] End-to-end scaffold gate on every CI platform:
