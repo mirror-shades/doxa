@@ -84,8 +84,13 @@ Examples:
 ### Building projects
 
 Builds are ordinary Doxa programs driven by the standard-library build module.
-Scaffold a project with `doxa init <name>` (writes a buildable `build.doxa` and
-`src/main.doxa`), then build with:
+`doxa init <name>` creates a new directory with `build.doxa` and `src/main.doxa`.
+Use a single name of up to 255 ASCII letters, digits, underscores or hyphens.
+Leading hyphens and Windows device names are reserved.
+
+Run `doxa init` without a name to use the current directory. If it contains
+other files, confirm with `y` or `yes`. An existing `src` or `build.doxa`
+always stops initialization. From the project directory, build with
 
 ```bash
 doxa run build.doxa
