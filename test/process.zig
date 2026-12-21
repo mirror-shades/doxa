@@ -35,6 +35,8 @@ pub const Options = struct {
     argv: []const []const u8,
     /// Working directory; inherited when null.
     cwd: ?[]const u8 = null,
+    /// Inherited when null.
+    environ_map: ?*const std.process.Environ.Map = null,
     /// Written whole, then closed, before any output is read, so it must fit
     /// the pipe buffer. Stdin is the null device when absent.
     stdin: ?[]const u8 = null,
@@ -163,6 +165,7 @@ fn spawn(io: Io, options: Options) !Child {
     return std.process.spawn(io, .{
         .argv = options.argv,
         .cwd = if (options.cwd) |dir| .{ .path = dir } else .inherit,
+        .environ_map = options.environ_map,
         .stdin = if (options.stdin != null) .pipe else .ignore,
         .stdout = if (options.stdout_file) |file| .{ .file = file } else .pipe,
         .stderr = .pipe,

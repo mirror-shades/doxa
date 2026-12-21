@@ -14,6 +14,7 @@ const TargetTriple = @import("target.zig").TargetTriple;
 const toolchain = @import("toolchain.zig");
 const NativeCpuKey = toolchain.NativeCpuKey;
 const paths = @import("paths.zig");
+const shared_cache = @import("shared_cache.zig");
 
 pub const Build = struct {
     io: std.Io,
@@ -28,6 +29,9 @@ pub const Build = struct {
     paths_arena: std.heap.ArenaAllocator,
     invocation_dir: []const u8,
     cache_dir: []const u8,
+    /// Holds what every program shares (`shared_cache.zig`); `cache_dir` when
+    /// there is no such place.
+    shared_dir: []const u8,
     exe: []const u8,
     /// The basename of `exe` without `.exe`, for cache artifacts (`<stem>.ll`).
     stem: []const u8,
@@ -43,6 +47,8 @@ pub const Build = struct {
     target_arg: []u8,
     native_cpu_key: NativeCpuKey,
     artifacts: ArtifactCache,
+    /// The runtime objects, in `shared_dir`.
+    shared_artifacts: ArtifactCache,
     /// Held from the first file named after `stem` until the binary is built
     /// and, for `doxa run`, started.
     outputs: shared_file.Lock,
@@ -55,6 +61,7 @@ pub const Build = struct {
         config: *const Config,
         reporter: *Reporter,
         profiler: *Profiler,
+        environ_map: *const std.process.Environ.Map,
         exe_path: []const u8,
         target: TargetTriple,
     ) !Build {
@@ -85,6 +92,7 @@ pub const Build = struct {
             .paths_arena = std.heap.ArenaAllocator.init(allocator),
             .invocation_dir = undefined,
             .cache_dir = undefined,
+            .shared_dir = undefined,
             .exe = undefined,
             .stem = undefined,
             .exe_stem = undefined,
@@ -96,6 +104,7 @@ pub const Build = struct {
             .target_arg = undefined,
             .native_cpu_key = undefined,
             .artifacts = undefined,
+            .shared_artifacts = undefined,
             .outputs = undefined,
             .obj_ext = undefined,
         };
@@ -104,6 +113,7 @@ pub const Build = struct {
         const arena = build.paths_arena.allocator();
         build.invocation_dir = try cwd.realPathFileAlloc(io, ".", arena);
         build.cache_dir = try std.fs.path.resolve(arena, &.{ build.invocation_dir, config.cache_dir });
+        build.shared_dir = try shared_cache.resolve(io, arena, environ_map, build.invocation_dir, build.cache_dir);
         build.exe = try std.fs.path.resolve(arena, &.{ build.invocation_dir, exe_path });
         build.include_dirs = try paths.resolveAll(arena, build.invocation_dir, config.include_dirs.items);
         build.lib_dirs = try paths.resolveAll(arena, build.invocation_dir, config.lib_dirs.items);
@@ -134,6 +144,10 @@ pub const Build = struct {
         defer allocator.free(artifacts_dir);
         build.artifacts = try ArtifactCache.init(io, allocator, artifacts_dir);
         errdefer build.artifacts.deinit();
+        const shared_artifacts_dir = try std.fs.path.join(allocator, &.{ build.shared_dir, "artifacts" });
+        defer allocator.free(shared_artifacts_dir);
+        build.shared_artifacts = try ArtifactCache.init(io, allocator, shared_artifacts_dir);
+        errdefer build.shared_artifacts.deinit();
         build.outputs = try shared_file.Lock.acquire(io, allocator, build.cache_dir, build.stem);
 
         return build;
@@ -141,6 +155,7 @@ pub const Build = struct {
 
     pub fn deinit(self: *Build) void {
         self.outputs.release(self.io);
+        self.shared_artifacts.deinit();
         self.artifacts.deinit();
         self.allocator.free(self.target_arg);
         self.allocator.free(self.toolchain);

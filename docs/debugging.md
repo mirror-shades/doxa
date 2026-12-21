@@ -23,13 +23,14 @@ the platform:
   there; ship the binary alone, and keep the `.debug` file to debug crashes
   from it. Both carry the same build ID, a hash of the program, which
   debuginfod servers and `.build-id/` debug directories index by.
-- **macOS:** in the object files in the compiler's cache, which the binary
+- **macOS:** in the object files in the compiler's caches (the project's
+  `.doxa-cache` and the shared `~/Library/Caches/doxa`), which the binary
   points to, and, for `doxa compile` when `dsymutil` is installed (it comes
   with Xcode's command-line tools), in a `.dSYM` beside the binary
   (`bin/main.dSYM`), which lldb, Instruments and crash reporters find by the
-  binary's UUID on any machine. A fault's backtrace reads only the cache's
+  binary's UUID on any machine. A fault's backtrace reads only the caches'
   objects, not the `.dSYM`, so a binary moved to another machine, or run after
-  its cache is cleared, prints its fault line without one. Reading the `.dSYM`
+  either is cleared, prints its fault line without one. Reading the `.dSYM`
   in fault backtraces is a known beta limitation.
 
 It costs the program nothing: the machine code is the same with and without

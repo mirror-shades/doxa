@@ -149,7 +149,7 @@ pub const Pipeline = struct {
         const exe_path = try build_paths.nativeOutputPath(allocator, options.build.mode, options.build.output_path, options.build.cache_dir, script_path, target.isWindows());
         defer allocator.free(exe_path);
 
-        var backend = try build_context.Build.init(io, allocator, memory_manager, &options.build, reporter, profiler, exe_path, target);
+        var backend = try build_context.Build.init(io, allocator, memory_manager, &options.build, reporter, profiler, self.environ_map, exe_path, target);
         defer backend.deinit();
         try build_native.compile(&backend, &semantic_analyzer, &module);
         profiler.end();
