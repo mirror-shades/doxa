@@ -70,6 +70,7 @@ pub fn compile(build: *const Build) ![]u8 {
     var child = try std.process.spawn(io, .{
         .argv = args.items,
         .cwd = .{ .path = build.cache_dir },
+        .environ_map = build.zig_environ,
         .stdout = .inherit,
         .stderr = .inherit,
     });
@@ -140,6 +141,7 @@ fn emitInspectionArtifact(build: *const Build, kind: EmitKind) !void {
     var child = try std.process.spawn(build.io, .{
         .argv = args.items,
         .cwd = .{ .path = build.config.cache_dir },
+        .environ_map = build.zig_environ,
         .stdout = .inherit,
         .stderr = .inherit,
     });

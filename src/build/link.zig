@@ -65,6 +65,7 @@ pub fn exec(
     var child_ln = try std.process.spawn(build.io, .{
         .argv = args_ln.items,
         .cwd = .{ .path = build.cache_dir },
+        .environ_map = build.zig_environ,
         .stdout = .inherit,
         .stderr = .inherit,
     });

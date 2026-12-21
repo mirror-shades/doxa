@@ -24,6 +24,108 @@ test "cli: top-level help prints the usage alone and succeeds" {
     }
 }
 
+/// The usage block starts at this line in both the help and the README.
+const usage_start = "Usage:\n";
+
+test "cli: the README's usage block is the help text" {
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, testing.io);
+    defer doxa.deinit(allocator);
+    const capture = try doxa.run(allocator, testing.io, .{ .args = &.{"--help"} });
+    defer capture.deinit(allocator);
+    const readme_bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, "README.md", allocator, .limited(1 << 20));
+    defer allocator.free(readme_bytes);
+    // A Windows checkout may have CRLF line endings.
+    const readme = try std.mem.replaceOwned(u8, allocator, readme_bytes, "\r\n", "\n");
+    defer allocator.free(readme);
+
+    const help = capture.stderr[std.mem.indexOf(u8, capture.stderr, usage_start).?..];
+    const start = std.mem.indexOf(u8, readme, "```bash\n" ++ usage_start).? + "```bash\n".len;
+    const end = std.mem.indexOfPos(u8, readme, start, "```").?;
+    try testing.expectEqualStrings(readme[start..end], help);
+}
+
+test "cli: invalid command lines are refused with a reason and exit 1" {
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, testing.io);
+    defer doxa.deinit(allocator);
+    const Case = struct { args: []const []const u8, message: []const u8 };
+    // No case reads its source file, so none needs to exist.
+    for ([_]Case{
+        .{ .args = &.{}, .message = "No arguments provided" },
+        .{ .args = &.{"bogus"}, .message = "unknown command 'bogus'" },
+        .{ .args = &.{ "--version", "x" }, .message = "takes no arguments" },
+        .{ .args = &.{ "--lsp", "--x" }, .message = "Unknown flag for --lsp" },
+        .{ .args = &.{"--lsp-debug"}, .message = "Provide a .doxa file" },
+        .{ .args = &.{"run"}, .message = "No file specified" },
+        .{ .args = &.{ "run", "--bogus", "a.doxa" }, .message = "unknown option or not a .doxa file: '--bogus'" },
+        .{ .args = &.{ "run", "a.doxa", "b.doxa" }, .message = "more than one source file" },
+        .{ .args = &.{ "run", "a.doxa", "-o", "out" }, .message = "'-o' is only valid with `doxa compile`" },
+        .{ .args = &.{ "run", "a.doxa", "--os=linux" }, .message = "'--os=linux' is only valid with `doxa compile`" },
+        .{ .args = &.{ "run", "a.doxa", "--cache-dir=" }, .message = "--cache-dir= requires a value" },
+        .{ .args = &.{ "run", "a.doxa", "--profile-out=" }, .message = "--profile-out= requires a value" },
+        .{ .args = &.{ "run", "a.doxa", "--link=" }, .message = "--link= requires a value" },
+        .{ .args = &.{ "run", "a.doxa", "--instrument=bogus" }, .message = "unknown --instrument member" },
+        .{ .args = &.{ "run", "a.doxa", "-O9" }, .message = "invalid optimization level" },
+        .{ .args = &.{ "run", "a.doxa", "--opt=-1" }, .message = "invalid optimization level" },
+        .{ .args = &.{ "run", "a.doxa", "--opt-mode=bogus" }, .message = "invalid --opt-mode" },
+        .{ .args = &.{ "compile", "a.doxa" }, .message = "requires -o/--output" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "" }, .message = "-o/--output requires a path" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "-o" }, .message = "-o/--output requires a path" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--output" }, .message = "-o/--output requires a path" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--arch=x86_64", "--os=windows-gnu" }, .message = "unknown operating system" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--arch=x86_64-windows", "--os=linux" }, .message = "--arch requires an architecture alone" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--", "x" }, .message = "only valid with `doxa run`" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--arch=x86_64" }, .message = "requires --os=" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--os=linux" }, .message = "requires --arch=" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--arch=bogus", "--os=linux" }, .message = "unknown architecture" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--arch=x86_64", "--os=bogus" }, .message = "unknown operating system" },
+        .{ .args = &.{ "compile", "a.doxa", "-o", "out", "--arch=x86_64", "--os=linux", "--abi=bogus" }, .message = "unknown ABI" },
+        .{ .args = &.{"report"}, .message = "needs the instrumented binary" },
+        .{ .args = &.{ "report", "--bogus" }, .message = "unexpected argument '--bogus'" },
+        .{ .args = &.{ "report", "a", "--cache-dir=" }, .message = "--cache-dir= requires a value" },
+    }) |case| {
+        const capture = try doxa.run(allocator, testing.io, .{ .args = case.args });
+        defer capture.deinit(allocator);
+        errdefer std.debug.print("arguments: {f}\n", .{std.json.fmt(case.args, .{})});
+        try expectExit(capture, 1);
+        errdefer std.debug.print("expected \"{s}\" in:\n{s}\n", .{ case.message, capture.stderr });
+        try testing.expect(std.mem.indexOf(u8, capture.stderr, case.message) != null);
+    }
+}
+
+test "cli: each debug flag prints its stage" {
+    const io = testing.io;
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.writeFile(io, .{ .sub_path = "main.doxa", .data = "entry function main() {\n    @print(\"ok\\n\")\n}\n" });
+
+    const stages = [_][]const u8{ "LEFT_PAREN (", "Stmt.FunctionDecl name=main", "Current scope ID:" };
+    const Case = struct { flag: []const u8, shown: [stages.len]bool };
+    for ([_]Case{
+        .{ .flag = "--strip", .shown = .{ false, false, false } },
+        .{ .flag = "--debug-lexer", .shown = .{ true, false, false } },
+        .{ .flag = "--debug-parser", .shown = .{ false, true, false } },
+        .{ .flag = "--debug-memory", .shown = .{ false, false, true } },
+        .{ .flag = "--debug-verbose", .shown = .{ true, true, true } },
+    }) |case| {
+        const capture = try doxa.run(allocator, io, .{ .cwd = cwd, .args = &.{ "run", "main.doxa", case.flag } });
+        defer capture.deinit(allocator);
+        errdefer std.debug.print("flag: {s}\n", .{case.flag});
+        try expectExit(capture, 0);
+        try testing.expectEqualStrings("ok", std.mem.trimEnd(u8, capture.stdout, "\r\n"));
+        for (stages, case.shown) |marker, shown| {
+            errdefer std.debug.print("marker \"{s}\" in:\n{s}\n", .{ marker, capture.stderr });
+            try testing.expectEqual(shown, std.mem.indexOf(u8, capture.stderr, marker) != null);
+        }
+    }
+}
+
 fn checkInit(doxa: harness.Doxa, cwd: []const u8, args: []const []const u8, input: ?[]const u8, status: u8, message: []const u8) !void {
     const result = try doxa.run(testing.allocator, testing.io, .{ .cwd = cwd, .args = args, .stdin = input });
     defer result.deinit(testing.allocator);
@@ -83,6 +185,10 @@ test "cli: init creates a project that builds and runs" {
     try checkInit(doxa, cwd, &.{ "init", "example-1_test" }, null, 0, "Initialized");
     const project = try tmp.dir.realPathFileAlloc(io, "example-1_test", allocator);
     defer allocator.free(project);
+    const direct = try doxa.run(allocator, io, .{ .cwd = project, .args = &.{ "run", "src/main.doxa" } });
+    defer direct.deinit(allocator);
+    try expectExit(direct, 0);
+    try testing.expectEqualStrings("Hello, World!", std.mem.trimEnd(u8, direct.stdout, "\r\n"));
     const build = try doxa.run(allocator, io, .{ .cwd = project, .args = &.{ "run", "build.doxa" } });
     defer build.deinit(allocator);
     try expectExit(build, 0);
@@ -92,4 +198,113 @@ test "cli: init creates a project that builds and runs" {
     defer output.deinit(allocator);
     try expectExit(output, 0);
     try testing.expectEqualStrings("Hello, World!", std.mem.trimEnd(u8, output.stdout, "\r\n"));
+}
+
+test "cli: directories that cannot be used are named, without internal errors" {
+    const io = testing.io;
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.writeFile(io, .{ .sub_path = "main.doxa", .data = "entry function main() {}\n" });
+
+    const Case = struct { args: []const []const u8, message: []const u8 };
+    for ([_]Case{
+        .{ .args = &.{ "run", "main.doxa", "--include=missing" }, .message = "--include=missing is not a directory" },
+        .{ .args = &.{ "run", "main.doxa", "--cache-dir=main.doxa/cache" }, .message = "cannot create the build cache directory" },
+        .{ .args = &.{ "compile", "main.doxa", "-o", "main.doxa/out" }, .message = "cannot create the output directory" },
+    }) |case| {
+        const capture = try doxa.run(allocator, io, .{ .cwd = cwd, .args = case.args });
+        defer capture.deinit(allocator);
+        errdefer std.debug.print("expected \"{s}\" in:\n{s}\n", .{ case.message, capture.stderr });
+        try expectExit(capture, 1);
+        try testing.expect(std.mem.indexOf(u8, capture.stderr, case.message) != null);
+        try testing.expect(std.mem.indexOf(u8, capture.stderr, "E8001") == null);
+    }
+}
+
+test "cli: an executable moved without its lib says so" {
+    const io = testing.io;
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.createDir(io, "bin", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "main.doxa", .data = "entry function main() {}\n" });
+    const moved = try std.fs.path.join(allocator, &.{ cwd, "bin", std.fs.path.basename(doxa.exe) });
+    defer allocator.free(moved);
+    try std.Io.Dir.cwd().copyFile(doxa.exe, std.Io.Dir.cwd(), moved, io, .{});
+    const capture = try process.run(allocator, io, .{ .cwd = cwd, .argv = &.{ moved, "run", "main.doxa" }, .timeout = harness.timeout() });
+    defer capture.deinit(allocator);
+    try expectExit(capture, 1);
+    try testing.expect(std.mem.indexOf(u8, capture.stderr, "this doxa install is incomplete") != null);
+}
+
+test "cli: a program builds with no home directory" {
+    // Windows processes need more of their environment than this passes.
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = testing.io;
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.writeFile(io, .{ .sub_path = "main.doxa", .data = "zig Z { pub fn one() i64 { return 1; } }\nentry function main() {\n    @print(\"{Z.one()}\\n\")\n}\n" });
+
+    var environ = try testing.environ.createMap(allocator);
+    defer environ.deinit();
+    for ([_][]const u8{ "HOME", "XDG_CACHE_HOME", "ZIG_GLOBAL_CACHE_DIR", "DOXA_SHARED_CACHE_DIR" }) |name| _ = environ.swapRemove(name);
+    const capture = try doxa.run(allocator, io, .{ .cwd = cwd, .args = &.{ "run", "main.doxa" }, .environ_map = &environ });
+    defer capture.deinit(allocator);
+    try expectExit(capture, 0);
+    try testing.expectEqualStrings("1", std.mem.trimEnd(u8, capture.stdout, "\r\n"));
+    try tmp.dir.access(io, ".doxa-cache/zig-global", .{});
+}
+
+test "cli: unused declarations warn in source order, each by its kind" {
+    const io = testing.io;
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.writeFile(io, .{ .sub_path = "main.doxa", .data =
+        \\struct Shape { public name :: string }
+        \\const top is 3
+        \\enum Color { Red, Blue }
+        \\function idle() returns int { return 1 }
+        \\struct Used { public n :: int }
+        \\function take(first :: int, second :: Used) {}
+        \\entry function main() {
+        \\    const a is 4
+        \\    const b is 5
+        \\    const c is 6
+        \\    take(1, $Used { n is 1 })
+        \\}
+        \\
+    });
+    const capture = try doxa.run(allocator, io, .{ .cwd = cwd, .args = &.{ "run", "main.doxa" } });
+    defer capture.deinit(allocator);
+    errdefer std.debug.print("{s}\n", .{capture.stderr});
+    try expectExit(capture, 0);
+    var from: usize = 0;
+    for ([_][]const u8{
+        "unused type 'Shape'",      "unused variable 'top'",     "unused type 'Color'", "unused function 'idle'",
+        "unused parameter 'first'", "unused parameter 'second'", "unused variable 'a'", "unused variable 'b'",
+        "unused variable 'c'",
+    }) |warning| {
+        errdefer std.debug.print("missing or out of order: {s}\n", .{warning});
+        from = std.mem.indexOfPos(u8, capture.stderr, from, warning) orelse return error.TestUnexpectedResult;
+    }
+    try testing.expect(std.mem.indexOf(u8, capture.stderr, "'Used'") == null);
 }

@@ -1000,6 +1000,7 @@ pub fn compileInlineZigObjects(
     graph: *const ModuleGraph,
     reporter: *Reporter,
     zig_exe_path: []const u8,
+    zig_environ: *const std.process.Environ.Map,
     cache_dir: []const u8,
     shared_dir: []const u8,
     zig_opt_flag: []const u8,
@@ -1112,13 +1113,19 @@ pub fn compileInlineZigObjects(
             // `plan/libc-dependence.md`.
             try args_list.append("-lc");
 
-            var built = try buildObject(io, memoryManager.getAllocator(), args_list.items, store.root);
+            var built = buildObject(io, memoryManager.getAllocator(), args_list.items, store.root, zig_environ) catch |err| {
+                if (err == error.ZigCompilerCrashed) reporter.reportBuildStepFailure("compiling inline Zig", null);
+                return err;
+            };
             defer built.errors.deinit(memoryManager.getAllocator());
             if (built.errors.errorMessageCount() > 0) {
                 try reportZigErrors(io, memoryManager.getAnalysisAllocator(), reporter, built.errors, record.zig.?, gen);
                 return error.InlineZigCompileFailed;
             }
-            const digest = built.digest orelse return error.ZigCompilerCrashed;
+            const digest = built.digest orelse {
+                reporter.reportBuildStepFailure("compiling inline Zig", null);
+                return error.ZigCompilerCrashed;
+            };
 
             // Only the final rename may write the published name: the object
             // is copied to a name of its own and moved into place once complete.
@@ -1152,10 +1159,11 @@ const BuiltObject = struct {
 /// protocol. The compiler is the bundled Zig this compiler was built with, so
 /// the protocol on both ends is the same version. Its stderr is inherited:
 /// under `--listen` only a crash writes there.
-fn buildObject(io: std.Io, allocator: std.mem.Allocator, argv: []const []const u8, cwd: []const u8) !BuiltObject {
+fn buildObject(io: std.Io, allocator: std.mem.Allocator, argv: []const []const u8, cwd: []const u8, environ: *const std.process.Environ.Map) !BuiltObject {
     var child = try std.process.spawn(io, .{
         .argv = argv,
         .cwd = .{ .path = cwd },
+        .environ_map = environ,
         .stdin = .pipe,
         .stdout = .pipe,
         .stderr = .inherit,

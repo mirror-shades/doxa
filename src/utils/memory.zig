@@ -23,6 +23,8 @@ pub const Variable = struct {
     id: u32,
     is_alias: bool,
     is_param: bool = false,
+    /// The name of a declared struct, enum or group.
+    is_type: bool = false,
     /// A narrowing view (`x as T then …`, a match arm): the same variable as
     /// the binding it shadows, seen at a narrower type. Its identity is that
     /// binding's.

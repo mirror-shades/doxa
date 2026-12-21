@@ -198,10 +198,7 @@ public struct Context {
 # optimization mode and native linking directives.
 function compileArtifact(compiler :: string, c :: Context, art :: Executable) returns process.Term | zerr.ZigError {
     var arguments :: string[] is ["compile", art.entry_point, "-o", art.output]
-    # Written as an assignment rather than an `if` expression: a runtime `if`
-    # expression that produces a string currently yields a corrupted value.
-    var opt is "debug"
-    if not c.debug then opt is optModeName(c.optimization)
+    const opt is if c.debug then "debug" else optModeName(c.optimization)
     @push(arguments, "--opt-mode={opt}")
     # A native build names no target: the compiler's host build is the one
     # that targets this machine's CPU.

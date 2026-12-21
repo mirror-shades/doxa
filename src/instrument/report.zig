@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
 const complexity = @import("complexity.zig");
 const memory = @import("memory.zig");
@@ -306,16 +307,20 @@ pub fn command(io: std.Io, alloc: std.mem.Allocator, args: []const []const u8, d
             json = true;
         } else if (std.mem.startsWith(u8, arg, "--cache-dir=")) {
             cache_dir = arg["--cache-dir=".len..];
+            if (cache_dir.len == 0) {
+                std.debug.print("Error: --cache-dir= requires a value\n", .{});
+                return constants.EXIT_CODE_USAGE;
+            }
         } else if (target == null and !std.mem.startsWith(u8, arg, "-")) {
             target = arg;
         } else {
             std.debug.print("Error: unexpected argument '{s}' (usage: doxa report <binary> [--json] [--cache-dir=<dir>])\n", .{arg});
-            return 2;
+            return constants.EXIT_CODE_USAGE;
         }
     }
     const given = target orelse {
         std.debug.print("Error: doxa report needs the instrumented binary (usage: doxa report <binary> [--json] [--cache-dir=<dir>])\n", .{});
-        return 2;
+        return constants.EXIT_CODE_USAGE;
     };
     const stem = stemOf(alloc, given, cache_dir) catch return oom();
 

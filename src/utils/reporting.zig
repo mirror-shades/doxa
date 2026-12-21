@@ -23,10 +23,8 @@ pub const DiagnosticPhase = enum {
 pub const ReporterOptions = struct {
     max_diagnostics: i32 = 1000,
     warn_as_error: bool = false,
-    debug_verbose: bool = false,
     debug_lexer: bool = false,
     debug_parser: bool = false,
-    debug_semantic: bool = false,
     debug_memory: bool = false,
     log_to_stderr: bool = true,
     publish_debounce_ns: u64 = 30 * std.time.ns_per_ms,
@@ -258,7 +256,7 @@ pub const Reporter = struct {
     }
 
     pub fn debugMemory(self: *Reporter, loc: ?Location, code: ?[]const u8, comptime fmt: []const u8, args: anytype) void {
-        if (!self.options.debug_memory and !self.options.debug_verbose) return;
+        if (!self.options.debug_memory) return;
         self.report(.Debug, .Hint, loc, code, fmt, args);
     }
 

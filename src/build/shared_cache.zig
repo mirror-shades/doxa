@@ -21,6 +21,31 @@ pub fn resolve(io: std.Io, arena: std.mem.Allocator, environ: *const Environ, in
     return if (writable(io, arena, dir)) dir else project_dir;
 }
 
+/// The environment for the bundled Zig. Zig keeps its own machine-wide cache
+/// (the libc and compiler-rt it builds) in the user's cache directory, and
+/// fails without one. Where that cannot be written (no home directory, a
+/// read-only one), it goes in `shared_dir` instead.
+pub fn zigEnvironment(io: std.Io, arena: std.mem.Allocator, environ: *const Environ, shared_dir: []const u8) !*const Environ {
+    if (nonEmpty(environ, ZIG_ENV) != null) return environ;
+    if (try locateZig(arena, builtin.os.tag, environ)) |dir| {
+        if (writable(io, arena, dir)) return environ;
+    }
+    const own = try arena.create(Environ);
+    own.* = try environ.clone(arena);
+    try own.put(ZIG_ENV, try std.fs.path.join(arena, &.{ shared_dir, "zig-global" }));
+    return own;
+}
+
+const ZIG_ENV = "ZIG_GLOBAL_CACHE_DIR";
+
+/// Zig 0.16's own default. Zig would read a relative `XDG_CACHE_HOME` from the
+/// directory it runs in, so one counts as no default.
+fn locateZig(arena: std.mem.Allocator, os: std.Target.Os.Tag, environ: *const Environ) !?[]const u8 {
+    if (os == .windows) return under(arena, environ, "LOCALAPPDATA", &.{"zig"});
+    if (nonEmpty(environ, "XDG_CACHE_HOME") != null) return under(arena, environ, "XDG_CACHE_HOME", &.{"zig"});
+    return under(arena, environ, "HOME", &.{ ".cache", "zig" });
+}
+
 fn locate(arena: std.mem.Allocator, os: std.Target.Os.Tag, environ: *const Environ, invocation_dir: []const u8) !?[]const u8 {
     if (nonEmpty(environ, ENV)) |dir| return try std.fs.path.resolve(arena, &.{ invocation_dir, dir });
     if (os == .windows) return under(arena, environ, "LOCALAPPDATA", &.{ "doxa", "cache" });
@@ -93,4 +118,37 @@ test "shared cache: a place that cannot be written leaves the project's cache" {
     try testing.expect(std.mem.startsWith(u8, made, root));
     var dir = try tmp.dir.openDir(io, "new/dir", .{});
     dir.close(io);
+}
+
+test "shared cache: Zig's own cache moves only when its default cannot be written" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", arena.allocator());
+    try tmp.dir.writeFile(io, .{ .sub_path = "file", .data = "" });
+    const home = try std.fs.path.join(arena.allocator(), &.{ root, "home" });
+    const file = try std.fs.path.join(arena.allocator(), &.{ root, "file" });
+
+    const Case = struct { vars: []const [2][]const u8, expected: ?[]const u8 };
+    for ([_]Case{
+        .{ .vars = &.{.{ "HOME", home }}, .expected = null },
+        .{ .vars = &.{ .{ "HOME", file }, .{ "XDG_CACHE_HOME", home } }, .expected = null },
+        .{ .vars = &.{ .{ "HOME", file }, .{ ZIG_ENV, "/chosen" } }, .expected = "/chosen" },
+        .{ .vars = &.{}, .expected = "/shared/zig-global" },
+        .{ .vars = &.{.{ "HOME", file }}, .expected = "/shared/zig-global" },
+        .{ .vars = &.{ .{ "HOME", home }, .{ "XDG_CACHE_HOME", "relative" } }, .expected = "/shared/zig-global" },
+    }) |case| {
+        var environ: Environ = .init(testing.allocator);
+        defer environ.deinit();
+        for (case.vars) |entry| try environ.put(entry[0], entry[1]);
+        const found = try zigEnvironment(io, arena.allocator(), &environ, "/shared");
+        if (case.expected) |expected| {
+            try testing.expectEqualStrings(expected, found.get(ZIG_ENV).?);
+        } else {
+            try testing.expect(found.get(ZIG_ENV) == null);
+        }
+    }
 }

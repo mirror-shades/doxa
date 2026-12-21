@@ -564,6 +564,7 @@ pub fn bindTypeName(self: *SemanticAnalyzer, scope: *Scope, name: Token, type_in
         self.fatal_error = true;
         return;
     };
+    variable.is_type = true;
     variable.recordDeclLocation(name);
 }
 

@@ -94,7 +94,8 @@ test "shared cache: programs of one name built at once each run their own code" 
             std.debug.print("program {d} failed ({any}):\n{s}\n", .{ i, capture.end, capture.stderr });
             return error.ProbeFailed;
         }
-        try testing.expectEqualStrings(std.fmt.comptimePrint("program {d} 1\n", .{i}), capture.stdout);
+        // `println` ends the line with CRLF on Windows.
+        try testing.expectEqualStrings(std.fmt.comptimePrint("program {d} 1", .{i}), std.mem.trimEnd(u8, capture.stdout, "\r\n"));
     }
 
     // What every program shares is in the machine's cache, once; what is the
@@ -114,7 +115,7 @@ test "shared cache: programs of one name built at once each run their own code" 
         .environ_map = &environ,
     });
     defer other.deinit(allocator);
-    try testing.expectEqualStrings("program 0 1\n", other.stdout);
+    try testing.expectEqualStrings("program 0 1", std.mem.trimEnd(u8, other.stdout, "\r\n"));
     try testing.expectEqual(runtime, try Objects.in(tmp.dir, "shared/artifacts"));
     try testing.expectEqual(std_shims, try Objects.in(tmp.dir, "shared/zig/cache"));
 }
