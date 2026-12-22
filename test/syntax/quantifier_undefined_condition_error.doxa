@@ -1,0 +1,6 @@
+var arr is [1, 2, 3]
+var b is exists u in arr where u > missing
+
+function main() {
+    b?
+}

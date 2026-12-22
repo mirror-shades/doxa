@@ -1,0 +1,2 @@
+@assert("", "condition is a string")
+@assert(true, 5)

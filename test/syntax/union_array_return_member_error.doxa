@@ -1,0 +1,9 @@
+# An array return must be the union's array member exactly.
+function flags() returns tetra[] | string {
+    return [1, 2]
+}
+
+entry function main() {
+    var f is flags()
+    f?
+}

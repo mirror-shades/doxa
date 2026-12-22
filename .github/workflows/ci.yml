@@ -44,7 +44,7 @@ jobs:
       # checkout keeps LF line endings, which `zig fmt` requires.
       - name: Check formatting
         if: matrix.os == 'ubuntu-latest'
-        run: zig fmt --check src test scripts std build.zig test.zig
+        run: zig fmt --check src test scripts std build.zig test.zig fuzz.zig
 
       - name: Build
         run: zig build
@@ -82,6 +82,17 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then ulimit -c unlimited; fi
           zig build test
+
+      # Compiles 1,000 seeded mutants of test/misc (seed 1) and fails on any
+      # crash, hang, internal error or unlocated diagnostic. The log names the
+      # seed and the count.
+      - name: Negative fuzz
+        if: matrix.os == 'ubuntu-latest'
+        run: zig build negative-fuzz
+
+      - name: Zig fuzz
+        if: matrix.os == 'ubuntu-latest'
+        run: zig build fuzz --fuzz=1000 --seed 0
 
       # Checks that every benchmark compiles and matches its C twin's output.
       # The timings are reported for context but are not gated on.

@@ -1,0 +1,4 @@
+enum Num { Overflow, Underflow }
+entry function main() {
+    const a is Num.Overflow.Underflow
+}

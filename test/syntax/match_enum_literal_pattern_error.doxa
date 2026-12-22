@@ -1,0 +1,7 @@
+enum Color { Red, Green }
+var c is Color.Red
+var msg is match c {
+    "red" then "r"
+    else "other"
+}
+@print("{msg}\n")

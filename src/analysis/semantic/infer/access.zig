@@ -20,6 +20,10 @@ pub fn variableExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
     if (try names.resolveVariableExpr(self, expr)) |variable| {
         if (self.memory.scope_manager.value_storage.get(variable.storage_id)) |storage| {
             type_info.* = storage.type_info.*;
+            // A name is not a literal, though a literal initialized it: only
+            // a literal written in place converts implicitly (`var n is -7`
+            // does not make `n` a float).
+            type_info.comptime_int = null;
         } else {
             self.reporter.reportCompileError(
                 getLocationFromBase(expr.base),
@@ -61,8 +65,8 @@ pub fn variableExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
         self.reporter.reportCompileError(
             getLocationFromBase(expr.base),
             ErrorCode.VARIABLE_NOT_FOUND,
-            "Undefined variable",
-            .{},
+            "Undefined variable '{s}'",
+            .{var_token.lexeme},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;

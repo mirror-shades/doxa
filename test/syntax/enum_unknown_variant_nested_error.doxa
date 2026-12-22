@@ -1,0 +1,6 @@
+# An unknown variant under a comparison reached lowering as an internal error.
+enum Num { Overflow, Underflow }
+entry function main() {
+    const a is Num.Overflow
+    @print("{a == Num.um.Overflow}\n")
+}

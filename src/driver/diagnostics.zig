@@ -4,7 +4,8 @@
 const std = @import("std");
 const Reporting = @import("../utils/reporting.zig");
 const Reporter = Reporting.Reporter;
-const ErrorCode = @import("../utils/errors.zig").ErrorCode;
+const Errors = @import("../utils/errors.zig");
+const ErrorCode = Errors.ErrorCode;
 const constants = @import("../common/constants.zig");
 
 pub fn exitIfCompileErrors(reporter: *Reporter) void {
@@ -14,13 +15,18 @@ pub fn exitIfCompileErrors(reporter: *Reporter) void {
 }
 
 /// Fallback for a compilation phase that returned an error without emitting a
-/// diagnostic of its own. Turns what would otherwise be a bare Zig error (and
-/// stack trace) into a located, severity-tagged message.
+/// diagnostic of its own. A failure of the machine (memory, disk, permissions)
+/// is said in words; anything else is a compiler bug, and its error name is
+/// kept, quoted, for the bug report.
 pub fn reportPhaseFailure(reporter: *Reporter, phase: []const u8, err: anyerror) void {
+    if (Errors.describeSystemError(err)) |words| {
+        reporter.reportCompileError(null, ErrorCode.SYSTEM_ERROR, "the {s} phase failed: {s}", .{ phase, words });
+        return;
+    }
     reporter.reportCompileError(
         null,
         ErrorCode.INTERNAL_ERROR,
-        "internal compiler error in the {s} phase: {s}",
+        "internal compiler error in the {s} phase (`{s}`). This is a compiler bug, not an error in the program",
         .{ phase, @errorName(err) },
     );
 }

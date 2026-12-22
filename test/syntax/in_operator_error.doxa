@@ -1,0 +1,6 @@
+# `in` outside `each`, `exists` and `forall` once crashed the parser.
+entry function main() {
+    const xs is [1, 2]
+    const b is 1 in xs
+    @print("{b}\n")
+}

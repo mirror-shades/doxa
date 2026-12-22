@@ -1,0 +1,4 @@
+entry function main() {
+    const xs is [1, 2]
+    const b is 1 in xs
+}

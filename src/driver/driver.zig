@@ -17,6 +17,8 @@ const cli = @import("../cli/parse.zig");
 const cli_init = @import("../cli/init.zig");
 const Options = @import("../cli/options.zig").Options;
 const source = @import("source.zig");
+const diagnostics = @import("diagnostics.zig");
+const Errors = @import("../utils/errors.zig");
 const Pipeline = @import("pipeline.zig").Pipeline;
 
 pub fn run(init: std.process.Init) !void {
@@ -47,7 +49,11 @@ pub fn run(init: std.process.Init) !void {
 
 fn runInit(io: std.Io, project_name: ?[]const u8) u8 {
     return cli_init.run(io, project_name) catch |err| {
-        std.debug.print("Error: could not initialize project: {s}\n", .{@errorName(err)});
+        if (Errors.describeSystemError(err)) |words| {
+            std.debug.print("Error: could not initialize project: {s}\n", .{words});
+        } else {
+            std.debug.print("Error: could not initialize project (`{s}`)\n", .{@errorName(err)});
+        }
         return constants.EXIT_CODE_USAGE;
     };
 }
@@ -93,10 +99,9 @@ fn build(init: std.process.Init, options: *const Options) !void {
     };
     pipeline.run() catch |err| {
         // Compile-time diagnostics exit inside the pipeline; reaching here
-        // means an unexpected failure that would otherwise print a Zig stack
-        // trace.
+        // means the build or run step failed without saying why.
         if (!reporter.hasCompileErrors()) {
-            std.debug.print("Doxa: compilation failed: {s}\n", .{@errorName(err)});
+            diagnostics.reportPhaseFailure(&reporter, "build", err);
         }
         std.process.exit(constants.EXIT_CODE_USAGE);
     };

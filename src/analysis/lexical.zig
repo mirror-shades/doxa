@@ -39,6 +39,9 @@ pub const LexicalAnalyzer = struct {
     /// The offset of `token_line`'s first byte: a token's column is its
     /// distance from there.
     token_line_start: usize,
+    /// Where `source` begins in its file, when it is a piece of one (a
+    /// placeholder's text): a diagnostic's line 1, column 1 is there.
+    origin: struct { line: usize = 1, column: usize = 1 } = .{},
     reporter: *Reporter,
 
     pub fn init(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file_path: []const u8, reporter: *Reporter) !LexicalAnalyzer {
@@ -338,16 +341,7 @@ pub const LexicalAnalyzer = struct {
                 if (self.match('=')) {
                     try self.addMinimalToken(.EQUALITY);
                 } else if (self.match(' ')) {
-                    const location = Location{
-                        .file = self.file_path,
-                        .file_uri = self.file_uri,
-                        .range = .{
-                            .start_line = self.line,
-                            .start_col = self.column,
-                            .end_line = self.line,
-                            .end_col = self.column,
-                        },
-                    };
+                    const location = self.locate(self.line, self.column);
                     self.reporter.reportCompileError(location, ErrorCode.USE_IS_FOR_ASSIGNMENT, "equals sign '=' is not used for variable declarations, use 'is' instead", .{});
                     return error.UseIsForAssignment;
                 }
@@ -475,15 +469,21 @@ pub const LexicalAnalyzer = struct {
     /// Location of the token currently being lexed (`self.start` / `self.token_line`).
     /// Used to point diagnostics at the literal that failed rather than the cursor.
     fn tokenLocation(self: *LexicalAnalyzer) Location {
-        const token_column = self.tokenColumn();
+        return self.locate(self.token_line, self.tokenColumn());
+    }
+
+    /// `line` and `column` of `source`, in the file.
+    fn locate(self: *const LexicalAnalyzer, line: usize, column: usize) Location {
+        const file_line = line + self.origin.line - 1;
+        const file_column = if (line == 1) column + self.origin.column - 1 else column;
         return .{
             .file = self.file_path,
             .file_uri = self.file_uri,
             .range = .{
-                .start_line = self.token_line,
-                .start_col = token_column,
-                .end_line = self.token_line,
-                .end_col = token_column,
+                .start_line = file_line,
+                .start_col = file_column,
+                .end_line = file_line,
+                .end_col = file_column,
             },
         };
     }
@@ -513,8 +513,8 @@ pub const LexicalAnalyzer = struct {
         self.reporter.reportCompileError(
             self.tokenLocation(),
             ErrorCode.SYNTAX_ERROR,
-            "{s}: {s}",
-            .{ @errorName(err), lexErrorMessage(err) },
+            "{s}",
+            .{lexErrorMessage(err)},
         );
     }
 

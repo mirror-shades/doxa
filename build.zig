@@ -328,6 +328,26 @@ pub fn build(b: *std.Build) void {
     // The suites neither read nor fill the machine's own shared cache.
     run_program_suites.setEnvironmentVariable("DOXA_SHARED_CACHE_DIR", b.pathFromRoot(".zig-cache/doxa-tests/shared"));
 
+    // Zig's built-in fuzzer needs the test runner's server protocol, so this
+    // root runs through `addRunArtifact` rather than `addTestRunStep`. Normal
+    // `zig build test` runs the corpus; `zig build test --fuzz` (Linux only)
+    // rebuilds it with instrumentation and searches for failures.
+    const fuzz_tests = b.addTest(.{
+        .use_llvm = true,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("fuzz.zig"),
+            .target = target,
+            .optimize = optimize,
+            // Zig 0.16.0's test runner passes `@errorReturnTrace()` to
+            // `std.debug.writeStackTrace`, which only type-checks under
+            // `-ffuzz`; disabling error tracing keeps the fuzz build working.
+            .error_tracing = false,
+        }),
+    });
+    const run_fuzz_tests = b.addRunArtifact(fuzz_tests);
+    run_fuzz_tests.has_side_effects = true;
+    run_fuzz_tests.setCwd(b.path("."));
+
     // Unit, then LSP, then the program suites: run steps never spawn
     // concurrently, keeping their inherited output in order. The chain is also
     // a success gate: a failing root skips the roots after it. The cheap,
@@ -338,6 +358,7 @@ pub fn build(b: *std.Build) void {
     const wiring = TestWiring.create(b, &.{
         .{ .path = "test.zig", .in_process = true },
         .{ .path = "test/test_lsp.zig", .in_process = true },
+        .{ .path = "fuzz.zig", .in_process = true },
         .{ .path = "test/suites.zig", .in_process = false },
     }, &.{
         .{ .name = "answers", .path = "test/answers.zig" },
@@ -357,13 +378,40 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&run_unit_tests.step);
         test_step.dependOn(&run_lsp_tests.step);
         test_step.dependOn(&run_program_suites.step);
+        test_step.dependOn(&run_fuzz_tests.step);
     } else {
         // Cross-target: compile tests + doxa, but don't execute anything.
         test_step.dependOn(&test_install.step);
         test_step.dependOn(&unit_tests.step);
         test_step.dependOn(&lsp_tests.step);
         test_step.dependOn(&program_suites.step);
+        test_step.dependOn(&fuzz_tests.step);
     }
+
+    const fuzz_step = b.step("fuzz", "Run the lexer, parser and inline-Zig fuzz tests (pass --fuzz to search)");
+    if (can_run_target) fuzz_step.dependOn(&run_fuzz_tests.step);
+
+    // The no-crash gate's fuzzer (`test/negative.zig`). CI runs it with the
+    // default seed and case count; pass `-- --seed N --cases N` for others.
+    const negative_fuzz = b.addExecutable(.{
+        .name = "negative_fuzz",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/negative.zig"),
+            .target = target,
+            .optimize = .ReleaseSafe,
+        }),
+    });
+    negative_fuzz.root_module.addImport("platform", platform_module);
+    const run_negative_fuzz = b.addRunArtifact(negative_fuzz);
+    run_negative_fuzz.has_side_effects = true;
+    run_negative_fuzz.setCwd(b.path("."));
+    run_negative_fuzz.setEnvironmentVariable("DOXA_BIN", test_doxa_path);
+    run_negative_fuzz.setEnvironmentVariable("DOXA_SHARED_CACHE_DIR", b.pathFromRoot(".zig-cache/doxa-tests/shared"));
+    run_negative_fuzz.step.dependOn(b.getInstallStep());
+    run_negative_fuzz.step.dependOn(&test_install.step);
+    if (b.args) |args| run_negative_fuzz.addArgs(args);
+    const negative_fuzz_step = b.step("negative-fuzz", "Compile seeded mutants of test/misc; fail on any crash or unlocated error");
+    negative_fuzz_step.dependOn(&run_negative_fuzz.step);
 
     const test_lsp_step = b.step("test-lsp", "Run LSP tests");
     test_lsp_step.dependOn(&run_lsp_tests.step);

@@ -129,7 +129,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
             try reportNestedDeclaration(self, "Type", decl.name);
             continue;
         }
-        try helpers.declareGroupType(self, .{ .module = self.current_module, .name = decl.name.lexeme }, decl.members);
+        try helpers.declareGroupType(self, .{ .module = self.current_module, .name = decl.name.lexeme }, decl.name, decl.members);
     }
     if (at_file_scope) for (statements) |*stmt| {
         const decl = groupDecl(stmt) orelse continue;

@@ -1,0 +1,10 @@
+# A variable is not a literal, though a negative literal initialized it.
+function half() returns float {
+    var n is -7
+    return n
+}
+
+entry function main() {
+    var h is half()
+    h?
+}

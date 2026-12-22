@@ -13,6 +13,7 @@ const names = @import("names.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
+const control = @import("infer/control.zig");
 const Types = @import("../../types/types.zig");
 const TokenLiteral = Types.TokenLiteral;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
@@ -233,10 +234,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
             .GroupDecl => |decl| if (self.current_scope != self.moduleScope(self.current_module)) {
                 try declarations.reportNestedDeclaration(self, "Type", decl.name);
             },
-            .Assert => |assertion| {
-                _ = try infer_type.inferTypeFromExpr(self, assertion.condition);
-                if (assertion.message) |message| _ = try infer_type.inferTypeFromExpr(self, message);
-            },
+            .Assert => |assertion| _ = try control.checkAssertion(self, assertion.condition, assertion.message),
             .ZigDecl, .Import => {},
         }
     }

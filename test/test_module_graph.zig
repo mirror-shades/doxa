@@ -657,6 +657,33 @@ test "module graph: a stage that fails silently is reported as a compiler bug" {
     const diagnostic = reporter.diagnostics.items[0];
     try testing.expect(std.mem.indexOf(u8, diagnostic.message, "pkg//a.doxa") != null);
     try testing.expect(std.mem.indexOf(u8, diagnostic.message, "compiler bug") != null);
+    // The error name is kept for the bug report, but quoted.
+    try testing.expect(std.mem.indexOf(u8, diagnostic.message, "(`Silent`)") != null);
+}
+
+/// Returns a failure of the machine without reporting one.
+fn diskFullStage(ctx_ptr: *anyopaque, record: *graph.ModuleRecord) anyerror!void {
+    const ctx: *StageCtx = @ptrCast(@alignCast(ctx_ptr));
+    ctx.runs += 1;
+    _ = record;
+    return error.NoSpaceLeft;
+}
+
+test "module graph: a system failure is said in words, not as a compiler bug" {
+    var graph_store = try graph.ModuleGraph.init(testing.io, testing.allocator, &.{});
+    defer graph_store.deinit();
+    var reporter = testReporter();
+    defer reporter.deinit();
+
+    const entry = try graph_store.addRecord("/pkg/a.doxa", "pkg//a.doxa", .doxa);
+    var ctx = StageCtx{ .reporter = &reporter };
+
+    const result = graph_store.runStage(entry, .Parse, &reporter, @ptrCast(&ctx), diskFullStage);
+    try testing.expectEqual(std.meta.Tag(graph.EnsureResult).failed, std.meta.activeTag(result));
+    try testing.expectEqual(@as(usize, 1), reporter.diagnostics.items.len);
+    const diagnostic = reporter.diagnostics.items[0];
+    try testing.expectEqualStrings("E9001", diagnostic.code.?);
+    try testing.expectEqualStrings("could not parse module 'pkg//a.doxa': no space left on the device", diagnostic.message);
 }
 
 test "module graph: a file outside every root is a hard error" {

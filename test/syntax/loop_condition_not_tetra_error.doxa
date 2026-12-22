@@ -1,0 +1,6 @@
+# A loop condition that is not a tetra panicked the checker.
+entry function main() {
+    while 5 {
+        break
+    }
+}

@@ -1,0 +1,5 @@
+# A lexing error inside a placeholder was reported at 1:1, not where it is.
+entry function main() {
+    const n is 1
+    @print("a {n} b {\u{41}}")
+}

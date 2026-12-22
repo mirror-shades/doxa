@@ -47,7 +47,7 @@ are the only bridge between the two. String positions (an index, `@slice`, `@fin
 - `@insert(collection :: string | array, index :: int, value :: any)` -> `nothing`
 - `@remove(collection :: string | array, index :: int)` -> `string` for a `string`, the element type for an array
 - `@clear(collection :: string | array)` -> `nothing`
-- `@find(collection :: string | array, value :: any)` -> `int`
+- `@find(collection :: string | array, value :: string | element)` -> `int`
 - `@slice(collection :: string | array, start :: int, length :: int)` -> the same collection type
 - `@pack(bytes :: byte[])` -> `string` — interprets each byte as a u8 codepoint
 - `@unpack(word :: string)` -> `byte[]` — decomposes a string into its byte values
@@ -114,7 +114,7 @@ Wrapping arithmetic is never implicit: the operators `+%`, `-%` and `*%` are how
   - Fails at compile time for statically-known non-collection values.
   - Runtime form expects array/string.
 - `@find(collection, value)`
-  - Fails at runtime when searching a string with a non-string needle, or when target is not array/string.
+  - A string is searched for a string and an array for a value of its element type; anything else is a compile error (`E1003`). A number literal widens to a `float[]`'s element, as it does for `@push`.
   - Current implementation can cascade into `StackUnderflow` after the primary runtime error in some statement forms.
 - `@slice(collection, start, length)`
   - Fails at runtime for negative indices/length, out-of-bounds ranges, wrong index types, or non-collection targets.

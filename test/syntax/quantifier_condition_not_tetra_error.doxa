@@ -1,0 +1,6 @@
+var arr is [1, 2, 3]
+var a is forall u in arr where u + 1
+
+function main() {
+    a?
+}

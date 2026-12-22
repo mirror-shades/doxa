@@ -1,0 +1,5 @@
+struct S {
+    public a :: int,
+    public method m( returns int { return this.a }
+}
+entry function main() {}

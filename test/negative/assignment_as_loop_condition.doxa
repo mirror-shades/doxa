@@ -1,0 +1,6 @@
+entry function main() {
+    var i is 0
+    while i is 1 {
+        break
+    }
+}
