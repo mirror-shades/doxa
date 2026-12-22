@@ -1,0 +1,5 @@
+entry function main() {
+    var u :: int | string is "12"
+    var n is u as int then @int(u) else @int(u)
+    n?
+}

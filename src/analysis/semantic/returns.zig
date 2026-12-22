@@ -300,6 +300,13 @@ pub fn namedMemberAccepts(self: *SemanticAnalyzer, expected: *const ast.TypeInfo
     return false;
 }
 
+/// Whether `actual` is the union member `member`: the same kind, and for an
+/// array the same element type, since `int[]` is not a `tetra[]` member.
+fn sameMember(self: *SemanticAnalyzer, member: *const ast.TypeInfo, actual: *const ast.TypeInfo) bool {
+    if (member.base != actual.base) return false;
+    return actual.base != .Array or helpers.typesEqual(self, member, actual);
+}
+
 pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, actual: *ast.TypeInfo, actual_expr: ?*ast.Expr, span: ast.SourceSpan) !void {
     // A failed expression already has its error.
     if (actual.base == .Error) return;
@@ -330,7 +337,7 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
                         if (actual_member.base == .Nothing) continue;
                         var found_match = false;
                         for (union_type.types) |expected_member| {
-                            if (actual_member.base == expected_member.base) {
+                            if (sameMember(self, expected_member, actual_member)) {
                                 found_match = true;
                                 break;
                             }
@@ -368,7 +375,7 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
                 // Single type - check if it's a member of the expected union
                 var found_match = false;
                 for (union_type.types) |member_type| {
-                    if (member_type.base == actual.base) {
+                    if (sameMember(self, member_type, actual)) {
                         found_match = true;
                         break;
                     }

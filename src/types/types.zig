@@ -7,6 +7,7 @@ const MemoryManager = MemoryImport.MemoryManager;
 const Scope = MemoryImport.Scope;
 const HIRType = @import("../codegen/hir/types.zig").HIRType;
 const Errors = @import("../utils/errors.zig");
+const Location = @import("../utils/reporting.zig").Location;
 const ErrorList = Errors.ErrorList;
 const ErrorCode = Errors.ErrorCode;
 
@@ -65,6 +66,8 @@ pub const CustomTypeKind = enum {
 pub const GroupMemberSource = struct {
     qualifier: []const u8,
     ref: ast.TypeRef,
+    /// Where the member is named, for a diagnostic about it.
+    location: ?Location = null,
 };
 
 pub const EnumVariant = struct {

@@ -1,0 +1,5 @@
+entry function main() {
+    var flag is true
+    var n is @int(flag)
+    n?
+}

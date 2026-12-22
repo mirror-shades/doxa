@@ -1,0 +1,4 @@
+entry function main() {
+    var i is @find("abc", 5)
+    i?
+}

@@ -1,0 +1,9 @@
+group E {
+}
+
+group G {
+    E
+}
+
+function main() {
+}

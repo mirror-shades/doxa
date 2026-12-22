@@ -1,0 +1,7 @@
+# A literal pattern must be a value the subject can hold.
+const x is both
+var msg is match x {
+    5 then "five"
+    else "other"
+}
+@print("{msg}\n")

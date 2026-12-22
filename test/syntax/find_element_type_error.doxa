@@ -1,0 +1,5 @@
+# A float is not an element of an int[]: it is not truncated to one.
+entry function main() {
+    var i is @find([1, 2], 2.5)
+    i?
+}

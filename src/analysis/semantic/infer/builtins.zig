@@ -90,8 +90,8 @@ pub fn inferBuiltinCall(
     try self.type_cache.put(expr.base.id, result);
 
     // Every argument of every builtin ends up with a type, whichever rule above
-    // happened to need. A rule is free to validate only its subject — `@find`
-    // reads `args[0]` and stops — but the generator asks for the type of an
+    // happened to need. A rule is free to validate only its subject, but the
+    // generator asks for the type of an
     // argument wherever one is written, so an argument no rule visited was a
     // program the lowering rejected: `@find(text, @pack([0]))` never reached the
     // inner `@pack`, and the array literal's node had no analyzed type.
@@ -351,6 +351,23 @@ pub fn inferBuiltinCallInner(
         // pointer instead of a constant.
         const operand_type = try infer_type.inferTypeFromExpr(self, args[0]);
         if (operand_type.base == .Error) return type_info;
+        // A numeric conversion reads a number or the text of one. A union
+        // must be narrowed first: which member it holds is not known here.
+        const numeric = std.mem.eql(u8, fname, "int") or std.mem.eql(u8, fname, "float") or std.mem.eql(u8, fname, "byte");
+        if (numeric) switch (operand_type.base) {
+            .Int, .Float, .Byte, .String => {},
+            else => {
+                self.reporter.reportCompileError(
+                    getLocationFromBase(args[0].base),
+                    ErrorCode.TYPE_MISMATCH,
+                    "@{s} converts an int, float, byte or string, got {s}{s}",
+                    .{ fname, try helpers.typeSpelling(self, operand_type), if (operand_type.base == .Union) "; narrow it with 'match' or 'as' first" else "" },
+                );
+                self.fatal_error = true;
+                type_info.* = .{ .base = .Error };
+                return type_info;
+            },
+        };
         if (builtin_methods.getMethodInfoByName(fname)) |info| {
             // `@pack` consumes a `byte[]`: the bridge from byte data into a
             // string is one-way and explicit. The element goes through the same
@@ -455,6 +472,27 @@ pub fn inferBuiltinCallInner(
             self.fatal_error = true;
             return type_info;
         }
+        // What is sought is what the collection holds: text in a string, an
+        // element in an array (a number literal widens as it does for `@push`).
+        const value_t = try infer_type.inferTypeFromExpr(self, args[1]);
+        if (value_t.base == .Error) return type_info;
+        if (coll_t.base == .String and value_t.base != .String) {
+            self.reporter.reportCompileError(
+                getLocationFromBase(args[1].base),
+                ErrorCode.TYPE_MISMATCH,
+                "@find in a string looks for a string, got {s}",
+                .{try helpers.typeSpelling(self, value_t)},
+            );
+            self.fatal_error = true;
+            return type_info;
+        }
+        // An untyped `[]` has `nothing` for its element: it holds no value to
+        // disagree with, so anything may be sought in it.
+        if (coll_t.base == .Array) if (coll_t.array_type) |element| if (element.base != .Nothing) {
+            const start = self.reporter.diagnostics.items.len;
+            try helpers.unifyElement(self, element, value_t, args[1], .{ .location = getLocationFromBase(args[1].base) });
+            if (self.reporter.firstErrorSince(start) != null) return type_info;
+        };
         type_info.* = .{ .base = .Int };
         return type_info;
     } else if (std.mem.eql(u8, fname, "assert")) {

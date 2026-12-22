@@ -108,6 +108,7 @@ pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
     // What each arm's patterns denote is decided once, before the match is
     // checked against them or any arm is narrowed.
     for (match_expr.cases) |*case| try self.resolveMatchPatterns(case, group, subject_enum);
+    checkLiteralPatterns(self, match_expr, subject_type);
     try helpers.checkGroupMatchExhaustive(self, match_expr, subject_type, getLocationFromBase(expr.base));
     try helpers.checkEnumMatchExhaustive(self, match_expr, subject_type, getLocationFromBase(expr.base));
 
@@ -132,6 +133,37 @@ pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
     } else {
         type_info.* = .{ .base = .Nothing };
     }
+}
+
+const LiteralKind = enum { number, string, tetra };
+
+/// A literal pattern is compared with the subject, so it must be a value the
+/// subject's type can hold: a number for `int`, `float` or `byte`, text for a
+/// `string`, a tetra for a `tetra`. A union compares the member it holds.
+fn checkLiteralPatterns(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subject_type: *const ast.TypeInfo) void {
+    const subject: ?LiteralKind = switch (subject_type.base) {
+        .Error, .Union => return,
+        .Int, .Float, .Byte => .number,
+        .String => .string,
+        .Tetra => .tetra,
+        else => null,
+    };
+    for (match_expr.cases) |case| for (case.patterns) |pattern| {
+        const kind: LiteralKind = switch (pattern.type) {
+            .INT, .FLOAT, .BYTE => .number,
+            .STRING => .string,
+            .TETRA, .LOGIC => .tetra,
+            else => continue,
+        };
+        if (subject == kind) continue;
+        self.reporter.reportCompileError(
+            ast.SourceSpan.fromToken(pattern).location,
+            ErrorCode.TYPE_MISMATCH,
+            "A {s} pattern cannot match a value of type {s}",
+            .{ @tagName(kind), helpers.typeSpelling(self, subject_type) catch "this type" },
+        );
+        self.fatal_error = true;
+    };
 }
 
 pub fn grouping(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo, discarded: bool) SemanticError!void {
@@ -168,8 +200,8 @@ fn quantifierName(kind: QuantifierKind) []const u8 {
 
 fn quantifierTitle(kind: QuantifierKind) []const u8 {
     return switch (kind) {
-        .exists => "Exists",
-        .forall => "ForAll",
+        .exists => "'exists'",
+        .forall => "'forall'",
     };
 }
 
@@ -240,6 +272,10 @@ fn checkQuantifier(
 
     quantifier_scope.deinit();
 
+    if (array_type.base == .Error) {
+        type_info.* = .{ .base = .Error };
+        return;
+    }
     if (array_type.base != .Array) {
         self.reporter.reportCompileError(
             getLocationFromBase(expr.base),
@@ -252,6 +288,11 @@ fn checkQuantifier(
         return;
     }
 
+    // An erroneous condition was reported where it went wrong.
+    if (condition_type.base == .Error) {
+        type_info.* = .{ .base = .Error };
+        return;
+    }
     if (condition_type.base != .Tetra) {
         self.reporter.reportCompileError(
             getLocationFromBase(expr.base),
@@ -269,20 +310,44 @@ fn checkQuantifier(
 
 pub fn assertExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
     const assert = expr.data.Assert;
-    const condition_type = try infer_type.inferTypeFromExpr(self, assert.condition);
-    if (condition_type.base != .Tetra) {
+    const ok = try checkAssertion(self, assert.condition, assert.message);
+    type_info.* = .{ .base = if (ok) .Nothing else .Error };
+}
+
+/// `@assert(condition, message)`, as a statement or an expression: the
+/// condition is a tetra and the message, if any, a string. False when either
+/// is not; an operand that already failed is not reported again.
+pub fn checkAssertion(self: *SemanticAnalyzer, condition: *ast.Expr, message: ?*ast.Expr) SemanticError!bool {
+    var ok = true;
+    const condition_type = try infer_type.inferTypeFromExpr(self, condition);
+    if (condition_type.base == .Error) {
+        ok = false;
+    } else if (condition_type.base != .Tetra) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            getLocationFromBase(condition.base),
             ErrorCode.INVALID_CONDITION_TYPE,
-            "Assert condition must be tetra, got {s}",
+            "@assert condition must be tetra, got {s}",
             .{try helpers.typeSpelling(self, condition_type)},
         );
         self.fatal_error = true;
-        type_info.base = .Nothing;
-        return;
+        ok = false;
     }
-
-    type_info.* = .{ .base = .Nothing };
+    if (message) |text| {
+        const message_type = try infer_type.inferTypeFromExpr(self, text);
+        if (message_type.base == .Error) {
+            ok = false;
+        } else if (message_type.base != .String) {
+            self.reporter.reportCompileError(
+                getLocationFromBase(text.base),
+                ErrorCode.TYPE_MISMATCH,
+                "@assert message must be a string, got {s}",
+                .{try helpers.typeSpelling(self, message_type)},
+            );
+            self.fatal_error = true;
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 pub fn blockExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo, discarded: bool) SemanticError!void {
@@ -349,8 +414,16 @@ pub fn loopExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     }
 
     if (loop.condition) |cond| {
-        _ = try infer_type.inferTypeFromExpr(self, cond);
-        if (cond.data == .Literal) {
+        const condition_type = try infer_type.inferTypeFromExpr(self, cond);
+        if (condition_type.base != .Tetra and condition_type.base != .Error) {
+            self.reporter.reportCompileError(
+                getLocationFromBase(cond.base),
+                ErrorCode.INVALID_CONDITION_TYPE,
+                "Condition must be tetra, got {s}",
+                .{try helpers.typeSpelling(self, condition_type)},
+            );
+            self.fatal_error = true;
+        } else if (cond.data == .Literal and cond.data.Literal == .tetra) {
             const literal = cond.data.Literal;
             const tag = @tagName(literal.tetra);
             self.reporter.reportWarning(

@@ -91,54 +91,15 @@ fn syntheticArrayExpr(self: *Parser, bound_variable: token.Token) ErrorList!*ast
     return array_expr;
 }
 
-pub fn inOperator(self: *Parser, left: ?*ast.Expr, prec: Precedence) ErrorList!?*ast.Expr {
-    if (left == null) return error.ExpectedLeftOperand;
-
-    const array_expr = try precedence.parsePrecedence(self, @enumFromInt(@intFromEnum(prec) + 1)) orelse {
-        return error.ExpectedArrayExpression;
-    };
-    errdefer {
-        array_expr.deinit(self.allocator);
-        self.allocator.destroy(array_expr);
-    }
-
-    if (self.peek().type == .WHERE) {
-        self.advance();
-
-        const condition = try expression_parser.parseExpression(self) orelse {
-            return error.ExpectedExpression;
-        };
-
-        const exists_expr = try self.allocator.create(ast.Expr);
-        exists_expr.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(left.?.data.Variable),
-            },
-            .data = .{
-                .Exists = .{
-                    .variable = left.?.data.Variable, // We know left is a Variable
-                    .array = array_expr,
-                    .condition = condition,
-                },
-            },
-        };
-        return exists_expr;
-    }
-
-    const in_expr = try self.allocator.create(ast.Expr);
-    in_expr.* = .{
-        .base = .{
-            .id = ast.generateNodeId(),
-            .span = ast.SourceSpan.fromToken(left.?.data.Variable),
-        },
-        .data = .{
-            .Binary = .{
-                .left = left,
-                .operator = self.tokens[self.current - 1],
-                .right = array_expr,
-            },
-        },
-    };
-    return in_expr;
+/// `in` belongs to `each`, `exists` and `forall`, which parse it themselves.
+/// Anywhere else it is an error: there is no membership operator.
+pub fn inOperator(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
+    const in_token = self.tokens[self.current - 1];
+    self.reporter.reportCompileError(
+        self.locationOf(in_token),
+        ErrorCode.SYNTAX_ERROR,
+        "'in' is only used by 'each', 'exists' and 'forall'; there is no membership operator",
+        .{},
+    );
+    return error.UnexpectedToken;
 }

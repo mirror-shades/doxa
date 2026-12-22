@@ -5,6 +5,7 @@ const Reporting = @import("../utils/reporting.zig");
 const Reporter = Reporting.Reporter;
 const Location = Reporting.Location;
 const constants = @import("../common/constants.zig");
+const Errors = @import("../utils/errors.zig");
 
 pub fn read(io: std.Io, allocator: std.mem.Allocator, gpa: std.mem.Allocator, script_path: []const u8) ![]const u8 {
     return std.Io.Dir.cwd().readFileAlloc(
@@ -38,8 +39,11 @@ pub fn read(io: std.Io, allocator: std.mem.Allocator, gpa: std.mem.Allocator, sc
                 "Error: script '{s}' exceeds the maximum size of {d} bytes\n",
                 .{ script_path, constants.MAX_SOURCE_FILE_BYTES },
             ),
-            else => std.debug.print(
+            else => if (Errors.describeSystemError(err)) |words| std.debug.print(
                 "Error: could not read script '{s}': {s}\n",
+                .{ script_path, words },
+            ) else std.debug.print(
+                "Error: could not read script '{s}' (`{s}`)\n",
                 .{ script_path, @errorName(err) },
             ),
         }

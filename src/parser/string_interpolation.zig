@@ -58,6 +58,7 @@ fn parsePlaceholderExpression(self: *Parser, placeholder: StringSegment.Placehol
     }
 
     try temp_lexer.initKeywords();
+    temp_lexer.origin = .{ .line = placeholder.line, .column = placeholder.column };
     const tokens = try temp_lexer.lexTokens();
     defer tokens.deinit();
     // The lexer counts from the placeholder's own start: move every token to

@@ -944,9 +944,23 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
         // Arrays: recurse into element types so element-level implicit
         // conversions (e.g. Int literal -> Byte) apply to array literals.
         if (expected.base == .Array and actual.base == .Array) {
-            if (expected.array_type) |e|
-                if (actual.array_type) |a|
-                    try unifyTypesExpr(self, e, a, null, span);
+            if (expected.array_type) |e| if (actual.array_type) |a| {
+                // An array literal was typed by its context above; an array
+                // value keeps its elements' type. Converting each would be a
+                // new array, so `int[]` is no more a `float[]` than an `int`
+                // variable is a `float`.
+                if (e.base != a.base and isNumeric(e.base) and isNumeric(a.base)) {
+                    self.reporter.reportCompileError(
+                        span.location,
+                        ErrorCode.TYPE_MISMATCH,
+                        "{s} is not assignable to type {s}; an array's elements are not converted",
+                        try typeLabels(self, actual, expected),
+                    );
+                    self.fatal_error = true;
+                    return;
+                }
+                try unifyTypesExpr(self, e, a, null, span);
+            };
             return;
         }
 
@@ -1010,6 +1024,10 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
     }
 }
 
+fn isNumeric(base: ast.Type) bool {
+    return base == .Int or base == .Float or base == .Byte;
+}
+
 fn unionLabel(self: *SemanticAnalyzer, union_type: *const ast.UnionType) ![]u8 {
     var list: std.ArrayListUnmanaged(u8) = .empty;
     for (union_type.types, 0..) |m, i| {
@@ -1071,9 +1089,9 @@ pub fn registerEnumType(self: *SemanticAnalyzer, ref: TypeRef, variants: []const
 /// record, to the type it names. Every group of a record is declared before
 /// any is flattened (`flattenGroupType`), so a group may include one
 /// declared after it.
-pub fn declareGroupType(self: *SemanticAnalyzer, ref: TypeRef, members: []const ast.GroupMember) !void {
+pub fn declareGroupType(self: *SemanticAnalyzer, ref: TypeRef, name: ast.Token, members: []const ast.GroupMember) !void {
     if (members.len == 0) {
-        self.reporter.reportCompileError(null, ErrorCode.EXPECTED_EXPRESSION, "Group '{s}' must have at least one member", .{ref.name});
+        self.reporter.reportCompileError(ast.SourceSpan.fromToken(name).location, ErrorCode.EXPECTED_EXPRESSION, "Group '{s}' must have at least one member", .{ref.name});
         self.fatal_error = true;
         return;
     }
@@ -1087,7 +1105,7 @@ pub fn declareGroupType(self: *SemanticAnalyzer, ref: TypeRef, members: []const 
             self.fatal_error = true;
             return error.UndefinedType;
         };
-        source.* = .{ .qualifier = member.qualifier, .ref = member_ref };
+        source.* = .{ .qualifier = member.qualifier, .ref = member_ref, .location = location };
     }
     try self.custom_types.put(ref, .{ .ref = ref, .kind = .Group, .group_members = sources });
 }
@@ -1125,13 +1143,16 @@ fn flattenGroupMembers(
             .Group => {
                 for (visited.items) |seen| {
                     if (!seen.eql(source.ref)) continue;
-                    self.reporter.reportCompileError(null, ErrorCode.TYPE_MISMATCH, "Cycle detected in group: '{s}' includes itself transitively", .{source.ref.name});
+                    self.reporter.reportCompileError(source.location, ErrorCode.TYPE_MISMATCH, "Cycle detected in group: '{s}' includes itself transitively", .{source.ref.name});
                     self.fatal_error = true;
                     break;
                 } else {
                     const nested_members = if (try self.customType(source.ref)) |nested| nested.group_members else null;
                     const members = nested_members orelse {
-                        self.reporter.reportCompileError(null, ErrorCode.UNKNOWN_TYPE, "Group member '{s}' is a group with no registered members", .{source.ref.name});
+                        // Its declaration already said why (empty, or an
+                        // unknown member); say so here only if it did not.
+                        if (!self.reporter.hasCompileErrors())
+                            self.reporter.reportCompileError(source.location, ErrorCode.UNKNOWN_TYPE, "Group member '{s}' is a group with no registered members", .{source.ref.name});
                         self.fatal_error = true;
                         continue;
                     };

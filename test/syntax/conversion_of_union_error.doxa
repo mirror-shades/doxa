@@ -1,0 +1,6 @@
+# A union holding a string must be narrowed before @int reads it.
+entry function main() {
+    var u :: int | string is "12"
+    var n is @int(u)
+    n?
+}

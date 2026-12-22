@@ -138,6 +138,16 @@ zig build
 zig build test
 ```
 
+The Zig fuzzer targets the lexer, parser and inline-Zig sanitizer. Its host
+support is Linux only:
+
+```bash
+zig build test --fuzz       # run the tests, then fuzz indefinitely
+zig build fuzz --fuzz=1000  # bounded run of 1000 iterations per target
+```
+
+`zig build fuzz` without `--fuzz` runs the seed corpus as ordinary tests.
+
 ### Releasing Doxa
 
 Use **Actions → Release → Run workflow** to rehearse a version on a branch.

@@ -1,0 +1,6 @@
+# An array value keeps its element type; only a literal is typed by its context.
+entry function main() {
+    var ints :: int[] is [1, 2]
+    var floats :: float[] is ints
+    floats?
+}

@@ -243,6 +243,21 @@ Split into three independently verifiable tracks.
 - [ ] User errors never leak Zig error names, backtraces, or debug prints.
       Unsupported features produce a located diagnostic and clean non-zero exit;
       add negative tests for each case.
+  - [x] Parser and lexer errors are written in words: no error names
+        (`ExpectedRightOperand`) or token kinds (`NEWLINE`, `IDENTIFIER`). The
+        fuzzer found these in about 45% of mutants before the change.
+        `test/syntax/parse_error_wording.doxa`.
+  - [x] A lexing error inside a `{...}` placeholder is located where it is,
+        not at `1:1` (`placeholder_lex_error_location.doxa`).
+  - [x] A phase, build step, or module stage that fails without a diagnostic
+        no longer prints a bare Zig error name (`driver.zig`, `diagnostics.zig`,
+        `module/graph.zig`, plus `doxa init` and script reads). Machine failures
+        (memory, disk, permissions, files) are said in words under the new
+        `E9001`. Anything else is reported as a compiler bug, with the name
+        quoted for the bug report. `errors.describeSystemError`; covered in
+        `test_module_graph.zig`.
+  - [ ] Still bare: the missing bundled Zig in `build/toolchain.zig` and
+        profile reads in `instrument/report.zig`.
 - [ ] Close or explicitly reject remaining semantic/codegen gaps:
   - [x] Reject a value returned without a declared result (`E1003`,
         `test/syntax/return_without_returns_error.doxa`) and functions used
@@ -257,12 +272,76 @@ Split into three independently verifiable tracks.
     the Phase 0 triage (see the Deferred list).
   - [ ] verify return validation, match unification, enum variant checks,
         import type resolution, and alias/borrow diagnostics with negative tests
-- [ ] No-crash gate: add a checked-in negative corpus under `test/negative/`
-      and a seeded mutation script `scripts/negative_fuzz.sh` (truncate/mutate
-      `test/misc/*.doxa`; fixed seed, 1,000 cases) run from CI. Pass if every
-      case exits cleanly with a located diagnostic and no panic, backtrace,
-      `[Internal]`, `E8001`, or leaked Zig error name; any hit is a beta
-      blocker. Record the seed and case count in the CI log.
+  - [ ] An array literal whose context is a union should be typed by the
+        union's array member, as it is by a plain array context. Today
+        `var a :: float[] is [1, 2]` works but `var a :: float[] | string is
+        [1, 2]` and `return [1, 2]` from `returns float[] | Error` are refused
+        (`E1003`/`E6015`: "got int[]"), so a fallible function returning a
+        float or byte array has to write `[1.0, 2.0]` or go through a typed
+        local. Fix: when the expected type is a union with exactly one array
+        member, contextualize the literal to that member
+        (`helpers.contextualizeArrayLiteral` in `unifyTypesExpr`, and
+        `inferTypeIn` for returns). With several array members, keep the
+        literal's own type, or pick the single member its elements fit.
+        Before the fuzzer fixes this case crashed lowering. It is now a clean
+        refusal (`union_array_return_member_error.doxa` covers the `tetra[]`
+        case, which must stay an error).
+- [x] No-crash gate, in `test/negative.zig`. Written in Zig rather than as
+      the planned shell script, so it runs on Windows and reuses the suites'
+      process runner and timeouts.
+  - The corpus, `test/negative/*.doxa`, runs with the program suites on every
+    target. Every file must be refused with located diagnostics only.
+  - `zig build negative-fuzz` compiles 1,000 mutants of `test/misc` and
+    `test/syntax` (seed 1;
+    `-- --seed N --cases N` for others) and fails on a crash, hang, status
+    above 1, `[Internal]`, `E8001`, a diagnostic without a code and location,
+    or a message naming compiler internals. CI runs it on Linux x64 and logs
+    the seed and count. A third of cases only swap a type name or a literal
+    for one of another type, so they reach the checker and lowering instead
+    of stopping at a syntax error. Names `std/` declares (`ZigError`) are
+    public, not internals.
+  - Seeds 1 to 15 pass, at about a minute each on 4 cores. Any new hit is a
+    beta blocker.
+- [x] Crashes the gate found, each with a regression case in `test/cases.zig`:
+  - `x in xs` outside `each`/`exists`/`forall` panicked the parser. There is
+    no membership operator, so it is refused (`E2001`, `in_operator_error.doxa`).
+  - A loop condition was never type-checked: `while 5` panicked the checker,
+    and `while i += 1` reached lowering (`E1017`,
+    `loop_condition_not_tetra_error.doxa`).
+  - A member read on an enum or group value (`a.Underflow`), and an unknown
+    variant below another access (`Num.um.Overflow`), reached lowering as
+    internal errors (`E6011`/`E1001`, `enum_value_field_error.doxa`,
+    `enum_unknown_variant_nested_error.doxa`).
+  - Seed 7: an empty group was refused with no location, and so were group
+    cycles and empty groups used as members. All three now point at the
+    name (`group_empty_error.doxa`, `group_cycle_error.doxa`,
+    `group_empty_member_error.doxa`; the mutant is `test/negative/empty_group.doxa`).
+  - Seed 9: an undefined name in a quantifier condition also drew a
+    follow-on `ForAll condition must be tetra, got error`, twice. Quantifier
+    errors now name the keyword (`'forall'`) and skip an operand that
+    already failed; a name with no suggestion is named
+    (`Undefined variable 'x'`). `quantifier_condition_not_tetra_error.doxa`,
+    `quantifier_undefined_condition_error.doxa`.
+  - Type swaps, each reaching lowering as an internal error:
+    - `@int`, `@float`, `@byte` of a tetra, array, enum, `nothing` or union.
+      `@int` of an `int | string` holding a string compiled and returned
+      garbage. They now take int, float, byte or string only, and a union
+      must be narrowed (`conversion_of_*.doxa`).
+    - A literal pattern of the wrong kind (`5` against a tetra, `"red"`
+      against an enum) (`match_*_pattern_*error.doxa`).
+    - An `int[]` or `byte[]` value assigned where a `float[]` or `int[]` is
+      expected; only a literal is retyped (`array_element_conversion_error.doxa`).
+    - `@assert` as a statement never checked its condition or message
+      (`assert_argument_types_error.doxa`).
+    - An array returned into a union matched any array member
+      (`union_array_return_member_error.doxa`).
+    - `var n is -7` left `n` typed as the literal `-7`, so it widened to float
+      (`negative_literal_variable_error.doxa`).
+    - A `.zig` file module's diagnostics had no location; they point at the
+      file now.
+    - `@find`'s value was never checked: a non-string in a string reached
+      lowering, and `@find([1, 2], 2.5)` truncated the float and answered 1
+      (`find_string_needle_error.doxa`, `find_element_type_error.doxa`).
 - [ ] Add regression tests for every bug fixed in this phase; remove
       unreferenced/dead fixtures.
 - [x] Remaining unused/discarded warnings: explicitly deferred (see Deferred list).

@@ -84,8 +84,32 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                     type_info.* = (narrowed orelse struct_field.field_type_info).*;
                 },
                 // `Color.Red`, `Group.Member`: the qualifier names the
-                // value's type.
-                .Enum, .Group => type_info.* = .{ .base = .Custom, .custom_type = .{ .ref = ref } },
+                // value's type. A value of the type has no members.
+                .Enum, .Group => {
+                    if (try member_mod.typeNamed(self, field.object) == null) {
+                        self.reporter.reportCompileError(
+                            getLocationFromBase(expr.base),
+                            ErrorCode.CANNOT_ACCESS_FIELD_ON_TYPE,
+                            "A value of {s} '{s}' has no field '{s}'; compare it with '==' or match on it",
+                            .{ if (custom.kind == .Enum) "enum" else "group", ref.name, field.field.lexeme },
+                        );
+                        self.fatal_error = true;
+                        type_info.* = .{ .base = .Error };
+                        return;
+                    }
+                    if (custom.kind == .Enum and !try self.enumDeclares(ref, field.field.lexeme)) {
+                        self.reporter.reportCompileError(
+                            getLocationFromBase(expr.base),
+                            ErrorCode.VARIABLE_NOT_FOUND,
+                            "Unknown enum variant '{s}' for enum '{s}'",
+                            .{ field.field.lexeme, ref.name },
+                        );
+                        self.fatal_error = true;
+                        type_info.* = .{ .base = .Error };
+                        return;
+                    }
+                    type_info.* = .{ .base = .Custom, .custom_type = .{ .ref = ref } };
+                },
             }
         },
         .Struct => {

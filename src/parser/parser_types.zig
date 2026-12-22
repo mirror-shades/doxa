@@ -63,6 +63,34 @@ fn parserErrorHint(err: anyerror) []const u8 {
     };
 }
 
+/// An error with no hint, in words: `ExpectedRightOperand` reads "expected
+/// right operand". Never the name itself, which is the compiler's own.
+fn spellError(buf: []u8, err: anyerror) []const u8 {
+    const name = @errorName(err);
+    var len: usize = 0;
+    for (name, 0..) |byte, i| {
+        if (len + 2 > buf.len) break;
+        if (std.ascii.isUpper(byte) and i > 0) {
+            buf[len] = ' ';
+            len += 1;
+        }
+        buf[len] = std.ascii.toLower(byte);
+        len += 1;
+    }
+    return buf[0..len];
+}
+
+/// What the parser stopped on, as it was written.
+fn describeToken(buf: []u8, tok: token.Token) []const u8 {
+    switch (tok.type) {
+        .NEWLINE => return "the end of the line",
+        .EOF => return "the end of the file",
+        else => {},
+    }
+    if (tok.lexeme.len == 0 or tok.lexeme.len + 2 > buf.len or !isPrintableAscii(tok.lexeme)) return "this token";
+    return std.fmt.bufPrint(buf, "'{s}'", .{tok.lexeme}) catch unreachable;
+}
+
 /// Whether `text` is spelled as a word (a keyword or an identifier).
 fn isWord(text: []const u8) bool {
     if (text.len == 0 or !(std.ascii.isAlphabetic(text[0]) or text[0] == '_')) return false;
@@ -432,28 +460,15 @@ pub const Parser = struct {
             },
         };
 
-        var lexeme_buf: [64]u8 = undefined;
-        var token_desc: []const u8 = @tagName(tok.type);
-        if (tok.lexeme.len > 0 and tok.lexeme.len <= lexeme_buf.len and isPrintableAscii(tok.lexeme)) {
-            token_desc = std.fmt.bufPrint(&lexeme_buf, "{s} '{s}'", .{ @tagName(tok.type), tok.lexeme }) catch @tagName(tok.type);
-        }
-
+        var found_buf: [80]u8 = undefined;
+        var hint_buf: [80]u8 = undefined;
         const hint = parserErrorHint(err);
-        if (hint.len > 0) {
-            self.reporter.reportCompileError(
-                loc,
-                ErrorCode.SYNTAX_ERROR,
-                "{s}: {s}; found {s}",
-                .{ @errorName(err), hint, token_desc },
-            );
-        } else {
-            self.reporter.reportCompileError(
-                loc,
-                ErrorCode.SYNTAX_ERROR,
-                "parse error: {s}; found {s}",
-                .{ @errorName(err), token_desc },
-            );
-        }
+        self.reporter.reportCompileError(
+            loc,
+            ErrorCode.SYNTAX_ERROR,
+            "{s}; found {s}",
+            .{ if (hint.len > 0) hint else spellError(&hint_buf, err), describeToken(&found_buf, tok) },
+        );
     }
 
     pub fn execute(self: *Parser) ErrorList![]ast.Stmt {

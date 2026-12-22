@@ -29,7 +29,8 @@ const ids = @import("ids.zig");
 const Reporting = @import("../utils/reporting.zig");
 const Location = Reporting.Location;
 const Reporter = Reporting.Reporter;
-const ErrorCode = @import("../utils/errors.zig").ErrorCode;
+const Errors = @import("../utils/errors.zig");
+const ErrorCode = Errors.ErrorCode;
 
 pub const ModuleId = ids.ModuleId;
 pub const TypeRef = ids.TypeRef;
@@ -238,6 +239,15 @@ pub const ModuleStatus = enum(u8) {
         return self != .Failed and @intFromEnum(self) >= @intFromEnum(other);
     }
 };
+
+fn stageVerb(stage: ModuleStage) []const u8 {
+    return switch (stage) {
+        .Parse => "parse",
+        .Declarations => "collect the declarations of",
+        .Types => "register the types of",
+        .Analysis => "analyze",
+    };
+}
 
 fn activeStatus(stage: ModuleStage) ModuleStatus {
     return switch (stage) {
@@ -705,12 +715,21 @@ pub const ModuleGraph = struct {
         run(ctx, target) catch |err| {
             errored = true;
             if (reporter.firstErrorSince(start) == null) {
-                reporter.reportCompileError(
-                    null,
-                    ErrorCode.INTERNAL_ERROR,
-                    "the {s} stage of '{s}' failed without a diagnostic ({s}). This is a compiler bug, not an error in the program",
-                    .{ @tagName(stage), target.stable_module_key, @errorName(err) },
-                );
+                if (Errors.describeSystemError(err)) |words| {
+                    reporter.reportCompileError(
+                        null,
+                        ErrorCode.SYSTEM_ERROR,
+                        "could not {s} module '{s}': {s}",
+                        .{ stageVerb(stage), target.stable_module_key, words },
+                    );
+                } else {
+                    reporter.reportCompileError(
+                        null,
+                        ErrorCode.INTERNAL_ERROR,
+                        "the {s} stage of '{s}' failed without a diagnostic (`{s}`). This is a compiler bug, not an error in the program",
+                        .{ @tagName(stage), target.stable_module_key, @errorName(err) },
+                    );
+                }
             }
         };
         const failure = reporter.firstErrorSince(start);

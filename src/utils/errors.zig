@@ -444,4 +444,35 @@ pub const ErrorCode = struct {
     pub const INTERNAL_ERROR = "E8001";
     pub const NOT_IMPLEMENTED = "E8002";
     pub const PARSER_DID_NOT_ADVANCE = "E8003";
+
+    // 9xxx - Environment (memory, disk, permissions: not the program's fault)
+    pub const SYSTEM_ERROR = "E9001";
 };
+
+/// Words for a failure that comes from the machine rather than the program or
+/// the compiler: memory, disk, permissions, files. Null for any other error,
+/// which reaching a user-facing path means a compiler bug.
+pub fn describeSystemError(err: anyerror) ?[]const u8 {
+    return switch (err) {
+        error.OutOfMemory => "out of memory",
+        error.NoSpaceLeft => "no space left on the device",
+        error.DiskQuota => "the disk quota is exceeded",
+        error.AccessDenied, error.PermissionDenied => "permission denied",
+        error.FileNotFound => "a file or directory it needs does not exist",
+        error.NotDir => "part of a path is not a directory",
+        error.IsDir => "a path names a directory where a file was expected",
+        error.PathAlreadyExists => "a file already exists where one was to be created",
+        error.ReadOnlyFileSystem => "the file system is read-only",
+        error.NameTooLong => "a path is too long",
+        error.BadPathName, error.InvalidUtf8, error.InvalidWtf8 => "a path is not valid on this system",
+        error.SymLinkLoop => "a path has too many levels of symbolic links",
+        error.FileTooBig, error.StreamTooLong => "a file is too large",
+        error.FileBusy, error.DeviceBusy => "a file or device is in use",
+        error.ProcessFdQuotaExceeded, error.SystemFdQuotaExceeded => "too many files are open",
+        error.SystemResources => "the system is out of resources",
+        error.InputOutput => "a read or write failed at the device",
+        error.BrokenPipe => "an output stream was closed",
+        error.Canceled => "the operation was canceled",
+        else => null,
+    };
+}

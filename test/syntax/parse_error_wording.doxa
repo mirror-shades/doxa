@@ -1,0 +1,5 @@
+# A parse error is described in words, never by the compiler's own error
+# names or token kinds.
+entry function main() {
+    var x is 1 +
+}

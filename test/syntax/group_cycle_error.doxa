@@ -1,0 +1,10 @@
+group A {
+    B
+}
+
+group B {
+    A
+}
+
+function main() {
+}

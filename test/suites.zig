@@ -32,6 +32,7 @@ test {
     _ = @import("test_emit.zig");
     _ = @import("test_exit_hooks.zig");
     _ = @import("test_lsp_session.zig");
+    _ = @import("negative.zig");
     _ = @import("test_profile_report.zig");
     _ = @import("test_redirect.zig");
     _ = @import("test_shared_cache.zig");

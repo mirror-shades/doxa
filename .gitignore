@@ -12,6 +12,7 @@
 !/build.zig
 !/build.zig.zon
 !/test.zig
+!/fuzz.zig
 !/LICENSE
 !/mkdocs.yml
 !/pipeline.png

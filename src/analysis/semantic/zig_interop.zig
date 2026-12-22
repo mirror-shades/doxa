@@ -13,6 +13,7 @@ const ModuleRecord = graph_mod.ModuleRecord;
 const resolution = @import("resolution.zig");
 const Types = @import("../../types/types.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
+const Location = @import("../../utils/reporting.zig").Location;
 const returns = @import("returns.zig");
 
 /// The Types stage of an inline `zig` block or a `.zig` file: resolve each
@@ -287,7 +288,7 @@ fn refuseZigType(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast
     defer message.deinit();
     message.writer.print(fmt, args) catch return error.OutOfMemory;
     self.reporter.reportCompileError(
-        record.zig.?.location,
+        unitLocation(record),
         ErrorCode.NOT_IMPLEMENTED,
         "inline zig '{s}.{s}': {s}",
         .{ record.zig.?.name, sig.name, message.written() },
@@ -300,7 +301,7 @@ pub fn resolveZigType(self: *SemanticAnalyzer, record: *ModuleRecord, type_info:
     const owner = record.owner orelse {
         if (hasWrittenType(type_info)) {
             self.reporter.reportCompileError(
-                record.zig.?.location,
+                unitLocation(record),
                 ErrorCode.UNKNOWN_TYPE,
                 "Zig module '{s}' names a Doxa type; a `.zig` file has no Doxa bindings, so `DoxaEnum_<Name>`, `DoxaError_<Name>` and `DoxaStruct_<Name>` are only available in an inline `zig` block",
                 .{self.graph.moduleName(record.id)},
@@ -310,7 +311,14 @@ pub fn resolveZigType(self: *SemanticAnalyzer, record: *ModuleRecord, type_info:
         }
         return;
     };
-    try names.resolveTypeInfo(self, type_info, owner, record.zig.?.location);
+    try names.resolveTypeInfo(self, type_info, owner, unitLocation(record));
+}
+
+/// Where a diagnostic about a Zig unit points: an inline block's statement,
+/// or the start of an imported `.zig` file, which has no statement.
+fn unitLocation(record: *const ModuleRecord) Location {
+    const unit = record.zig.?;
+    return unit.location orelse unit.origin;
 }
 
 pub fn hasWrittenType(type_info: *const ast.TypeInfo) bool {
