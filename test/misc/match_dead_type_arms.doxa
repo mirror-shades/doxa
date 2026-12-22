@@ -1,0 +1,16 @@
+# An arm naming a type or a variant the subject never holds is dead.
+enum Color { Red, Green }
+enum Mode { On, Off }
+
+entry function main() {
+    var value :: int | string is 1
+    var mixed :: Color | int is Color.Red
+    var color is Color.Red
+    var number is 1
+    var list :: int[] | string is "s"
+    @print("{match value { float then "float", int then "int", string then "string" }}\n")
+    @print("{match mixed { Mode then "mode", Color then "color", else "other" }}\n")
+    @print("{match color { Mode.On then "on", Color.Red then "red", else "other" }}\n")
+    @print("{match number { string then "string", 1 then "one", else "other" }}\n")
+    @print("{match list { float[] then "floats", int[] then "ints", string then "string" }}\n")
+}

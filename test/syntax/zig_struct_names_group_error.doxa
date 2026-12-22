@@ -1,0 +1,8 @@
+enum Color { Red, Green }
+struct Point { public x :: int }
+group Either { Color, Point }
+zig Z {
+    pub fn f(_: DoxaStruct_Either) i64 {
+        return 1;
+    }
+}

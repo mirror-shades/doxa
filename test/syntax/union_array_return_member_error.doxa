@@ -1,9 +1,15 @@
-# An array return must be the union's array member exactly.
+# An array literal takes the type of the union's one array member, so each of
+# its elements must fit that member. An array value keeps its own type.
 function flags() returns tetra[] | string {
     return [1, 2]
 }
 
+function stored() returns tetra[] | string {
+    const ints is [1, 2]
+    return ints
+}
+
 entry function main() {
-    var f is flags()
-    f?
+    flags()?
+    stored()?
 }

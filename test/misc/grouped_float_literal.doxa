@@ -1,0 +1,15 @@
+# A parenthesized or negated int literal is a float where one is expected.
+function one() returns float {
+    return ((1))
+}
+
+function add(x :: float) returns float {
+    return x + (2)
+}
+
+entry function main() {
+    var a :: float is (-3)
+    var b :: float is -(4)
+    var c :: float[] is [(1), -(-2)]
+    @print("{one()} {add((5))} {a} {b} {c}\n")
+}

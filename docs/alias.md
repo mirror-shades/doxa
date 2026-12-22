@@ -17,13 +17,13 @@ Core Rules
 
     Parameter-only — ^T may only appear in function parameters, never in locals, returns, or stored types. The one other place `^` is written is the collection of an `each` loop (below).
 
-    Lvalue-only — Only full variables can be aliased no temporaries, expressions, struct fields, or array elements.
+    Lvalue-only — Only full `var` variables can be aliased: no temporaries, expressions, struct fields, or array elements. A `const` cannot be lent (E1015); copy it into a `var` first.
 
     Explicit call-site — Caller must pass ^var to grant mutation rights.
 
     No alias duplication — The same variable cannot be passed to more than one alias parameter in the same call.
 
-    No alias + by-value mix — A variable cannot be passed aliased and by-value in the same call.
+    Alias + by-value mix — A variable passed aliased and by-value in the same call is copied for the by-value parameter first, so the callee's changes never show through it.
 
     No escaping — Aliases cannot be returned, stored, or captured by closures.
 
@@ -50,7 +50,7 @@ Example: Compile-time Error Cases
 swap(^x, ^x) # ❌ same variable passed twice
 modify(^(x + 1)) # ❌ temporaries not allowed
 f(^obj.field) # ❌ partial object aliasing not allowed
-g(^x, x) # ❌ aliased and by-value in same call
+g(^const_value) # ❌ a const cannot be changed (E1015)
 
 Types
 An alias argument lends its storage, so the callee may both read it and store
@@ -137,7 +137,8 @@ each p in ^game.players {
 ```
 
 - The collection is a path: a variable, or `this`, followed by struct fields
-  (`^items`, `^game.players`, `^this.items`). A call, an index, or a view is
+  (`^items`, `^game.players`, `^this.items`), and not rooted at a `const`
+  (E1015). A call, an index, or a view is
   not one (E3005); bind it to a variable first.
 - While the loop runs, the body may not write, resize, lend, or borrow again
   the path, anything that holds it, or anything under it (E3006). Changes go

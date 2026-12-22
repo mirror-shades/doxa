@@ -1,0 +1,12 @@
+# A field of a const array's element, and an array a const holds, are part of it.
+struct Bag { public n :: int, public xs :: int[] }
+
+entry function main() {
+    const bags is [$Bag { n is 1, xs is [1] }]
+    bags[0].n is 2
+    bags[0].n += 1
+    const bag is $Bag { n is 1, xs is [1] }
+    @push(bag.xs, 2)
+    bag.xs[0] is 3
+    @print("{bags[0].n} {bag.xs}\n")
+}

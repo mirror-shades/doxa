@@ -26,6 +26,7 @@ pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
     }
 
     self.function_name_grant = true;
+    self.type_name_grant = true;
     const callee_type = try infer_type.inferTypeFromExpr(self, function_call.callee);
     if (callee_type.base == .Error) {
         type_info.* = .{ .base = .Error };
@@ -134,8 +135,10 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
     }
 
     if (try member_mod.typeNamed(self, field_access.object)) |owner| {
+        const start = self.reporter.diagnostics.items.len;
         const method = (try member_mod.methodOf(self, expr, owner, method_name, null)) orelse {
-            if (!self.fatal_error) {
+            // A private one is already reported.
+            if (self.reporter.firstErrorSince(start) == null) {
                 self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.UNKNOWN_METHOD, "Unknown method '{s}' on struct '{s}'", .{ method_name, owner.name });
                 self.fatal_error = true;
             }
@@ -297,7 +300,9 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
             return false;
         }
 
-        if (func_type.param_aliases != null and !func_type.param_aliases.?[param_index] and arg_expr_it.is_alias) {
+        // A Zig function has no `^` parameters, and records none.
+        const takes_alias = if (func_type.param_aliases) |aliases| aliases[param_index] else false;
+        if (!takes_alias and arg_expr_it.is_alias) {
             self.reporter.reportCompileError(
                 getLocationFromBase(arg_expr_it.expr.base),
                 ErrorCode.ALIAS_ARGUMENT_NOT_NEEDED,
@@ -311,7 +316,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
         const arg_type = try infer_type.inferTypeIn(self, arg_expr_it.expr, &func_type.params[param_index]);
         if (arg_expr_it.is_alias) {
             if (!try checkAliasArgument(self, arg_expr_it.expr, func_type, param_index)) return false;
-        } else if (func_type.params[param_index].base != .Nothing) {
+        } else {
             var expected_type = func_type.params[param_index];
             try helpers.unifyTypesExpr(self, &expected_type, arg_type, arg_expr_it.expr, .{ .location = getLocationFromBase(expr.base) });
         }
@@ -348,8 +353,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
 /// store any value of its parameter type, which a narrower or wider caller slot
 /// cannot hold. The one exception is a union parameter that preserves its
 /// member, which may be lent storage of any one member type; that is settled
-/// once every body is analyzed (`settleMemberLoans`). An unannotated parameter
-/// accepts any storage.
+/// once every body is analyzed (`settleMemberLoans`).
 /// Whether the intrinsic changes its subject's length.
 pub fn resizes(method: TokenType) bool {
     return switch (method) {
@@ -380,10 +384,19 @@ pub fn checkAliasArgument(self: *SemanticAnalyzer, arg: *ast.Expr, signature: *c
     const param = &signature.params[index];
     try borrows.check(self, arg, arg, .lend);
     try effects.lend(self, arg, signature, @intCast(index));
-    if (param.base == .Nothing) return true;
     // The parser admits only a name after `^`; an unresolved one is already
     // `Undefined variable`.
     const target = self.getStoreTarget(arg.base.id) orelse return true;
+    if (self.memory.scope_manager.value_storage.get(target.storage)) |storage| if (storage.constant) {
+        self.reporter.reportCompileError(
+            getLocationFromBase(arg.base),
+            ErrorCode.INVALID_ASSIGNMENT_TARGET,
+            "Cannot lend immutable variable '{s}' to a ^ parameter; copy it into a `var` first",
+            .{if (arg.data == .Variable) arg.data.Variable.lexeme else "this value"},
+        );
+        self.fatal_error = true;
+        return false;
+    };
     const lent_to: ParamRef = .{ .signature = signature, .index = @intCast(index) };
     if (helpers.typesEqual(self, target.slot, param) and helpers.fixedLengthsAgree(self, target.slot, param)) {
         // Lending a union `^` parameter on: it preserves its member only if

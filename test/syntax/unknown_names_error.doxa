@@ -1,0 +1,23 @@
+# One error for each name that is not declared, and none that follow from it.
+module std from @std()
+struct Point { public x :: int }
+enum Color { Red, Green }
+
+function take(p :: Point) {
+    @print("{p.x}\n")
+}
+
+entry function main() {
+    var p is $Point { x is 1 }
+    unknown_function(1)
+    unknown_target is 3
+    const a is unknown_value + 1
+    const b is Color.Missing
+    const c is p.missing
+    p.missing is 2
+    p.missing()
+    Point.missing()
+    take(unknown_argument)
+    @print("{a} {b} {c}\n")
+    std.io.missing()  # an unknown member ends the analysis
+}

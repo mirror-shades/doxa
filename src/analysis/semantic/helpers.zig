@@ -284,7 +284,9 @@ fn declaresVariant(custom: CustomTypeInfo, variant: []const u8) bool {
     return false;
 }
 
-fn typeMatchesUnionMember(self: *const SemanticAnalyzer, exp_member: *const ast.TypeInfo, actual_member: *const ast.TypeInfo) bool {
+/// Whether `actual_member` is a value of the union member `exp_member`: the same
+/// type, or a member of the group it is.
+pub fn typeMatchesUnionMember(self: *const SemanticAnalyzer, exp_member: *const ast.TypeInfo, actual_member: *const ast.TypeInfo) bool {
     if (typesEqual(self, exp_member, actual_member)) return true;
     // A group accepts each of its members.
     if (groupOf(self, exp_member)) |group| return typeWidensToGroup(self, group, actual_member);
@@ -301,21 +303,11 @@ fn typeIsGroupMember(self: *const SemanticAnalyzer, group: TypeRef, actual: *con
 }
 
 /// True when `actual` is assignable to `group` on its own: it is one of the
-/// group's members, it is the group itself, a group whose every member is one
-/// of `group`'s, or `Nothing`. A group is the union of its members
-/// (`docs/groups.md` 3.1), so a group fits wherever all of its members do.
-///
-/// The cases past the first are why this exists separately from
-/// `typeIsGroupMember`.
-/// A function declared `returns SomeGroup` commonly has one path returning a
-/// member and another falling off the end with a bare `return` (typed
-/// `Nothing`), and a wrapper returns the group unchanged. Both are legitimate,
-/// and both appear as *members* when such a body's inferred return type is a
-/// union — so a union is assignable to the group exactly when each of its
-/// members is, and asking only "is this member one of the group's members?"
-/// rejects the group itself and `Nothing`.
+/// group's members, it is the group itself, or it is a group whose every member
+/// is one of `group`'s. A group is the union of its members (`docs/groups.md`
+/// 3.1), so a group fits wherever all of its members do, and `nothing`, which
+/// no group holds, fits none.
 fn typeWidensToGroup(self: *const SemanticAnalyzer, group: TypeRef, actual: *const ast.TypeInfo) bool {
-    if (actual.base == .Nothing) return true;
     if (actual.base == .Custom) {
         if (refOf(actual)) |ref| if (ref.eql(group)) return true;
     }
@@ -722,6 +714,21 @@ pub fn subtractTypeFromUnion(self: *SemanticAnalyzer, union_type_info: *const as
     return try createUnionType(self, remaining.items);
 }
 
+/// The array a literal in a position of type `expected` is typed by: `expected`
+/// itself, or the one array member of a union. Null when there is none, or when
+/// a union has several, since the literal then has to say which it is.
+pub fn arrayContext(expected: *const ast.TypeInfo) ?*const ast.TypeInfo {
+    if (expected.base == .Array) return expected;
+    if (expected.base != .Union) return null;
+    var found: ?*const ast.TypeInfo = null;
+    for ((expected.union_type orelse return null).types) |member| {
+        if (member.base != .Array) continue;
+        if (found != null) return null;
+        found = member;
+    }
+    return found;
+}
+
 /// An array literal is typed by the array its context expects, as an integer
 /// literal is by the number type: each element is checked against the
 /// expected element type (a nested literal in turn), and the literal takes
@@ -781,8 +788,8 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
     // Two shorthands with no context yet agree; their context types both.
     if (isUntypedVariant(expected) and isUntypedVariant(actual)) return;
     if (actual_expr) |expr| if (reportUndeclaredVariant(self, expr, actual, expected, span)) return;
-    if (actual_expr) |expr| if (expr.data == .Array and expected.base == .Array) {
-        return contextualizeArrayLiteral(self, expected, actual, expr.data.Array, span);
+    if (actual_expr) |expr| if (expr.data == .Array) if (arrayContext(expected)) |context| {
+        return contextualizeArrayLiteral(self, context, actual, expr.data.Array, span);
     };
 
     // ── Phase 1: Group widening ──
@@ -883,29 +890,7 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
                         self.fatal_error = true;
                         return;
                     }
-                    switch (expr.data) {
-                        .Literal => {
-                            expr.data.Literal = ast.TokenLiteral{ .float = widened };
-                        },
-                        .Unary => |unary| {
-                            if (unary.operator.type == .MINUS) {
-                                if (unary.right) |right| {
-                                    switch (right.data) {
-                                        .Literal => |lit| {
-                                            const inner_val: f64 = switch (lit) {
-                                                .int => |i| @floatFromInt(i),
-                                                .byte => |b| @floatFromInt(b),
-                                                else => @floatFromInt(lit_val),
-                                            };
-                                            right.data.Literal = ast.TokenLiteral{ .float = inner_val };
-                                        },
-                                        else => {},
-                                    }
-                                }
-                            }
-                        },
-                        else => {},
-                    }
+                    widenLiteral(self, expr, widened);
                     actual.base = .Float;
                     return;
                 }
@@ -1022,6 +1007,18 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
         },
         else => {},
     }
+}
+
+/// Rewrite the int literal `expr`, negated or parenthesized, as the float
+/// `value` its context makes it.
+fn widenLiteral(self: *SemanticAnalyzer, expr: *ast.Expr, value: f64) void {
+    switch (expr.data) {
+        .Literal => expr.data.Literal = .{ .float = value },
+        .Unary => |unary| if (unary.operator.type == .MINUS) if (unary.right) |right| widenLiteral(self, right, -value),
+        .Grouping => |inner| if (inner) |e| widenLiteral(self, e, value),
+        else => return,
+    }
+    if (self.type_cache.get(expr.base.id)) |cached| cached.base = .Float;
 }
 
 fn isNumeric(base: ast.Type) bool {

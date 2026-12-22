@@ -229,6 +229,11 @@ matches, so that arm is skipped and control falls to the next arm (or `else`).
 A subject that is not a struct cannot be tested this way — narrow it with `as`
 first.
 
+Any arm the subject can never select is skipped the same way, with a warning
+(`W2010`): a type its union has no member for, or another enum's variant. A
+name that is no type is an error (`E2025`), and so is a literal of a kind the
+subject never holds (`E1003`).
+
 Block arms in match:
 
 ```doxa

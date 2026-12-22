@@ -211,11 +211,14 @@ test "cli: directories that cannot be used are named, without internal errors" {
     const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
     try tmp.dir.writeFile(io, .{ .sub_path = "main.doxa", .data = "entry function main() {}\n" });
 
+    try tmp.dir.createDir(io, "unreadable.profmap", .default_dir);
+
     const Case = struct { args: []const []const u8, message: []const u8 };
     for ([_]Case{
         .{ .args = &.{ "run", "main.doxa", "--include=missing" }, .message = "--include=missing is not a directory" },
         .{ .args = &.{ "run", "main.doxa", "--cache-dir=main.doxa/cache" }, .message = "cannot create the build cache directory" },
         .{ .args = &.{ "compile", "main.doxa", "-o", "main.doxa/out" }, .message = "cannot create the output directory" },
+        .{ .args = &.{ "report", "./unreadable" }, .message = "unreadable.profmap: a path names a directory where a file was expected" },
     }) |case| {
         const capture = try doxa.run(allocator, io, .{ .cwd = cwd, .args = case.args });
         defer capture.deinit(allocator);
@@ -244,6 +247,18 @@ test "cli: an executable moved without its lib says so" {
     defer capture.deinit(allocator);
     try expectExit(capture, 1);
     try testing.expect(std.mem.indexOf(u8, capture.stderr, "this doxa install is incomplete") != null);
+
+    // With the rest of the install in place, the Zig it needs is still missing.
+    try tmp.dir.createDirPath(io, "lib/std");
+    try tmp.dir.createDirPath(io, "lib/runtime");
+    try tmp.dir.writeFile(io, .{ .sub_path = "lib/std/std.doxa", .data = "" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "lib/runtime/doxa_rt.zig", .data = "" });
+    const without_zig = try process.run(allocator, io, .{ .cwd = cwd, .argv = &.{ moved, "run", "main.doxa" }, .timeout = harness.timeout() });
+    defer without_zig.deinit(allocator);
+    errdefer std.debug.print("{s}\n", .{without_zig.stderr});
+    try expectExit(without_zig, 1);
+    try testing.expect(std.mem.indexOf(u8, without_zig.stderr, "the bundled Zig is missing") != null);
+    try testing.expect(std.mem.indexOf(u8, without_zig.stderr, "FileNotFound") == null);
 }
 
 test "cli: a program builds with no home directory" {

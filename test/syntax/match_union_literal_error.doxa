@@ -1,0 +1,3 @@
+var u :: int | string is 1
+const which is match u { true then "tetra", else "other" }
+@print("{which}\n")

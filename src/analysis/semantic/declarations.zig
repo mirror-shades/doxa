@@ -549,7 +549,19 @@ pub fn declareEnum(self: *SemanticAnalyzer, decl: *ast.EnumDecl, scope: *Scope, 
     const ref = TypeRef{ .module = self.current_module, .name = decl.name.lexeme };
 
     const variant_names = try self.allocator.alloc([]const u8, decl.variants.len);
-    for (decl.variants, variant_names) |variant, *name| name.* = variant.lexeme;
+    var seen = std.StringHashMap(void).init(self.allocator);
+    defer seen.deinit();
+    for (decl.variants, variant_names) |variant, *name| {
+        name.* = variant.lexeme;
+        if (!(try seen.getOrPut(variant.lexeme)).found_existing) continue;
+        self.reporter.reportCompileError(
+            ast.SourceSpan.fromToken(variant).location,
+            ErrorCode.DUPLICATE_VARIABLE,
+            "enum '{s}' already has a variant named '{s}'",
+            .{ decl.name.lexeme, variant.lexeme },
+        );
+        self.fatal_error = true;
+    }
     try helpers.registerEnumType(self, ref, variant_names);
 
     const type_info = try ast.TypeInfo.createDefault(self.allocator);

@@ -1,0 +1,11 @@
+struct Hidden { public x :: int }
+public struct Shown { public x :: int }
+public const LIMIT is 5
+
+public function make() returns Shown {
+    return $Shown { x is 1 }
+}
+
+public function hidden() returns Hidden {
+    return $Hidden { x is 1 }
+}

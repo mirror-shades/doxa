@@ -1,0 +1,13 @@
+# A group holds only its members, so `nothing` needs a union naming it.
+enum IOError { NotFound }
+enum ParseError { Eof }
+group Error { IOError, ParseError }
+
+entry function main() {
+    var direct :: Error is nothing
+    var beside :: string | Error is nothing
+    var allowed :: nothing | Error is nothing
+    direct?
+    beside?
+    allowed?
+}

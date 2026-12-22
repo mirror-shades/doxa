@@ -1,0 +1,3 @@
+module t from "./moddata/audit_mod.doxa"
+var value :: t.LIMIT is 1
+value?

@@ -1,0 +1,7 @@
+struct Point { public x :: int }
+struct Path { public points :: Point[] }
+zig Z {
+    pub fn f(_: DoxaStruct_Path) i64 {
+        return 1;
+    }
+}

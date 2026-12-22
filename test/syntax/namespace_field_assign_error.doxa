@@ -1,0 +1,2 @@
+module std from @std()
+std.nothing_here is 6

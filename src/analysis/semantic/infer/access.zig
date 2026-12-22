@@ -267,6 +267,7 @@ pub fn compoundAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.
         },
         .FieldAccess => |fa| {
             try effects.write(self, fa.object);
+            if (rejectConstElementWrite(self, fa.object, expr)) return;
             try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, current), value_type, compound.operation, location);
         },
         else => unreachable,
@@ -329,6 +330,18 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     type_info.* = .{ .base = .Nothing };
 }
 
+/// Reject a write to a field of an element (`ps[0].x is 1`) when the array is
+/// immutable: the element is part of it.
+pub fn rejectConstElementWrite(self: *SemanticAnalyzer, object: *const ast.Expr, at: *const ast.Expr) bool {
+    var step = object;
+    while (true) switch (step.data) {
+        .Index => return rejectConstIndexWrite(self, step, at),
+        .Grouping => |g| step = g orelse return false,
+        .FieldAccess => |fa| step = fa.object,
+        else => return false,
+    };
+}
+
 fn rejectConstIndexWrite(self: *SemanticAnalyzer, array: *const ast.Expr, at: *const ast.Expr) bool {
     const root_name = constIndexRoot(self, array) orelse return false;
     self.reporter.reportCompileError(
@@ -344,7 +357,7 @@ fn rejectConstIndexWrite(self: *SemanticAnalyzer, array: *const ast.Expr, at: *c
 /// The name of the `const` binding an analyzed index path is rooted at,
 /// beneath its indexing, field accesses and groupings; null when the root is
 /// anything else.
-fn constIndexRoot(self: *SemanticAnalyzer, path: *const ast.Expr) ?[]const u8 {
+pub fn constIndexRoot(self: *SemanticAnalyzer, path: *const ast.Expr) ?[]const u8 {
     var at = path;
     var field_name: ?[]const u8 = null;
     while (true) switch (at.data) {

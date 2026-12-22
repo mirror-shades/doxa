@@ -1,0 +1,5 @@
+zig Z {
+    pub fn f(_: DoxaEnum_Missing) i64 {
+        return 1;
+    }
+}

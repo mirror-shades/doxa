@@ -99,6 +99,42 @@ test "inline zig: rejects pub const struct at top level" {
     try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false, null));
 }
 
+// Every form `docs/zig.md` leaves outside the signature matrix.
+test "inline zig: refuses each unsupported form where it is written" {
+    const cannot_cross = " cannot cross between Doxa and Zig";
+    inline for ([_][]const u8{
+        "?i64",                     "*i64",                   "*const fn () void",  "*anyopaque",  "[*]const u8",
+        "[*c]const u8",             "[:0]const u8",           "[]u8",               "[]const f32", "[3]i64",
+        "[]const []u8",             "u7",                     "u16",                "c_int",       "usize",
+        "f32",                      "type",                   "anytype",            "void",        "noreturn",
+        "[]const DoxaStruct_Point", "[]const DoxaError_Fail", "DoxaError_Fail!i64", "DoxaEnum_",   "DoxaStruct_",
+        "struct { a: i64 }",
+    }) |spelling| {
+        try expectRefused("pub fn f(a: " ++ spelling ++ ") i64 { return 1; }", spelling, "parameter type `" ++ spelling ++ "`" ++ cannot_cross);
+    }
+    inline for ([_][]const u8{
+        "?i64",                     "*i64",                        "[]u8",                "[3]i64",
+        "u16",                      "f32",                         "type",                "noreturn",
+        "!i64",                     "anyerror!i64",                "error{Bad}!i64",      "DoxaError_Fail",
+        "DoxaError_!i64",           "DoxaError_A!DoxaError_B!i64", "struct { i64, i64 }", "struct { a: i64 }",
+        "[]const DoxaStruct_Point", "[]const DoxaError_Fail",
+    }) |spelling| {
+        try expectRefused("pub fn f() " ++ spelling ++ " { return 1; }", spelling, "return type `" ++ spelling ++ "`" ++ cannot_cross);
+    }
+
+    try expectRefused("pub fn f(a: i64, ...) i64 { return a; }", "...", "expected a parameter name");
+    try expectRefused("pub fn f() align(8) i64 { return 1; }", "align(8)", "an exported function cannot have `align`");
+    try expectRefused("pub fn f() callconv(.c) i64 { return 1; }", "callconv(.c)", "an exported function cannot have `callconv`");
+    try expectRefused("pub extern fn puts(a: i64) i64;", ";", "an exported function needs a body");
+    try expectRefused("pub fn @\"a b\"() i64 { return 1; }", "a b", "an exported function's name must be one Doxa can write");
+    inline for ([_][]const u8{
+        "var k: i64 = 3;", "test \"x\" {}", "comptime {}", "usingnamespace @import(\"std\");",
+    }) |declaration| {
+        try expectRefused(declaration, declaration, "a `zig` block's top level holds only functions");
+    }
+    try expectRefused("pub const K = 3;", "const", "a `zig` block's top level holds only functions");
+}
+
 test "inline zig: an extern declaration ends at its semicolon" {
     const src =
         \\extern fn puts(s: [*:0]const u8) callconv(.c) c_int;

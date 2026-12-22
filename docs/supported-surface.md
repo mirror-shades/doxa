@@ -26,7 +26,7 @@ read a `.dSYM` bundle.
 | [Arrays](arrays.md) | Dynamic `T[]` can grow. Fixed `T[N]` keeps its length, including in struct fields. Const literals are read-only, including nested elements. Conversions copy. Dynamic-to-fixed lengths must match at runtime. |
 | [Structs](struct.md) | Construct with `$Type { ... }`. Fields, static functions and methods are private unless marked `public`. Methods have a `this` receiver. |
 | [Unions](unions.md) and [groups](groups.md) | A union holds one member at a time. Groups name a set of enum, struct or group alternatives. Narrow a variable or a direct field such as `x.value` with `as` or `match`. |
-| [Functions](getstarted/4-functions.md) and [aliases](alias.md) | Call functions directly. Using a function as a value gives `E5017`. Use `^` at both the parameter and call site for exclusive, call-scoped mutation of a variable. |
+| [Functions](getstarted/4-functions.md) and [aliases](alias.md) | Call functions directly. Using a function as a value gives `E5017`, and a type `E1040`. Use `^` at both the parameter and call site for exclusive, call-scoped mutation of a variable. |
 | [Control flow](control.md) and [loops](loops.md) | `if`, `match`, `as`, composable `for` / `while` / `do`, `each`, `break`, `continue` and `return`. Use `each item in ^items` to update elements in place. |
 | [Modules](modules.md) | Each file has a namespace. Use `module` for a namespace, `import` for selected names and `public` for exports and re-exports. |
 

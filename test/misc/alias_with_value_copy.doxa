@@ -1,0 +1,18 @@
+# A variable passed by value beside its own loan is copied before the call.
+function grow(^xs :: int[], before :: int[]) {
+    @push(xs, 5)
+    xs[0] is 7
+    @print("{before} {xs}\n")
+}
+
+function growAfter(before :: int[], ^xs :: int[]) {
+    @push(xs, 6)
+    @print("{before} {xs}\n")
+}
+
+entry function main() {
+    var n is [1]
+    grow(^n, n)
+    growAfter(n, ^n)
+    @print("{n}\n")
+}

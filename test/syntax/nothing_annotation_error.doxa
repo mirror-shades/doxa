@@ -1,0 +1,13 @@
+# `nothing` is a type like any other: only `nothing` fits it.
+const top :: nothing is "a"
+
+function take(x :: nothing) {
+    x?
+}
+
+entry function main() {
+    var local :: nothing is 1
+    take("b")
+    local?
+    top?
+}

@@ -1,0 +1,22 @@
+# A type's name is not a value. Each of these once compiled: a struct's read
+# address zero, an enum's its first variant.
+struct Point { public x :: int }
+enum Color { Red, Green }
+
+function show(p :: Point) {
+    @print("{p.x}\n")
+}
+
+function make() returns Point {
+    return Point
+}
+
+entry function main() {
+    var stored is Point
+    const named is Color
+    show(Point)
+    make()
+    @print("{Color} {Color.Red == Color}\n")
+    stored?
+    named?
+}

@@ -1,0 +1,7 @@
+zig Z {
+    pub fn same(a: i64) i64 {
+        return a;
+    }
+}
+var q is 1
+@print("{Z.same(^q)}\n")

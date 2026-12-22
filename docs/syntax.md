@@ -374,6 +374,13 @@ rejected with E5017.
 var op is add          # ✗ E5017: bind it with `const`, or call add itself
 ```
 
+A type is not a value either. Its name qualifies a variant or a function
+(`Color.Red`, `Point.new()`) and appears in annotations, literals and
+patterns. Anywhere else it is rejected with E1040.
+
+A `return` at file scope ends the program. It has no caller, so giving it a
+value is an error; `@exit` sets the exit status.
+
 ## Logic
 
 ### First order logic
