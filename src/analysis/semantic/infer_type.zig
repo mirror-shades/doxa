@@ -31,7 +31,9 @@ pub const SemanticError = std.mem.Allocator.Error || ErrorList;
 /// the expected element type, so the elements need not agree with one another
 /// (`[IOError.NotFound, ParseError.Eof]` is an `Error[]`). Anything else is
 /// inferred on its own, and the caller unifies it with `expected` as before.
-pub fn inferTypeIn(self: *SemanticAnalyzer, expr: *ast.Expr, expected: *const ast.TypeInfo) SemanticError!*ast.TypeInfo {
+pub fn inferTypeIn(self: *SemanticAnalyzer, expr: *ast.Expr, context: *const ast.TypeInfo) SemanticError!*ast.TypeInfo {
+    // A union's one array member types an array literal.
+    const expected = helpers.arrayContext(context) orelse context;
     // A concatenation is the array its context expects, and so is each side.
     if (expected.base == .Array and expr.data == .Binary and expr.data.Binary.operator.type == .PLUS) {
         _ = try inferTypeIn(self, expr.data.Binary.left.?, expected);
@@ -79,14 +81,20 @@ pub fn inferTypeFromExpr(self: *SemanticAnalyzer, expr: *ast.Expr) SemanticError
     self.discarded_grant = false;
     const may_name_function = self.function_name_grant;
     self.function_name_grant = false;
+    const may_name_type = self.type_name_grant;
+    self.type_name_grant = false;
     if (self.type_cache.get(expr.base.id)) |cached| {
         return cached;
     }
     const start = self.reporter.diagnostics.items.len;
     // Parentheses around a name are still that name.
-    if (expr.data == .Grouping) self.function_name_grant = may_name_function;
+    if (expr.data == .Grouping) {
+        self.function_name_grant = may_name_function;
+        self.type_name_grant = may_name_type;
+    }
     const inferred = try inferTypeFromExprUncached(self, expr, discarded);
     if (inferred.base == .Function and !may_name_function) reportFunctionValue(self, expr);
+    if (!may_name_type) reportTypeValue(self, expr);
     // A failed expression is not a value: whatever reported an error while
     // it was analyzed, its type is poison, which every check accepts.
     if (self.reporter.firstErrorSince(start) != null) inferred.* = .{ .base = .Error };
@@ -98,6 +106,21 @@ pub fn inferTypeFromExpr(self: *SemanticAnalyzer, expr: *ast.Expr) SemanticError
     };
     if (!declares and helpers.incompleteness(inferred) != .complete) try self.incomplete.append(self.allocator, expr);
     return inferred;
+}
+
+/// A type's name is not a value: it qualifies a variant or a function
+/// (`Color.Red`, `Point.new()`) and is written in annotations.
+fn reportTypeValue(self: *SemanticAnalyzer, expr: *const ast.Expr) void {
+    if (expr.data != .Variable and expr.data != .FieldAccess) return;
+    const resolved = self.resolutions.get(expr.base.id) orelse return;
+    if (resolved != .type) return;
+    self.reporter.reportCompileError(
+        getLocationFromBase(expr.base),
+        Errors.ErrorCode.TYPE_NOT_A_VALUE,
+        "Type '{s}' is not a value",
+        .{resolved.type.name},
+    );
+    self.fatal_error = true;
 }
 
 fn reportFunctionValue(self: *SemanticAnalyzer, expr: *const ast.Expr) void {

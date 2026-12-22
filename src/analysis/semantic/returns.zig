@@ -137,7 +137,16 @@ pub fn validateReturnPaths(self: *SemanticAnalyzer, body: []ast.Stmt, expected_r
 /// declared return type. A function without `returns` returns `nothing`,
 /// so a value returned from it is an error.
 pub fn checkReturnValue(self: *SemanticAnalyzer, value: *ast.Expr, location: Location) ErrorList!*ast.TypeInfo {
-    const returning = self.returning orelse return infer_type.inferTypeFromExpr(self, value);
+    const returning = self.returning orelse {
+        self.reporter.reportCompileError(
+            location,
+            ErrorCode.TYPE_MISMATCH,
+            "a `return` at file scope ends the program and has no caller to give a value to; use @exit() to set the exit status",
+            .{},
+        );
+        self.fatal_error = true;
+        return infer_type.inferTypeFromExpr(self, value);
+    };
     const value_type = try infer_type.inferTypeIn(self, value, &returning.type);
     if (returning.type.base == .Nothing) {
         self.reporter.reportCompileError(
@@ -300,13 +309,6 @@ pub fn namedMemberAccepts(self: *SemanticAnalyzer, expected: *const ast.TypeInfo
     return false;
 }
 
-/// Whether `actual` is the union member `member`: the same kind, and for an
-/// array the same element type, since `int[]` is not a `tetra[]` member.
-fn sameMember(self: *SemanticAnalyzer, member: *const ast.TypeInfo, actual: *const ast.TypeInfo) bool {
-    if (member.base != actual.base) return false;
-    return actual.base != .Array or helpers.typesEqual(self, member, actual);
-}
-
 pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, actual: *ast.TypeInfo, actual_expr: ?*ast.Expr, span: ast.SourceSpan) !void {
     // A failed expression already has its error.
     if (actual.base == .Error) return;
@@ -324,101 +326,30 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
         }
         if (actual.base == .Nothing) return;
     }
-    // Handle union types for return type checking
-    if (expected.base == .Union) {
-        if (expected.union_type) |union_type| {
+    const union_type = (if (expected.base == .Union) expected.union_type else null) orelse
+        return helpers.unifyTypesExpr(self, expected, actual, actual_expr, span);
 
-            // Check if actual type is a union
-            if (actual.base == .Union) {
-                if (actual.union_type) |actual_union| {
-                    // Check that every member of the actual union is compatible with the expected union
-                    for (actual_union.types) |actual_member| {
-                        // `nothing` was checked against the declared type above.
-                        if (actual_member.base == .Nothing) continue;
-                        var found_match = false;
-                        for (union_type.types) |expected_member| {
-                            if (sameMember(self, expected_member, actual_member)) {
-                                found_match = true;
-                                break;
-                            }
-                            // Allow enum literal (Enum) to match a Custom enum member in the expected union
-                            if (expected_member.base == .Custom and actual_member.base == .Enum) {
-                                if (expected_member.custom_type) |custom| {
-                                    if (self.custom_types.get(custom.resolved())) |ct| {
-                                        if (ct.kind == .Enum) {
-                                            found_match = true;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                            if (namedMemberAccepts(self, expected_member, actual_member)) {
-                                found_match = true;
-                                break;
-                            }
-                        }
-                        if (!found_match) {
-                            self.reporter.reportCompileError(
-                                span.location,
-                                ErrorCode.INVALID_RETURN_TYPE_FOR_UNION,
-                                "Return type {s} is not compatible with function's union return type",
-                                .{try helpers.typeSpelling(self, actual_member)},
-                            );
-                            self.fatal_error = true;
-                            return;
-                        }
-                    }
-                    return; // All members are compatible
-                }
-            } else {
-                // Single type - early accept for Nothing handled above
-                // Single type - check if it's a member of the expected union
-                var found_match = false;
-                for (union_type.types) |member_type| {
-                    if (sameMember(self, member_type, actual)) {
-                        found_match = true;
-                        break;
-                    }
-                    // Allow enum literal (Enum) to match a Custom enum member in the expected union
-                    if (member_type.base == .Custom and actual.base == .Enum) {
-                        if (member_type.custom_type) |custom| {
-                            if (self.custom_types.get(custom.resolved())) |ct| {
-                                if (ct.kind == .Enum) {
-                                    found_match = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if (namedMemberAccepts(self, member_type, actual)) {
-                        found_match = true;
-                        break;
-                    }
-                }
-
-                if (!found_match) {
-                    // Build a list of allowed types for the error message
-                    var type_list = std.array_list.Managed(u8).init(self.allocator);
-                    defer type_list.deinit();
-
-                    for (union_type.types, 0..) |member_type, i| {
-                        if (i > 0) try type_list.appendSlice(" | ");
-                        try type_list.appendSlice(try helpers.typeSpelling(self, member_type));
-                    }
-
-                    self.reporter.reportCompileError(
-                        span.location,
-                        ErrorCode.INVALID_RETURN_TYPE_FOR_UNION,
-                        "Return type {s} is not compatible with function's union return type ({s})",
-                        .{ try helpers.typeSpelling(self, actual), type_list.items },
-                    );
-                    self.fatal_error = true;
-                    return;
-                }
-            }
+    // Every member the value may hold is one the declared union holds.
+    // `nothing` was checked above.
+    const single = [_]*ast.TypeInfo{actual};
+    const held: []const *ast.TypeInfo = if (actual.union_type) |u| u.types else &single;
+    for (held) |member| {
+        if (member.base == .Nothing) continue;
+        // An array literal's elements are checked, and reported, one by one.
+        if (member.base == .Error) return;
+        // A shorthand no context types is reported as one.
+        if (helpers.isUntypedVariant(member)) continue;
+        for (union_type.types) |declared| {
+            if (helpers.typeMatchesUnionMember(self, declared, member)) break;
+        } else {
+            self.reporter.reportCompileError(
+                span.location,
+                ErrorCode.INVALID_RETURN_TYPE_FOR_UNION,
+                "Return type {s} is not compatible with function's union return type ({s})",
+                .{ try helpers.typeSpelling(self, member), try helpers.typeSpelling(self, expected) },
+            );
+            self.fatal_error = true;
+            return;
         }
-    } else {
-        // Non-union expected type - use regular type unification
-        try helpers.unifyTypesExpr(self, expected, actual, actual_expr, span);
     }
 }

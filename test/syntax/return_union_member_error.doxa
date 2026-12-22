@@ -1,0 +1,33 @@
+# A returned enum or struct must be one the declared union names, not merely of
+# the same kind: this once built a value of the wrong type.
+enum Ours { A, B }
+enum Theirs { C, D }
+struct Mine { public x :: int }
+struct Other { public y :: int }
+
+function wrongEnum() returns int | Ours {
+    return Theirs.C
+}
+
+function wrongStruct() returns string | Mine {
+    return $Other { y is 1 }
+}
+
+function theirs() returns int | Theirs {
+    return Theirs.D
+}
+
+function wrongUnion() returns int | Ours {
+    return theirs()
+}
+
+function wrongArm(n :: int) returns string | Mine {
+    return match n { 1 then $Other { y is 1 }, else "k" }
+}
+
+entry function main() {
+    wrongEnum()?
+    wrongStruct()?
+    wrongUnion()?
+    wrongArm(1)?
+}

@@ -1,0 +1,37 @@
+# A union's one array member types an array literal, as a plain array context
+# does. With several array members the literal keeps its own type.
+struct Holder { public v :: float[] | string }
+
+function fromReturn() returns float[] | nothing {
+    return [1, 2]
+}
+
+function joined() returns nothing | float[] {
+    return [1] + [2]
+}
+
+function bytes(b :: byte[] | nothing) returns string {
+    return b as byte[] then @pack(b) else "none"
+}
+
+entry function main() {
+    var declared :: float[] | string is [1, 2]
+    @print("{declared} {fromReturn()} {joined()}\n")
+
+    var empty :: int[] | string is []
+    @print("{empty} {bytes([72, 105])}\n")
+
+    var h is $Holder { v is [1] }
+    @print("{h.v}\n")
+    h.v is [2, 3]
+    @print("{h.v}\n")
+
+    var nested :: float[][] | string is [[1], [2, 3]]
+    var grouped :: float[] | string is ([4, 5])
+    declared is [6]
+    @print("{nested} {grouped} {declared}\n")
+
+    var several :: int[] | float[] is [1, 2]
+    const kind is several as int[] then "int[]" else "float[]"
+    @print("{several} {kind}\n")
+}

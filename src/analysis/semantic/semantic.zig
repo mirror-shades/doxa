@@ -128,6 +128,9 @@ pub const SemanticAnalyzer = struct {
     /// the initializer of a `const`, which becomes another name for it. A
     /// function is not a value anywhere else.
     function_name_grant: bool = false,
+    /// The next expression inferred may name a type: it qualifies a member
+    /// (`Color.Red`) or is called. A type is not a value anywhere else.
+    type_name_grant: bool = false,
     current_scope: ?*Scope,
     type_cache: std.AutoHashMap(NodeId, *ast.TypeInfo),
     /// What a store through a name writes and what the name reads there, per

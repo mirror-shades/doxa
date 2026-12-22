@@ -1,0 +1,87 @@
+# Fixed, const and dynamic arrays leaving the scope that built them. Every
+# conversion copies, so no value below shares storage with its source.
+struct Pair { public f :: int[2] }
+
+function fixedResult() returns string[2] {
+    var s is "a" + @string(1)
+    return [s, s + "b"]
+}
+
+function fixedAsDynamic(a :: int[2]) returns int[] {
+    a[0] is 7
+    return a
+}
+
+function fixedInUnion() returns int[] | string {
+    var local :: int[2] is [4, 5]
+    return local
+}
+
+function pair(n :: int) returns Pair {
+    var local :: int[2] is [n, n]
+    return $Pair { f is local }
+}
+
+const rows is [[1, 2], [3, 4]]
+
+entry function main() {
+    # A returned fixed array, its const snapshot and its dynamic copy.
+    var first is fixedResult()
+    const snapshot is first
+    first[0] is "z"
+    var grown :: string[] is first
+    @push(grown, "q")
+    @print("{first} {snapshot} {grown}\n")
+
+    # A by-value fixed parameter given dynamic, const and literal arrays.
+    var dynamic is [1, 2]
+    const constant is [3, 4]
+    var result is fixedAsDynamic(dynamic)
+    @push(result, 1)
+    @print("{result} {fixedAsDynamic(constant)} {fixedAsDynamic([5, 6])} {dynamic} {constant}\n")
+
+    # Fixed buffers of a loop body, kept past their iteration.
+    var kept :: int[][] is []
+    var last :: int[2]
+    var pairs :: Pair[] is []
+    for i while i < 3 do i += 1 {
+        var buffer :: int[2] is [i, i + 1]
+        @push(kept, buffer)
+        last is buffer
+        buffer[0] is 100
+        @push(pairs, pair(i))
+    }
+    @print("{kept} {last}\n")
+
+    # A struct's fixed field: a copy of the struct, and of the field.
+    var copy is pairs[1]
+    copy.f[0] is 50
+    var raw :: int[] is copy.f
+    @push(raw, 3)
+    @print("{pairs[0].f} {pairs[1].f} {pairs[2].f} {copy.f} {raw}\n")
+
+    # Rows of a nested fixed array.
+    var grid :: int[2][2] is [[1, 2], [3, 4]]
+    var loose :: int[][] is grid
+    @push(loose[0], 9)
+    loose[1][0] is 50
+    const frozen is grid
+    grid[0][0] is 100
+    var back :: int[2][2]
+    back[0] is grid[1]
+    grid[1][1] is 60
+    @print("{grid} {loose} {frozen} {back}\n")
+
+    # A const literal's rows are copied too.
+    var all is rows
+    all[0][0] is 77
+    @push(all[1], 8)
+    each row in rows { row[0] is 5 }
+    @print("{rows} {all}\n")
+
+    # A union takes a dynamic copy of a fixed array.
+    var held :: int[] | string is "s"
+    held is grid[0]
+    grid[0][0] is 1
+    @print("{held} {fixedInUnion()}\n")
+}

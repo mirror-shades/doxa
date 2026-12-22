@@ -17,7 +17,10 @@ const n is Math.double(21)
 
 - The import alias (`Math`) names the module; calls use `Alias.func(...)`.
 - The path resolves relative to the importing `.doxa` file, like any other `module ... from` import.
-- The imported file must obey the restricted subset below; violations are reported as a compile error (`E7010`).
+- The file may hold any Zig. Its exported functions whose signatures follow
+  rule 2 below become the module's functions. Every other declaration stays
+  private to the file, so calling one reports that the module does not declare
+  it (`E6009`). Zig checks the rest of the file, and its errors are `E7015`.
 - Edits to the imported `.zig` are picked up automatically on the next build — the generated module is content-hashed (together with the toolchain, target, and optimization level) and rebuilt whenever any of those changes, so no manual cache clearing is needed.
 
 ## Importing Zig into a block
@@ -56,8 +59,9 @@ directly with `module ... from` stays limited to the rules below.
 
 ## Current source-level rules
 
-1. Top-level is restricted to:
+1. The top level of an inline block is restricted to:
 - `const X = @import("...");`
+- `const X = @cImport({ ... });`
 - `fn ... { ... }`
 - `extern fn ...;`, not exported, for the block's own functions to call
 
@@ -94,10 +98,18 @@ located error. See
 rules.
 
 3. An exported function's parameters take no default, `comptime` or `noalias`,
-and it takes no `callconv`.
+and it takes no `callconv`, `align`, `linksection` or `addrspace`. Its name uses
+only letters, digits and `_`. A Zig program reserves `main`, `panic` and
+`std_options`, so naming a function one of these is a Zig error (`E7015`). It
+has no `^` parameters: a Doxa call passes every argument by value (`E1028`).
 
 4. The compiler validates these rules before invoking Zig, and reports a block
-that breaks one where it does (`E7016`).
+that breaks one where it does (`E7016`). Everything else is refused, including pointers,
+optionals, mutable or sentinel-terminated slices, Zig's fixed arrays, other
+integer and float widths, arrays of structs, and inferred or anonymous error
+sets and structs. A `DoxaEnum_`, `DoxaStruct_` or `DoxaError_` spelling is
+checked against the program's types: an unknown name is `E2025`, and a name of
+the wrong kind is `E8002`.
 
 ## Inline Zig ABI
 

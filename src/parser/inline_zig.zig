@@ -313,6 +313,10 @@ fn parseAllowedType(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhi
     const tok = (try ts.next()) orelse return error.UnsupportedType;
 
     if (tok.kind == .ident) {
+        // `DoxaEnum_` and its like, naming nothing.
+        for ([_][]const u8{ "DoxaEnum_", "DoxaStruct_", "DoxaError_" }) |marker| {
+            if (std.mem.eql(u8, tok.lexeme, marker)) return error.UnsupportedType;
+        }
         if (std.mem.eql(u8, tok.lexeme, "i64")) return .{ .base = .Int, .is_mutable = false };
         if (std.mem.eql(u8, tok.lexeme, "f64")) return .{ .base = .Float, .is_mutable = false };
         if (std.mem.eql(u8, tok.lexeme, "u8")) return .{ .base = .Byte, .is_mutable = false };
@@ -420,6 +424,8 @@ fn typeHint(text: []const u8, which: TypeWhich) []const u8 {
     return "";
 }
 
+const identifier_chars = std.ascii.letters ++ "0123456789_";
+
 fn isFnQualifier(tok: Token) bool {
     return tok.kind == .ident and (std.mem.eql(u8, tok.lexeme, "pub") or
         std.mem.eql(u8, tok.lexeme, "public") or
@@ -477,6 +483,9 @@ fn parseTopLevelFnSig(allocator: std.mem.Allocator, ts: *Tokenizer) ErrorList!as
     // Note: requires a body (`{ ... }`) per docs/inline.md.
     _ = try skipFnQualifiers(ts);
     const name = try ts.expectName("a function name");
+    if (std.mem.indexOfNone(u8, name.lexeme, identifier_chars) != null) {
+        return ts.fail(name.lexeme, "an exported function's name must be one Doxa can write: letters, digits and `_`", .{});
+    }
     try ts.expect(.symbol, "(");
 
     var param_types = std.array_list.Managed(ast.TypeInfo).init(allocator);

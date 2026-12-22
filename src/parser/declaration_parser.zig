@@ -820,7 +820,8 @@ pub fn parseVarDecl(self: *Parser) ErrorList!ast.Stmt {
         return error.ExpectedTypeAnnotationOrInitializer;
     }
 
-    if (type_info.base == .Union and initializer != null) {} else if (type_info.base == .Nothing and initializer != null) {
+    // Written `:: nothing`, the type is known; unwritten, it is inferred.
+    if (type_info.base == .Nothing and type_annotation_expr == null and initializer != null) {
         const inferred_type = try expression_parser.inferType(initializer.?);
         const original_mutability = type_info.is_mutable;
         type_info = inferred_type;

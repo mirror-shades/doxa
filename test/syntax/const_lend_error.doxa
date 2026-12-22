@@ -1,0 +1,20 @@
+# A `const` cannot be changed through a loan of it.
+function bump(^n :: int) {
+    n += 1
+}
+
+function grow(^xs :: int[]) {
+    @push(xs, 9)
+}
+
+const top is [1, 2]
+
+entry function main() {
+    const n is 1
+    const xs is [1, 2]
+    bump(^n)
+    grow(^xs)
+    grow(^top)
+    each x in ^xs { x += 1 }
+    @print("{n} {xs} {top}\n")
+}

@@ -1,0 +1,3 @@
+enum Color { Red, Green, Red }
+var c is Color.Red
+c?

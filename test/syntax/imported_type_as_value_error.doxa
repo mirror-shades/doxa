@@ -1,0 +1,5 @@
+module std from @std()
+import Method from "std//error.doxa"
+const bare is Method
+const qualified is std.http.EventKind
+@print("{bare} {qualified}\n")

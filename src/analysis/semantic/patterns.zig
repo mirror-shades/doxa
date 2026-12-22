@@ -346,6 +346,49 @@ pub fn patternType(self: *SemanticAnalyzer, pattern: Token, resolved: ast.MatchC
     };
 }
 
+/// A type pattern must name a type that exists. One the subject never holds is
+/// decided at compile time: the arm is dead, which is allowed and warned about.
+/// A group's members and a value's literals are checked elsewhere.
+pub fn checkArmTypes(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subject_type: *const ast.TypeInfo, group: ?TypeRef, subject_enum: ?TypeRef) ErrorList!void {
+    if (subject_type.base == .Error or group != null) return;
+    for (match_expr.cases) |case| for (case.patterns, case.resolved) |pattern, resolved| {
+        if (pattern.type == .ELSE or std.mem.eql(u8, pattern.lexeme, "else")) continue;
+        switch (pattern.type) {
+            .INT, .FLOAT, .BYTE, .STRING, .TETRA, .LOGIC => continue,
+            else => {},
+        }
+        const location = ast.SourceSpan.fromToken(pattern).location;
+        if (try patternType(self, pattern, resolved, subject_type)) |arm| {
+            // `.Red` takes its enum from the subject.
+            if (arm.base == .Enum and arm.custom_type == null) continue;
+            if (try canSelect(self, &arm, resolved, subject_type, subject_enum)) continue;
+            const arm_name, const subject_name = try helpers.typeLabels(self, &arm, subject_type);
+            self.reporter.reportWarning(location, ErrorCode.UNREACHABLE_CODE, "this arm is never selected: {s} never holds {s}", .{ subject_name, arm_name });
+        } else if (std.mem.indexOf(u8, pattern.lexeme, "[]") != null) {
+            if (subject_type.base == .Array) continue;
+            self.reporter.reportWarning(location, ErrorCode.UNREACHABLE_CODE, "this arm is never selected: {s} never holds {s}", .{ try helpers.typeSpelling(self, subject_type), pattern.lexeme });
+        } else if (pattern.type == .IDENTIFIER) {
+            self.reporter.reportCompileError(location, ErrorCode.UNKNOWN_TYPE, "Unknown type '{s}'", .{pattern.lexeme});
+            self.fatal_error = true;
+        }
+    };
+}
+
+fn canSelect(self: *SemanticAnalyzer, arm: *const ast.TypeInfo, resolved: ast.MatchCase.Resolved, subject_type: *const ast.TypeInfo, subject_enum: ?TypeRef) ErrorList!bool {
+    if (subject_enum) |ref| return resolved == .variant and resolved.variant.eql(ref);
+    const union_type = subject_type.union_type orelse return sharesValues(self, arm, subject_type);
+    for (union_type.types) |member| {
+        if (sharesValues(self, arm, member)) return true;
+    }
+    return false;
+}
+
+/// Whether some value is of both types: they are the same, or one is a group
+/// the other is a member of.
+fn sharesValues(self: *SemanticAnalyzer, a: *const ast.TypeInfo, b: *const ast.TypeInfo) bool {
+    return helpers.typeMatchesUnionMember(self, a, b) or helpers.typeMatchesUnionMember(self, b, a);
+}
+
 /// Whether the arms of `match_expr` reach every value its subject can hold:
 /// it ends in `else`, its subject is an enum or a group (whose uncovered
 /// members are reported where the match is analyzed, E1033), or its subject

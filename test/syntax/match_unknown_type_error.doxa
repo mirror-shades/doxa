@@ -1,0 +1,3 @@
+var u :: int | string is 1
+const y is match u { int then 1, Missing then 2, string then 3 }
+@print("{y}\n")

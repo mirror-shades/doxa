@@ -9,7 +9,7 @@ New language features go to the post-beta list. Anything unfinished must be
 finished or explicitly marked experimental/deferred and removed from beta
 promises.
 
-**Phase 0 complete, Phase 1 in progress** · Last updated 2026-12-21
+**Phases 0 and 2 complete, Phase 1 in progress** · Last updated 2026-12-22
 
 - Verified cutoff: [`73956cf7c5569991f6d2458cb6493cc00fac8f94`](https://github.com/mirror-shades/doxa/commit/73956cf7c5569991f6d2458cb6493cc00fac8f94) (master, Zig 0.16.0).
 - [Beta support](docs/supported-surface.md) records the frozen scope. One change
@@ -196,15 +196,20 @@ Mostly verification of existing code; close gaps found in Phase 0.
       (`HOME` unset, missing or read-only), it moves beside Doxa's own
       (`zigEnvironment` in `src/build/shared_cache.zig`). Every such build
       failed before.
-- [ ] End-to-end scaffold gate on every CI platform:
+- [x] End-to-end scaffold gate on every CI platform:
       `doxa init example && cd example && doxa run build.doxa`, then execute
       the produced binary (and keep the release-smoke `doxa run src/main.doxa`
       path covered). `test/test_cli.zig` now does all of this in `zig build test`,
-      which CI runs on every target. Passed on Linux x64, 2026-12-21; tick this
-      once CI is green on all five.
-- [ ] CI green on the current tree. [Run 50733234087](https://github.com/mirror-shades/doxa/actions/runs/50733234087)
-      on `07035988` failed on Windows only: `test/test_shared_cache.zig` expected
-      LF where `println` writes CRLF. The test is fixed; CI has not rerun.
+      which CI runs on every target. Passed on all five
+      in [run 50969407567](https://github.com/mirror-shades/doxa/actions/runs/50969407567).
+- [x] CI green on all five targets at `04f787fe`
+      ([run 50969407567](https://github.com/mirror-shades/doxa/actions/runs/50969407567)).
+      The Phase 2 changes after it still need a run.
+- [ ] Explain the `http_server` hang. Its compiled program timed out after 900s
+      on Linux arm64 in [run 50894789475](https://github.com/mirror-shades/doxa/actions/runs/50894789475),
+      in the 70-connection phase. The test's own 15s stall check never fired, so
+      the server thread was probably blocked inside a call. The same test failed
+      on Linux x64 on 2026-12-17. No HTTP code has changed since.
 - [ ] Release rehearsal. The release workflow automates it, but its latest runs
       (three on 2026-12-17, before the cutoff) failed in the test jobs, so its
       archive smoke tests have never run. Rehearsed locally on Linux x64,
@@ -240,7 +245,7 @@ Split into three independently verifiable tracks.
 
 ### 2A — Diagnostics and semantic correctness (beta blockers)
 
-- [ ] User errors never leak Zig error names, backtraces, or debug prints.
+- [x] User errors never leak Zig error names, backtraces, or debug prints.
       Unsupported features produce a located diagnostic and clean non-zero exit;
       add negative tests for each case.
   - [x] Parser and lexer errors are written in words: no error names
@@ -256,13 +261,20 @@ Split into three independently verifiable tracks.
         `E9001`. Anything else is reported as a compiler bug, with the name
         quoted for the bug report. `errors.describeSystemError`; covered in
         `test_module_graph.zig`.
-  - [ ] Still bare: the missing bundled Zig in `build/toolchain.zig` and
-        profile reads in `instrument/report.zig`.
-- [ ] Close or explicitly reject remaining semantic/codegen gaps:
+  - [x] A missing bundled Zig and an unreadable profile say so in words
+        (`test/test_cli.zig`).
+- [x] Close or explicitly reject remaining semantic/codegen gaps:
   - [x] Reject a value returned without a declared result (`E1003`,
         `test/syntax/return_without_returns_error.doxa`) and functions used
         as values (B3, regression cases in `test/cases.zig`).
-  - [ ] Audit related invalid-symbol cases.
+  - [x] Audit related invalid-symbol cases (`unknown_names_error.doxa`). Found
+        and fixed:
+    - A type's name was accepted as a value. A struct's read address zero and
+      crashed, an enum's became its first variant, an imported one was an
+      internal error. Now `E1040` (`type_as_value_error.doxa`,
+      `imported_type_as_value_error.doxa`).
+    - An unknown `Type.function()` went unreported after any earlier error.
+    - A store into a namespace member drew a second, follow-on error.
   - [x] uninitialized declarations: structs default field by field, and a
         type with no default is rejected with `E1030` (B1, B2, B8)
   - [x] B7: the lexer rejects unknown intrinsics (`E2001`,
@@ -270,22 +282,25 @@ Split into three independently verifiable tracks.
         `reportInternal` if an unknown builtin reaches it.
   - Deeper path narrowing and in-place flat literal stores were deferred in
     the Phase 0 triage (see the Deferred list).
-  - [ ] verify return validation, match unification, enum variant checks,
-        import type resolution, and alias/borrow diagnostics with negative tests
-  - [ ] An array literal whose context is a union should be typed by the
-        union's array member, as it is by a plain array context. Today
-        `var a :: float[] is [1, 2]` works but `var a :: float[] | string is
-        [1, 2]` and `return [1, 2]` from `returns float[] | Error` are refused
-        (`E1003`/`E6015`: "got int[]"), so a fallible function returning a
-        float or byte array has to write `[1.0, 2.0]` or go through a typed
-        local. Fix: when the expected type is a union with exactly one array
-        member, contextualize the literal to that member
-        (`helpers.contextualizeArrayLiteral` in `unifyTypesExpr`, and
-        `inferTypeIn` for returns). With several array members, keep the
-        literal's own type, or pick the single member its elements fit.
-        Before the fuzzer fixes this case crashed lowering. It is now a clean
-        refusal (`union_array_return_member_error.doxa` covers the `tetra[]`
-        case, which must stay an error).
+  - [x] Return validation: an enum, struct or union returned into a union is
+        matched by identity, not kind. The wrong one was an internal error, or
+        compiled and printed a corrupt value (`return_union_member_error.doxa`).
+        A value returned at file scope was dropped silently; now `E1003`.
+  - [x] Match: a name that is no type is `E2025`, and a literal no union member
+        can hold is `E1003`. An arm the subject never holds stays legal, as
+        documented, and warns (`W2010`, `match_dead_type_arms.doxa`).
+  - [x] Enum variants: a repeated variant is `E1002`.
+  - [x] Import types: private types, constants, functions and modules used as
+        types are `E2025` (`import_*_as_type_error.doxa`).
+  - [x] Alias and borrow: a `const` could be changed through `^x`, through
+        `each n in ^xs`, through an element's field (`ps[0].x`) and by resizing
+        an array it holds. All are `E1015` (`const_lend_error.doxa`,
+        `const_element_field_error.doxa`). Passing a variable by value beside
+        its own loan is safe, because the value is copied first; `docs/alias.md`
+        had called it an error.
+  - [x] An array literal in a union context is typed by the union's one array
+        member (`helpers.arrayContext`, `union_array_literal.doxa`). With several
+        array members it keeps its own type.
 - [x] No-crash gate, in `test/negative.zig`. Written in Zig rather than as
       the planned shell script, so it runs on Windows and reuses the suites'
       process runner and timeouts.
@@ -300,8 +315,9 @@ Split into three independently verifiable tracks.
     for one of another type, so they reach the checker and lowering instead
     of stopping at a syntax error. Names `std/` declares (`ZigError`) are
     public, not internals.
-  - Seeds 1 to 15 pass, at about a minute each on 4 cores. Any new hit is a
-    beta blocker.
+  - Seeds 1 to 9 and 16 to 21 pass (2026-12-22, after the fixes below), at
+    about 40 seconds each on 4 cores. Adding a fixture reshuffles every seed.
+    Any new hit is a beta blocker.
 - [x] Crashes the gate found, each with a regression case in `test/cases.zig`:
   - `x in xs` outside `each`/`exists`/`forall` panicked the parser. There is
     no membership operator, so it is refused (`E2001`, `in_operator_error.doxa`).
@@ -342,17 +358,25 @@ Split into three independently verifiable tracks.
     - `@find`'s value was never checked: a non-string in a string reached
       lowering, and `@find([1, 2], 2.5)` truncated the float and answered 1
       (`find_string_needle_error.doxa`, `find_element_type_error.doxa`).
-- [ ] Add regression tests for every bug fixed in this phase; remove
-      unreferenced/dead fixtures.
+  - Found on 2026-12-22, each an internal error: `nothing` accepted into a
+    group that does not hold it (`nothing_in_group_error.doxa`), a `:: nothing`
+    annotation read as none (`nothing_annotation_error.doxa`), and a
+    parenthesized int literal left an int under a float
+    (`grouped_float_literal.doxa`).
+- [x] Add regression tests for every bug fixed in this phase; remove
+      unreferenced/dead fixtures. Every fixture is now named by a test, imported
+      by one, or part of the benchmark, build-script or negative corpus.
 - [x] Remaining unused/discarded warnings: explicitly deferred (see Deferred list).
 - [x] Unused warnings name an unused struct, enum or group a "type" and come
       out in source order within each scope (`test/test_cli.zig`).
 
 ### 2B — Inline Zig freeze
 
-- [ ] Verify `docs/zig.md` matches the compiler's accepted signature matrix
-      (scalars, strings, structs, arrays, enums, error unions, fallible payload
-      types) and keep it as the published reference.
+- [x] Verify `docs/zig.md` matches the compiler's accepted signature matrix.
+      Corrected: a `.zig` file's unsupported functions are left out of the module
+      (calling one is `E6009`), not refused with `E7010`; `@cImport` is allowed;
+      `align`, `linksection` and `addrspace` are refused; names are plain
+      identifiers.
 - [x] B4: support fallible float, byte, tetra and enum payloads and reject
       invalid enum/error bindings with `E8002`.
 - [x] B5: report unsupported signatures at the offending token with a reason
@@ -360,14 +384,19 @@ Split into three independently verifiable tracks.
 - [x] B6: reject void parameters and nested error returns in the parser.
       Native bridge fallbacks call `reportInternal` before returning
       `error.NotImplemented`. Verify no user input reaches them in 2A.
-- [ ] Add compile-error tests for every unsupported form and keep
-      `test/misc/inline_zig_errors.doxa` coverage current.
+- [x] Test every unsupported form: a table in `test/test_inline_zig.zig` checks
+      the location and reason of each refused type and declaration, and
+      `test/syntax/zig_*_error.doxa` covers names that analysis resolves.
+      Fixed: a quoted function name was `E8001`, and `^` on a Zig argument was
+      ignored (`E1028`). `inline_zig_errors.doxa` still runs.
 
 ### 2C — Array storage stabilization
 
-- [ ] Stabilize fixed/const/dynamic conversions, fixed-buffer lifetimes, snapshots,
-      and docs (`docs/arrays.md`, `docs/memory.md`); keep conversion and
-      const-write error tests in run and compile suites.
+- [x] Stabilize fixed/const/dynamic conversions, fixed-buffer lifetimes, snapshots,
+      and docs. `memory/array_storage_lifetimes.doxa` covers values leaving
+      functions, loops, structs and unions, under run, compile and memcheck.
+      Const writes are covered by the 2A fixtures, and a returned array of the
+      wrong length by `fixed_return_length_fault.doxa`.
 - [x] Document the current representation in [Arrays](docs/arrays.md) and
       [Memory](docs/memory.md). Unsized const literals use array headers,
       including for scalar elements. Fixed arrays use flat arena storage.
@@ -441,6 +470,8 @@ malformed/large input does not crash or hang the server.
       limitations explicitly (e.g. macOS dSYM backtrace).
 - [ ] Run all examples and README snippets in CI or archive them with a
       verification note.
+- [ ] Fix or archive `demo/compiler/main.doxa`. It does not compile at
+      `04f787fe` (`E1014` at 36:22, `E5011` at 45:1), and no test covers it.
 - [ ] Run docs build in CI and verify no broken links.
 - [x] Confirm `last_diagnostics.log` and `o.bin` are absent from tracked files.
 - [ ] Review scratch `.doxa` files and ignore rules for generated artifacts.
@@ -496,4 +527,7 @@ cross-platform CI, and a tested release candidate.
 - Optimizing array storage beyond the frozen semantics, including removing
   headers for unsized const literals and hoisting fixed buffers.
 - Unsupported targets (WASI, big-endian debug info, `.dSYM` backtraces).
+- Warnings for a duplicated match arm and for arms after `else`.
+- Rejecting a write to a `const` struct's own field (`p.x is 1`) or a mutating
+  method call on a `const`. A `const` struct fixes the binding only.
 - New language features of any kind.

@@ -147,7 +147,8 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                         try infer_type.inferTypeIn(self, init_expr, &decl.type_info)
                     else
                         try infer_type.inferTypeFromExpr(self, init_expr);
-                    if (decl.type_info.base != .Nothing) {
+                    // Without an annotation the type is `nothing` too.
+                    if (decl.type_info.base != .Nothing or decl.type_expr != null) {
                         var declared = decl.type_info;
                         try helpers.unifyTypesExpr(self, &declared, init_type, init_expr, .{ .location = location });
                     }

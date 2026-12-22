@@ -1,0 +1,5 @@
+function two() returns int[2] {
+    var three is [1, 2, 3]
+    return three
+}
+@print("{two()}\n")

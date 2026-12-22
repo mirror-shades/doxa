@@ -24,7 +24,7 @@ A `const` binding can hold an array literal.
 const medals is ["gold", "silver", "bronze"]
 ```
 
-The elements of a `const` array are read-only. `medals[0] is "tin"` is a compile error (E1015), and so is a write through nested indexing such as `grid[0][1] is 5`. A `var` initialised from a `const` array gets its own dynamic copy, which can be changed and grown freely.
+The elements of a `const` array are read-only. `medals[0] is "tin"` is a compile error (E1015), and so is a write through nested indexing such as `grid[0][1] is 5` or to an element's field such as `points[0].x is 5`. A `const` cannot be lent with `^` or resized either. An array held in a `const` struct is read-only in the same way, though the struct's own fields can still be assigned. A `var` initialised from a `const` array gets its own dynamic copy, which can be changed and grown freely.
 
 ### Storage kinds
 
@@ -68,6 +68,8 @@ An array can be copied between fixed and dynamic storage when the element types 
 The compiler rejects unequal fixed lengths at compile time. Dynamic arrays require dynamic rows. Use `int[][]` for a growable matrix or `int[2][2]` for a fixed two-by-two matrix.
 
 Array members of a union use dynamic storage too. For example, a variable of type `int[] | string` can receive an `int[3]` value. The conversion gives the union its own copy.
+
+An array literal assigned to a union takes the type of the union's array member, so `var xs :: float[] | string is [1, 2]` holds floats. If the union has several array members, the literal keeps its own type and must match one of them.
 
 ```doxa
 var dyn_arr is [1, 2, 3]

@@ -10,6 +10,7 @@ const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
 const builtin_methods = @import("../../../runtime/builtin_methods.zig");
 const infer_type = @import("../infer_type.zig");
+const access = @import("access.zig");
 const SemanticError = infer_type.SemanticError;
 
 /// The type of a builtin's subject argument. Expression inference can miss a
@@ -36,8 +37,20 @@ fn uninferredElement(self: *SemanticAnalyzer, subject: *ast.Expr, type_info: *as
 fn ensureMutableSubject(self: *SemanticAnalyzer, subject: *const ast.Expr, subject_type: *const ast.TypeInfo, usage: []const u8) SemanticError!bool {
     var binding = subject;
     while (binding.data == .Grouping) binding = binding.data.Grouping orelse return true;
-    if (binding.data != .Variable) return true;
     if (subject_type.base == .Array and subject_type.array_storage != .dynamic) return true;
+    if (binding.data != .Variable) {
+        // An array held in an immutable one, or in an immutable struct, is
+        // part of it, as its elements are.
+        const root = access.constIndexRoot(self, binding) orelse return true;
+        self.reporter.reportCompileError(
+            getLocationFromBase(subject.base),
+            ErrorCode.INVALID_ASSIGNMENT_TARGET,
+            "Cannot change part of immutable '{s}' with {s}",
+            .{ root, usage },
+        );
+        self.fatal_error = true;
+        return false;
+    }
     const name = binding.data.Variable.lexeme;
     const storage_id = (try names.storageBeneath(self, name)) orelse return true;
     const storage = self.memory.scope_manager.value_storage.get(storage_id) orelse return true;

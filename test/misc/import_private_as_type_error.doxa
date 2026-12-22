@@ -1,0 +1,3 @@
+module t from "./moddata/audit_mod.doxa"
+var value :: t.Hidden is 1
+value?

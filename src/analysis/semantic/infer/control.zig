@@ -12,6 +12,7 @@ const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
 const TypeRef = ast.TypeRef;
 const infer_type = @import("../infer_type.zig");
+const access = @import("access.zig");
 const SemanticError = infer_type.SemanticError;
 const calls = @import("calls.zig");
 const patterns = @import("../patterns.zig");
@@ -107,7 +108,9 @@ pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
     };
     // What each arm's patterns denote is decided once, before the match is
     // checked against them or any arm is narrowed.
+    const start = self.reporter.diagnostics.items.len;
     for (match_expr.cases) |*case| try self.resolveMatchPatterns(case, group, subject_enum);
+    if (self.reporter.firstErrorSince(start) == null) try patterns.checkArmTypes(self, match_expr, subject_type, group, subject_enum);
     checkLiteralPatterns(self, match_expr, subject_type);
     try helpers.checkGroupMatchExhaustive(self, match_expr, subject_type, getLocationFromBase(expr.base));
     try helpers.checkEnumMatchExhaustive(self, match_expr, subject_type, getLocationFromBase(expr.base));
@@ -137,16 +140,23 @@ pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
 
 const LiteralKind = enum { number, string, tetra };
 
+fn literalKind(base: ast.Type) ?LiteralKind {
+    return switch (base) {
+        .Int, .Float, .Byte => .number,
+        .String => .string,
+        .Tetra => .tetra,
+        else => null,
+    };
+}
+
 /// A literal pattern is compared with the subject, so it must be a value the
 /// subject's type can hold: a number for `int`, `float` or `byte`, text for a
 /// `string`, a tetra for a `tetra`. A union compares the member it holds.
 fn checkLiteralPatterns(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subject_type: *const ast.TypeInfo) void {
     const subject: ?LiteralKind = switch (subject_type.base) {
-        .Error, .Union => return,
-        .Int, .Float, .Byte => .number,
-        .String => .string,
-        .Tetra => .tetra,
-        else => null,
+        .Error => return,
+        .Union => null,
+        else => |base| literalKind(base),
     };
     for (match_expr.cases) |case| for (case.patterns) |pattern| {
         const kind: LiteralKind = switch (pattern.type) {
@@ -156,6 +166,12 @@ fn checkLiteralPatterns(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subj
             else => continue,
         };
         if (subject == kind) continue;
+        if (subject_type.union_type) |u| {
+            const held = for (u.types) |member| {
+                if (literalKind(member.base) == kind) break true;
+            } else false;
+            if (held) continue;
+        }
         self.reporter.reportCompileError(
             ast.SourceSpan.fromToken(pattern).location,
             ErrorCode.TYPE_MISMATCH,
@@ -395,7 +411,18 @@ pub fn loopExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     };
     // What the loop iterates belongs to the scope around it; the header and
     // the body read it as a `Held` of the loop.
-    if (loop.over) |over| try self.held.put(expr.base.id, try infer_type.inferTypeFromExpr(self, over));
+    if (loop.over) |over| {
+        try self.held.put(expr.base.id, try infer_type.inferTypeFromExpr(self, over));
+        if (borrowed) if (access.constIndexRoot(self, over)) |name| {
+            self.reporter.reportCompileError(
+                getLocationFromBase(over.base),
+                ErrorCode.INVALID_ASSIGNMENT_TARGET,
+                "Cannot change the elements of immutable '{s}' in place; drop the '^' to read them, or copy it into a `var`",
+                .{name},
+            );
+            self.fatal_error = true;
+        };
+    }
     const outer_loop_scope = try self.memory.scope_manager.createScope(self.current_scope, self.memory);
     const prev_scope = self.current_scope;
     self.current_scope = outer_loop_scope;

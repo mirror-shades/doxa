@@ -15,6 +15,7 @@ const infer_type = @import("../infer_type.zig");
 const SemanticError = infer_type.SemanticError;
 const member_mod = @import("member.zig");
 const cast = @import("cast.zig");
+const access = @import("access.zig");
 
 pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
     const field = expr.data.FieldAccess;
@@ -25,6 +26,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     }
     if (try groupVariant(self, expr, type_info)) return;
 
+    self.type_name_grant = true;
     const object_type = try infer_type.inferTypeFromExpr(self, field.object);
     if (object_type.base == .Error) {
         type_info.* = .{ .base = .Error };
@@ -203,6 +205,14 @@ pub fn fieldAssignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast
     const object_type = try infer_type.inferTypeFromExpr(self, field_assign.object);
     try effects.write(self, field_assign.object);
     const value_type = try infer_type.inferTypeFromExpr(self, field_assign.value);
+    if (object_type.base == .Error) {
+        type_info.* = .{ .base = .Error };
+        return;
+    }
+    if (access.rejectConstElementWrite(self, field_assign.object, expr)) {
+        type_info.base = .Nothing;
+        return;
+    }
 
     const fields: []const ast.StructFieldType = switch (object_type.base) {
         .Struct => object_type.struct_fields orelse &.{},
