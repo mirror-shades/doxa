@@ -148,9 +148,11 @@ runtime-generic representation even though the static type is sitting right ther
   single-GEP element/field access and a word-copy element store. Dynamic arrays, and structs with
   heap fields, still use boxes.
 
-- **Element access still round-trips through tag dispatch.** Dynamic-array element *stores* (and
-  compound assigns) and every non-scalar element *read* (string, array, struct) call opaque runtime
-  accessors — `doxa_array_set_i64`, `doxa_array_get_i64` — that bounds-check and switch on the
+- **Growing an array still round-trips through tag dispatch.** Element reads and stores are typed
+  loads and stores in the IR, behind one bounds check, and carry alias metadata
+  (`src/codegen/llvm/alias.zig`) so LLVM keeps an array's length and data pointer across an element
+  store. `@push`, `@insert`, `@remove` and `@pop` on a
+  dynamic array call opaque runtime functions that check the index or capacity and switch on the
   header's *runtime* `elem_tag`. The compiler knows the element type statically at every one of those
   call sites; the tag exists for the generic runtime, not for the language. Because the calls are
   external, LLVM can neither inline, CSE, nor hoist them.
@@ -372,7 +374,9 @@ overflow is no longer a policy: every `int` and `byte` `add` / `sub` / `mul` is 
 mode (`llvm.s*.with.overflow.i64` / `llvm.u*.with.overflow.i8` plus a `doxa_fault` call), and a
 check is skipped whenever the value-range lattice proves the result fits its type. The cost of
 always-on checks against the C twins is recorded below (*Always-on overflow checks*). Bounds are checked in every mode, in the
-IR, and a fixed array's check is skipped where the lattice proves the index in range. Still
+IR, and a fixed array's check is skipped where the lattice proves the index in range. An array
+literal's own stores have no check, and an access repeating one in the same block (the write of
+`a[i] += v`) relies on the first unless something between them, such as a call, could shorten an array. Still
 dormant: `Call.tail` is set but no `tail`/`musttail` is ever emitted; `@push` resize is
 hardcoded to `Double`. Wiring the rest turns the model's "defined, cheap safety" into reality: real
 tail calls (which, combined with copy-free returns from step A, need no post-call clone) and bounds

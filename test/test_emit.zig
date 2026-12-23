@@ -968,13 +968,14 @@ const heapReaderSource =
     \\}
 ;
 
-/// The body of the function whose link name ends in `$<name>`.
+/// The body of the function whose link name ends in `$<name>`. LLVM quotes
+/// such a name in the IR it writes (`opt.ll`).
 fn functionBody(ir_text: []const u8, name: []const u8) ?[]const u8 {
     var lines = std.mem.splitScalar(u8, ir_text, '\n');
     while (lines.next()) |line| {
         if (!std.mem.startsWith(u8, line, "define ")) continue;
         const open = std.mem.indexOfScalar(u8, line, '(') orelse continue;
-        const head = line[0..open];
+        const head = std.mem.trimEnd(u8, line[0..open], "\"");
         if (!std.mem.endsWith(u8, head, name) or head.len <= name.len or head[head.len - name.len - 1] != '$') continue;
         const start = lines.index orelse return null;
         const end = std.mem.indexOfPos(u8, ir_text, start, "\n}\n") orelse return null;
@@ -1242,6 +1243,113 @@ test "module: every function carries the tune-cpu attribute group" {
         try testing.expect(std.mem.endsWith(u8, line, " #0 {"));
     }
     try testing.expect(defines > 0);
+}
+
+// ---------------------------------------------------------------------------
+// Arrays: an element store checks its index once, in the IR
+// ---------------------------------------------------------------------------
+
+const element_store_program =
+    \\function store(^xs :: int[], ^ss :: string[], i :: int) {
+    \\    xs[i] is 7
+    \\    ss[i] is "seven"
+    \\}
+    \\function compound(^cs :: string[], i :: int, t :: string) {
+    \\    cs[i] += t
+    \\}
+    \\function bump() returns int {
+    \\    return 1
+    \\}
+    \\function across(^ns :: int[], i :: int) {
+    \\    ns[i] += bump()
+    \\}
+    \\function literal(n :: int) returns int[] {
+    \\    return [n, n, n]
+    \\}
+    \\var ints is [1, 2]
+    \\var words is ["a", "b"]
+    \\store(^ints, ^words, 1)
+    \\compound(^words, 0, "z")
+    \\across(^ints, 0)
+    \\@print("{ints} {words} {literal(3)}\n")
+    \\
+;
+
+/// The bounds checks in the emitted body of the Doxa function `name`.
+fn indexChecks(ir_text: []const u8, name: []const u8) !usize {
+    return std.mem.count(u8, functionBody(ir_text, name) orelse return error.TestUnexpectedResult, "icmp uge i64");
+}
+
+/// The faults the body of the Doxa function `name` can raise, one per check
+/// the optimizer left.
+fn faultCalls(ir_text: []const u8, name: []const u8) !usize {
+    return std.mem.count(u8, functionBody(ir_text, name) orelse return error.TestUnexpectedResult, "@doxa_fault(");
+}
+
+test "arrays: an element store checks its index only where it could fail" {
+    const allocator = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const ir_text = try compileProbe(allocator, &tmp, &.{
+        .{ .path = "probe.doxa", .data = element_store_program },
+    }, &.{}, "ll");
+    defer allocator.free(ir_text);
+
+    for ([_][]const u8{ "i64", "str", "value" }) |kind| {
+        const call = try std.fmt.allocPrint(allocator, "call void @doxa_array_set_{s}(", .{kind});
+        defer allocator.free(call);
+        try testing.expect(std.mem.indexOf(u8, ir_text, call) == null);
+    }
+    // One for each of the two stores.
+    try testing.expectEqual(@as(usize, 2), try indexChecks(ir_text, "store"));
+    // The write relies on the read's check, but not across a call.
+    try testing.expectEqual(@as(usize, 1), try indexChecks(ir_text, "compound"));
+    try testing.expectEqual(@as(usize, 2), try indexChecks(ir_text, "across"));
+    try testing.expectEqual(@as(usize, 0), try indexChecks(ir_text, "literal"));
+}
+
+const alias_program =
+    \\function swap(^ws :: int[], i :: int, j :: int) {
+    \\    const t is ws[i]
+    \\    ws[i] is ws[j]
+    \\    ws[j] is t
+    \\}
+    \\function each_up(^ls :: int[]) {
+    \\    var k is 0
+    \\    while k < @length(ls) {
+    \\        ls[k] += 1
+    \\        k += 1
+    \\    }
+    \\}
+    \\function emptied(^es :: int[], i :: int) {
+    \\    es[i] is 1
+    \\    @clear(es)
+    \\    es[i] is 2
+    \\}
+    \\var a is [1, 2, 3]
+    \\swap(^a, 0, 1)
+    \\each_up(^a)
+    \\emptied(^a, 1)
+    \\
+;
+
+test "arrays: at opt=2 an element store does not make LLVM check a length again" {
+    const allocator = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const ir_text = try compileProbe(allocator, &tmp, &.{
+        .{ .path = "probe.doxa", .data = alias_program },
+    }, &.{ "--opt=2", "--emit-opt-ir" }, "opt.ll");
+    defer allocator.free(ir_text);
+
+    // Each index once, though the first store sits between the checks.
+    try testing.expectEqual(@as(usize, 2), try faultCalls(ir_text, "swap"));
+    // The loop's own comparison covers the index: only the overflow is left.
+    try testing.expectEqual(@as(usize, 1), try faultCalls(ir_text, "each_up"));
+    // The runtime changed the length in between.
+    try testing.expectEqual(@as(usize, 2), try faultCalls(ir_text, "emptied"));
 }
 
 // ---------------------------------------------------------------------------

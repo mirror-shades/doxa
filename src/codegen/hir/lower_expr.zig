@@ -654,7 +654,7 @@ pub fn arrayLiteralIn(l: *Lowering, e: *ast.Expr, ty: HIRType, arena: ValueId) E
     for (elements, 0..) |element_expr, i| {
         const v = try l.placedAs(element_expr, element, arena) orelse return null;
         const at = try l.constant(.{ .int = @intCast(i) }, .Int);
-        try l.effect(.{ .array_set = .{ .array = array, .index = at, .value = v } });
+        try l.effect(.{ .array_set = .{ .array = array, .index = at, .value = v, .in_bounds = true } });
     }
     return array;
 }
@@ -677,8 +677,8 @@ fn index(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     }
 }
 
-/// `a[i] is v`: an in-place element store, which the runtime re-homes into
-/// the array's arena.
+/// `a[i] is v`: an in-place element store, of a value first placed in the
+/// array's arena.
 fn indexAssign(l: *Lowering, array: *ast.Expr, at: *ast.Expr, value: *ast.Expr) Error!?ValueId {
     const container_type = try l.g.typeOf(array);
     const container = try expr(l, array) orelse return null;

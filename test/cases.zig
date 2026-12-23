@@ -1990,6 +1990,38 @@ const shared_cases = [_]Case{
         .expect_code = 1,
         .expect_stderr = "Index out of bounds at negative_index_store_fault.doxa:4:5: index -1, length 3",
     },
+    .{
+        .name = "a compound assign whose right operand shrinks the array faults",
+        .path = "./test/misc/compound_index_shrunk.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at compound_index_shrunk.doxa:12:5: index 2, length 0",
+    },
+    .{
+        .name = "clearing a string element past the end faults",
+        .path = "./test/misc/clear_element_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at clear_element_fault.doxa:5:5: index 2, length 2",
+    },
+    .{
+        .name = "opt=2: an array changed between stores is read afresh",
+        .path = "./test/misc/alias_metadata.doxa",
+        .build_args = &.{"--opt=2"},
+        .expected_print = &.{
+            .{ .value = "[3, 2, 1] 40 2 40 [1, 2, 30]" },
+            .{ .value = "[[4, 5, 7], [2, 3, 9]]" },
+            .{ .value = "[101, 102, 103] [4, 2, 3, 6] [\"c\", \"cd\"] cd" },
+        },
+    },
+    .{
+        .name = "opt=2: a store after the array is emptied faults",
+        .path = "./test/misc/alias_metadata_fault.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt=2"},
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at alias_metadata_fault.doxa:5:5: index 1, length 0",
+    },
     // Exit hooks (`docs/zig.md`, "Runtime services"). The fault cases expect
     // the marker right before the line: a hook run twice would write another
     // line between. A crash, a Zig panic and a signal end with the platform's

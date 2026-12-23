@@ -1,0 +1,7 @@
+# The element's old value is not read, so the store alone checks the index.
+entry function main() {
+    var words is ["a", "b"]
+    var i is 2
+    @clear(words[i])
+    @print("unreachable {words}\n")
+}

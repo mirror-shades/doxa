@@ -1,0 +1,68 @@
+# What an element store may not be assumed to leave alone, built at -O2, where
+# alias metadata (`src/codegen/llvm/alias.zig`) lets LLVM keep an array's
+# length, data pointer and binding across one.
+function swap(^ws :: int[], i :: int, j :: int) {
+    const t is ws[i]
+    ws[i] is ws[j]
+    ws[j] is t
+}
+
+# The buffer moves and the length grows between stores.
+function growing(^gs :: int[]) {
+    var k is 0
+    while k < @length(gs) {
+        gs[k] += 1
+        if @length(gs) < 40 then @push(gs, k)
+        gs[k] += 1
+        k += 1
+    }
+}
+
+# The binding itself changes between stores.
+function rebound(^rs :: int[]) {
+    rs[0] is 10
+    rs is [1, 2, 3]
+    rs[2] is 30
+}
+
+function bump(^n :: int) {
+    n += 100
+}
+
+var shared is [1, 2, 3]
+function touch() {
+    shared[0] is 4
+    @push(shared, 5)
+    shared[3] is 6
+}
+
+entry function main() {
+    var a is [1, 2, 3]
+    swap(^a, 0, 2)
+    var g is [0]
+    growing(^g)
+    var r is [0, 0]
+    rebound(^r)
+    @print("{a} {@length(g)} {g[0]} {g[39]} {r}\n")
+
+    # An element of the outer array is the inner one's header pointer.
+    var rows is [[1], [2, 3]]
+    rows[0][0] is 9
+    rows[0] is [4, 5, 6]
+    rows[0][2] is 7
+    @push(rows[1], 8)
+    rows[1][2] += 1
+    @print("{rows}\n")
+
+    var ns is [1, 2, 3]
+    each n in ^ns {
+        bump(^n)
+    }
+    touch()
+    var words is ["a", "b"]
+    var word is "c"
+    words[0] is word
+    word += "d"
+    words[1] is word
+    @print("{ns} {shared} {words} {word}\n")
+}

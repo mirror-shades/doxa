@@ -1,5 +1,6 @@
 const ir = @import("../../hir/register/ir.zig");
 const rt = @import("../../../runtime/doxa_rt.zig");
+const alias = @import("../alias.zig");
 const layout = @import("../layout.zig");
 const numbers = @import("numbers.zig");
 const boxes = @import("boxes.zig");
@@ -76,12 +77,12 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         .str_len => |u| try self.def(inst, "extractvalue %DoxaString {s}, 1", .{self.name(u.operand)}),
         .str_substring => |s| try text.substring(self, inst, s.string, s.start, s.length),
         // A buffer's first two fields are the `%DoxaString` it holds.
-        .str_view => |v| try self.def(inst, "load %DoxaString, ptr {s}", .{self.name(v.buffer)}),
+        .str_view => |v| try self.def(inst, "load %DoxaString, ptr {s}" ++ alias.slot, .{self.name(v.buffer)}),
         .str_set => |s| {
-            try self.line("store %DoxaString {s}, ptr {s}", .{ self.name(s.value), self.name(s.buffer) });
+            try self.line("store %DoxaString {s}, ptr {s}" ++ alias.slot, .{ self.name(s.value), self.name(s.buffer) });
             const len = try self.tmp("extractvalue %DoxaString {s}, 1", .{self.name(s.value)});
             const cap = try self.tmp("getelementptr inbounds %DoxaStringBuffer, ptr {s}, i32 0, i32 2", .{self.name(s.buffer)});
-            try self.line("store i64 {s}, ptr {s}", .{ len, cap });
+            try self.line("store i64 {s}, ptr {s}" ++ alias.slot, .{ len, cap });
         },
         .str_append => |a| {
             const from = try self.stringParts(self.name(a.from));
@@ -141,19 +142,19 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         .array_from_fixed => |a| try arrays.arrayFromFixed(self, inst, a.arena, a.operand),
         .array_range => |a| try self.def(inst, "call ptr @doxa_array_range(ptr {s}, i64 {s}, i64 {s})", .{ self.name(a.arena), self.name(a.start), self.name(a.end) }),
         .array_get => |a| try arrays.arrayGet(self, inst, a.array, a.index),
-        .array_set => |a| try arrays.arraySet(self, a.array, a.index, a.value),
+        .array_set => |a| try arrays.arraySet(self, a.array, a.index, a.value, a.in_bounds),
         .array_len => |u| {
             const t = self.doxaOf(u.operand);
             if (t.Array.size) |n| {
                 try self.def(inst, "add i64 0, {d}", .{n});
             } else {
                 const slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 1", .{self.name(u.operand)});
-                try self.def(inst, "load i64, ptr {s}", .{slot});
+                try self.def(inst, "load i64, ptr {s}" ++ alias.header, .{slot});
             }
         },
         .array_push => |a| {
             const len = try arrays.arrayLen(self, self.name(a.array));
-            try arrays.arraySetDynamic(self, self.name(a.array), len, a.value);
+            try arrays.arrayAppend(self, self.name(a.array), len, a.value);
         },
         .array_pop => |u| try arrays.arrayPop(self, inst, u.operand),
         .array_insert => |a| try arrays.arrayInsert(self, a.array, a.index, a.value),
@@ -180,11 +181,11 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
 
         // A slot's address is its alloca.
         .slot_addr => |s| self.names[@intFromEnum(inst.result.?)] = self.slot_storage[@intFromEnum(s)],
-        .load => |u| try self.def(inst, "load {s}, ptr {s}", .{ layout.doxaType(self.typeOf(u.operand).ref), self.name(u.operand) }),
-        .store => |s| try self.line("store {s} {s}, ptr {s}", .{ layout.doxaType(self.doxaOf(s.value)), self.name(s.value), self.name(s.ref) }),
-        .global_load => |g| try self.def(inst, "load {s}, ptr {s}", .{ layout.doxaType(self.e.module.program.globals[@intFromEnum(g)].ty), try self.e.globalSymbol(g) }),
+        .load => |u| try self.def(inst, "load {s}, ptr {s}" ++ alias.slot, .{ layout.doxaType(self.typeOf(u.operand).ref), self.name(u.operand) }),
+        .store => |s| try self.line("store {s} {s}, ptr {s}" ++ alias.slot, .{ layout.doxaType(self.doxaOf(s.value)), self.name(s.value), self.name(s.ref) }),
+        .global_load => |g| try self.def(inst, "load {s}, ptr {s}" ++ alias.slot, .{ layout.doxaType(self.e.module.program.globals[@intFromEnum(g)].ty), try self.e.globalSymbol(g) }),
         .global_addr => |g| self.names[@intFromEnum(inst.result.?)] = try self.e.globalSymbol(g.global),
-        .global_store => |g| try self.line("store {s} {s}, ptr {s}", .{ layout.doxaType(self.e.module.program.globals[@intFromEnum(g.global)].ty), self.name(g.value), try self.e.globalSymbol(g.global) }),
+        .global_store => |g| try self.line("store {s} {s}, ptr {s}" ++ alias.slot, .{ layout.doxaType(self.e.module.program.globals[@intFromEnum(g.global)].ty), self.name(g.value), try self.e.globalSymbol(g.global) }),
 
         .root_arena => try self.def(inst, "call ptr @doxa_scope_root()", .{}),
         .scope_enter => |s| try self.def(inst, "call ptr @doxa_scope_enter(ptr {s})", .{self.name(s.parent)}),
