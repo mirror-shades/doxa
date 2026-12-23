@@ -129,6 +129,7 @@ pub const ErrorList = error{
 
     // Lexical Analysis
     UnterminatedMultilineComment,
+    SlashStarComment,
     ExpectedCommaOrClosingBracket,
     ExpectedCommaOrClosingParenthesis,
     InvalidNumber,

@@ -1,0 +1,7 @@
+function f(n :: int) {
+    if n > 0 then @assert(n)
+    if n > 0 then @assert()
+    if n > 0 then @assert(n > 0, "a", "b")
+}
+
+f(1)

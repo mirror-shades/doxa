@@ -1,17 +1,17 @@
 # A struct declared without an initializer holds each field's default, and so
 # does each element of a fixed array of them, on its own (B1, B8).
-struct Inner { pub name :: string, pub xs :: int[] }
+struct Inner { public name :: string, public xs :: int[] }
 struct P {
-    pub n :: int,
-    pub f :: float,
-    pub t :: tetra,
-    pub s :: string,
-    pub inner :: Inner,
-    pub u :: int | nothing,
-    pub o :: nothing | int,
+    public n :: int,
+    public f :: float,
+    public t :: tetra,
+    public s :: string,
+    public inner :: Inner,
+    public u :: int | nothing,
+    public o :: nothing | int,
 }
-struct Node { pub v :: int, pub next :: nothing | Node, pub kids :: Node[] }
-struct Pt { pub x :: int, pub y :: int }
+struct Node { public v :: int, public next :: nothing | Node, public kids :: Node[] }
+struct Pt { public x :: int, public y :: int }
 
 var g :: P
 @print("{g}\n")

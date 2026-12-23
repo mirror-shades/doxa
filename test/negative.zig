@@ -153,7 +153,7 @@ const tokens = [_][]const u8{
     "group", "int",    "string", "nothing", "0",        "-1",     "\"",       "@print(", "each",  "in",
     "while", "match",  "const",  "var",     "|",        "and",    "or",       "not",     "zig",   "?",
     "$",     "#",      "\n",     "this",    "public",   "exists", "forall",   "where",   "entry", "returns",
-    "{x}",   "\"\\u{", "...",    "to",      "@length(", "0x",     "1e",       "/*",      "->",    "method",
+    "{x}",   "\"\\u{", "...",    "to",      "@length(", "0x",     "1e",       "##",      "->",    "method",
 };
 
 /// The type names a `swap_type` replaces, and what it may put in their place.

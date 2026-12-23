@@ -78,6 +78,42 @@ const dog is Dog.new("Spot", "Labrador")
 dog.bark() # Spot says woof!
 ```
 
+### Alias parameters
+
+A method, or a struct's function, takes `^` parameters as any function does
+([alias.md](alias.md)):
+
+```doxa
+public method next(^out :: int) returns tetra {
+    if this.pos >= @length(this.data) then return false
+    out is this.data[this.pos]
+    this.pos += 1
+    return true
+}
+```
+
+```doxa
+while reader.next(^value) { ... }
+```
+
+`this` already reaches the struct in place, so the struct itself cannot be lent
+to its own method: `reader.merge(^reader)` is an error (E3006).
+
+### Constant structs
+
+A `const` struct never changes after its declaration. Assigning to one of its
+fields, at any depth, is a compile error (E1015), and so is calling a method
+that changes `this`, directly or through another method. Methods that only read
+are fine. Copy the struct into a `var` to change it; the original keeps its
+values.
+
+```doxa
+const origin is Point.New(0, 0)
+origin.x is 1        # ✗ E1015
+var moved is origin
+moved.x is 1         # ✓ origin.x is still 0
+```
+
 ### Default Values
 
 A struct declared without an initializer starts with every field at its

@@ -1,0 +1,47 @@
+# A method reaches its receiver in place, so a `^` argument may not lend what
+# holds it, or an element an `each` borrows from it.
+struct P { public x :: int }
+
+struct Game {
+    public n :: int,
+    public players :: P[],
+    public method absorb(^other :: Game) { this.n += other.n }
+    public method move(^p :: P) { p.x += this.n }
+    public method all() {
+        each p in ^this.players {
+            this.move(^p)
+        }
+    }
+}
+
+struct Holder {
+    public game :: Game,
+    public games :: Game[],
+}
+
+struct Peer {
+    public n :: int,
+    public method take(^h :: PeerHolder) { h.peer.n += this.n }
+}
+struct PeerHolder { public peer :: Peer }
+
+struct Item {
+    public n :: int,
+    public method swap(^slot :: Item | int) { slot is this.n }
+}
+
+entry function main() {
+    var g is $Game { n is 1, players is [$P { x is 1 }] }
+    g.absorb(^g)
+    var h is $PeerHolder { peer is $Peer { n is 1 } }
+    h.peer.take(^h)
+    var gs is $Holder { game is g, games is [g] }
+    each one in ^gs.games {
+        each p in ^one.players {
+            one.move(^p)
+        }
+    }
+    # A narrowing goes on with the value itself.
+    var u :: Item | int is $Item { n is 1 }
+    (u as Item else unreachable).swap(^u)
+}

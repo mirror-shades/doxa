@@ -340,12 +340,6 @@ pub const ConstantFolder = struct {
                 forall.condition = try self.foldExpr(forall.condition);
                 return expr;
             },
-            .ArrayType => |*array_type| {
-                if (array_type.size) |size| {
-                    array_type.size = try self.foldExpr(size);
-                }
-                return expr;
-            },
             .Match => |*match_expr| {
                 match_expr.value = try self.foldExpr(match_expr.value);
                 for (match_expr.cases) |*case| {
@@ -479,12 +473,6 @@ pub const ConstantFolder = struct {
             .Import => {},
             .Continue => {},
             .Break => {},
-            .Assert => |*assert_stmt| {
-                assert_stmt.condition = try self.foldExpr(assert_stmt.condition);
-                if (assert_stmt.message) |message| {
-                    assert_stmt.message = try self.foldExpr(message);
-                }
-            },
             .Defer => |defer_expr| {
                 stmt.data.Defer = try self.foldExpr(defer_expr);
             },

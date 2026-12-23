@@ -1,0 +1,38 @@
+# While an `each` borrows a path, a method may be called on what holds it if the
+# method only reads, and on anything the path does not overlap.
+struct P {
+    public x :: int,
+    public method bump() { this.x += 1 }
+}
+
+struct Score {
+    public n :: int,
+    public method add(k :: int) { this.n += k }
+}
+
+struct Game {
+    public players :: P[],
+    public score :: Score,
+
+    public method size() returns int { return @length(this.players) }
+    public method play() {
+        each p in ^this.players {
+            p.x += this.size()
+            p.bump()
+            this.score.add(p.x)
+        }
+    }
+}
+
+entry function main() {
+    var g is $Game { players is [$P { x is 1 }, $P { x is 2 }], score is $Score { n is 0 } }
+    g.play()
+    @print("{g.players[0].x} {g.players[1].x} {g.score.n}\n")
+    each p in ^g.players {
+        p.x is g.size()
+        g.score.add(1)
+    }
+    # The borrow ends with the loop.
+    g.play()
+    @print("{g.players[0].x} {g.players[1].x} {g.score.n}\n")
+}

@@ -87,7 +87,6 @@ pub fn statement(l: *Lowering, stmt: ast.Stmt) Error!bool {
             } else if (try effect(l, action) == null) return false;
         },
         .Lift => |lift| return try effect(l, lift.value) != null,
-        .Assert => |a| return try assert(l, a.condition, a.message, a.location) != null,
         .FunctionDecl, .ZigDecl, .EnumDecl, .GroupDecl, .Import => unreachable,
     }
     return true;
@@ -114,8 +113,10 @@ fn varDecl(l: *Lowering, stmt: ast.Stmt, name: ast.Token, initializer: ?*ast.Exp
         if (init.data == .Array and init.data.Array.len == 0 and ty == .Array) break :blk try defaultArray(l, ty, target.slot);
         break :blk try l.exprAs(init, ty) orelse return false;
     } else try defaultValue(l, ty, target.slot);
-    // B: a value another binding holds is copied, never shared.
-    const copy = if (initializer) |init| l.mustCopy(init, ty) else false;
+    // B: a value another binding holds is copied, never shared, except an
+    // `each` element whose copy nothing in the loop could tell from it.
+    const shared = l.g.semantic.elements.isShared(stmt.base.id);
+    const copy = if (initializer) |init| !shared and l.mustCopy(init, ty) else false;
 
     if (target.global) {
         try l.declareGlobalStorage(target, name.lexeme, value, copy);
@@ -142,10 +143,14 @@ fn defaultArray(l: *Lowering, ty: HIRType, info: ?*const ast.TypeInfo) Error!Val
 }
 
 /// What each innermost element of the fixed array `ty` starts as, or null
-/// where zeroed storage already is that.
+/// where zeroed storage already is that, or where a length of zero leaves no
+/// element to fill, whose type then needs no default.
 pub fn fixedFill(l: *Lowering, ty: HIRType) Error!?ValueId {
     var element = ty;
-    while (element == .Array and element.Array.size != null) element = element.Array.element.*;
+    while (element == .Array) : (element = element.Array.element.*) {
+        const size = element.Array.size orelse break;
+        if (size == 0) return null;
+    }
     return if (zeroIsDefault(l, element)) null else try defaultValue(l, element, null);
 }
 

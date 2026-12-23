@@ -7,14 +7,14 @@
 #   float fields.
 
 struct Particle {
-    pub x :: int
+    public x :: int
 }
 
 struct Neutron {
-    pub x_pos :: float
-    pub y_pos :: float
-    pub skew :: float
-    pub radius :: float
+    public x_pos :: float
+    public y_pos :: float
+    public skew :: float
+    public radius :: float
 
     public function new(x :: float, y :: float) returns Neutron {
         return $Neutron {

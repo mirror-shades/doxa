@@ -1,0 +1,4 @@
+# A default does not make a parameter of the entry function allowed, nor does
+# a call that passes it.
+entry function first(x :: int is 5) { @print("{x}\n") }
+first(3)

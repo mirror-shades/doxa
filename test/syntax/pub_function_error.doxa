@@ -1,0 +1,7 @@
+pub function f() returns int {
+    return 1
+}
+
+entry function main() {
+    @print("{f()}\n")
+}

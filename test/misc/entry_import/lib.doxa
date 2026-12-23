@@ -1,0 +1,3 @@
+# Its entry function runs only when this is the entry file.
+entry function libmain() { @print("lib\n") }
+public function touch() { }

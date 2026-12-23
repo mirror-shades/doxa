@@ -1,0 +1,19 @@
+# A const struct stays as it was declared: no field of it is assigned, at any
+# depth, from any scope.
+struct Inner { public z :: int }
+struct Outer { public x :: int, public inner :: Inner }
+
+const top is $Outer { x is 1, inner is $Inner { z is 1 } }
+
+function fromFunction() {
+    top.x is 9
+}
+
+entry function main() {
+    const local is $Outer { x is 1, inner is $Inner { z is 1 } }
+    local.x is 2
+    local.x += 1
+    local.inner.z is 5
+    fromFunction()
+    @print("{local.x} {top.x}\n")
+}

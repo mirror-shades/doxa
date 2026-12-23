@@ -1,0 +1,22 @@
+# `@assert` goes wherever another intrinsic call does, not only on a line of
+# its own.
+function check(n :: int) returns int {
+    defer @assert(n > 0, "deferred")
+    if n > 1 then @assert(n > 1)
+    if n > 5 then @print("big\n") else @assert(n <= 5, "else")
+    match n {
+        1 then @assert(n == 1)
+        else @assert(n != 1, "arm")
+    }
+    (n > 0).@assert("postfix")
+    @assert(
+        n > 0,
+        "over several lines",
+    )
+    return n
+}
+
+entry function main() {
+    @print("{check(1)} {check(3)}\n")
+    if check(2) == 2 then @assert(1 > check(4), "after then")
+}

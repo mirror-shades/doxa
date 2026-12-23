@@ -23,15 +23,26 @@ pub fn writeVariant(out: *std.Io.Writer, desc: *const abi.EnumDesc, variant: i64
     try out.print(".{s}", .{std.mem.span(name)});
 }
 
+/// The registered box type `val` belongs to, and the member of it `val` holds.
+fn boxedMember(val: *const DoxaValue) ?struct { *const BoxDesc, u32 } {
+    if (!DoxaBoxMeta.isBoxed(val.reserved)) return null;
+    const box_id = DoxaBoxMeta.boxId(val.reserved);
+    if (box_id >= box_registry.len) return null;
+    const member = DoxaBoxMeta.memberIndex(val.reserved);
+    if (member >= box_registry[box_id].member_count) return null;
+    return .{ box_registry[box_id], member };
+}
+
+/// The enum a boxed value is, or a boxed array holds; null for any other.
+pub fn boxedEnumDesc(val: *const DoxaValue) ?*const abi.EnumDesc {
+    const desc, const member = boxedMember(val) orelse return null;
+    return desc.member_enums[member];
+}
+
 /// Write a boxed enum as `Type.Variant`, naming it through the box registry.
 /// False when the box names no enum member the registry knows.
 pub fn writeBoxedEnum(out: *std.Io.Writer, val: *const DoxaValue) !bool {
-    if (!DoxaBoxMeta.isBoxed(val.reserved)) return false;
-    const box_id = DoxaBoxMeta.boxId(val.reserved);
-    if (box_id >= box_registry.len) return false;
-    const desc = box_registry[box_id];
-    const member = DoxaBoxMeta.memberIndex(val.reserved);
-    if (member >= desc.member_count) return false;
+    const desc, const member = boxedMember(val) orelse return false;
     const type_name = desc.member_names[member] orelse return false;
     const enum_desc = desc.member_enums[member] orelse return false;
     const variant: u64 = @bitCast(val.payload_bits);

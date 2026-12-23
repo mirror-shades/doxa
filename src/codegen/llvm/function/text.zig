@@ -50,7 +50,7 @@ pub fn toString(self: *FunctionEmitter, arena: []const u8, operand: ValueId) Err
         .Array => |a| if (a.size != null)
             self.e.faultf("renders a fixed array; the generator converts it first", .{})
         else
-            self.stringCall("doxa_array_to_string", "ptr {s}, ptr {s}", .{ arena, v }),
+            self.stringCall("doxa_array_to_string", "ptr {s}, ptr {s}, ptr {s}", .{ arena, v, try self.e.shownEnum(a.element.*) }),
         .Union, .Group => self.stringCall("doxa_value_to_string", "ptr {s}, ptr {s}", .{ arena, try self.spillValue(v) }),
         .Function => self.e.stringConstant("<function>"),
         .Unknown, .Poison => unreachable,

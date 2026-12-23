@@ -933,8 +933,10 @@ pub fn unifyTypesExpr(self: *SemanticAnalyzer, expected: *const ast.TypeInfo, ac
                 // An array literal was typed by its context above; an array
                 // value keeps its elements' type. Converting each would be a
                 // new array, so `int[]` is no more a `float[]` than an `int`
-                // variable is a `float`.
-                if (e.base != a.base and isNumeric(e.base) and isNumeric(a.base)) {
+                // variable is a `float`, and an array of a group's member is
+                // not an array of the group. Nested arrays recurse to the
+                // elements that differ.
+                if (e.base != .Array or a.base != .Array) {
                     self.reporter.reportCompileError(
                         span.location,
                         ErrorCode.TYPE_MISMATCH,
@@ -1019,10 +1021,6 @@ fn widenLiteral(self: *SemanticAnalyzer, expr: *ast.Expr, value: f64) void {
         else => return,
     }
     if (self.type_cache.get(expr.base.id)) |cached| cached.base = .Float;
-}
-
-fn isNumeric(base: ast.Type) bool {
-    return base == .Int or base == .Float or base == .Byte;
 }
 
 fn unionLabel(self: *SemanticAnalyzer, union_type: *const ast.UnionType) ![]u8 {

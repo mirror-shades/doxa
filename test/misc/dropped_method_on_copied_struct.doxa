@@ -31,7 +31,7 @@ entry function main() {
 
     # Void: the mutation never landed when the call was dropped. Read back
     # through the same name so the assertion does not depend on aliasing.
-    const alsoCopied is original
+    var alsoCopied is original
     alsoCopied.bump(5)
     @print("after bump {alsoCopied.get()}\n")
 

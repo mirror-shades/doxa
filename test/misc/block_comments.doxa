@@ -1,0 +1,19 @@
+## A block comment runs to the next pair of hashes. ##
+##
+# TITLE
+##
+###
+# RAGGED TITLE
+###
+####
+##
+A "quote, a {brace and # a hash are only text here:
+@print("not run\n")
+##
+entry function main() {
+    var x is 1 ## between tokens ## + 2 # a line comment: ## opens no block
+    @print("## {x} ##\n") ## after a statement ##
+    var y is 4 ## over
+    a line end ##
+    @print("{y}\n")
+}

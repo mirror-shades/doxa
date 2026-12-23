@@ -234,67 +234,7 @@ fn parseStatementBody(self: *Parser) ErrorList!ast.Stmt {
         else
             try parseExpressionStmt(self),
         .ENUM_KEYWORD => declaration_parser.parseEnumDecl(self),
-        .ASSERT => try parseAssertStmt(self),
         else => try parseExpressionStmt(self),
-    };
-}
-
-pub fn parseAssertStmt(self: *Parser) ErrorList!ast.Stmt {
-    if (self.peek().type != .ASSERT) {
-        return error.UnexpectedToken;
-    }
-
-    const assert_token = self.peek();
-    const location = Location{
-        .file = self.current_file,
-        .file_uri = self.current_file_uri,
-        .range = .{
-            .start_line = @intCast(assert_token.line),
-            .start_col = assert_token.column,
-            .end_line = @intCast(assert_token.line),
-            .end_col = assert_token.column + assert_token.lexeme.len,
-        },
-    };
-
-    self.advance();
-
-    if (self.peek().type != .LEFT_PAREN) {
-        return error.ExpectedLeftParen;
-    }
-    self.advance();
-
-    const condition = try expression_parser.parseExpression(self);
-    if (condition == null) {
-        return error.ExpectedExpression;
-    }
-
-    var message: ?*ast.Expr = null;
-    if (self.peek().type == .COMMA) {
-        self.advance();
-
-        message = try expression_parser.parseExpression(self);
-        if (message == null) {
-            return error.ExpectedExpression;
-        }
-    }
-
-    if (self.peek().type != .RIGHT_PAREN) {
-        return error.ExpectedRightParen;
-    }
-    self.advance();
-
-    return ast.Stmt{
-        .base = .{
-            .id = ast.generateNodeId(),
-            .span = ast.SourceSpan.fromToken(assert_token),
-        },
-        .data = .{
-            .Assert = .{
-                .condition = condition.?,
-                .location = location,
-                .message = message,
-            },
-        },
     };
 }
 

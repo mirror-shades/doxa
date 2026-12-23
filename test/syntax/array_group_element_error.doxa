@@ -1,0 +1,22 @@
+# A value of `E` is a `G`, but an array of `E` is not an array of `G`: an array
+# value's elements are never converted. A literal is typed by its context.
+enum E { A, B }
+enum X { C }
+group G { E, X }
+struct Holder { public items :: G[] }
+
+function count(items :: G[]) returns int { return @length(items) }
+
+entry function main() {
+    var es :: E[] is [E.A]
+    var fine :: G[] is [E.A, X.C]
+    var rows :: G[][] is [fine]
+    var declared :: G[] is es
+    fine is es
+    count(es)?
+    var held is $Holder { items is es }
+    @push(rows, es)
+    var fixed :: E[2] is [E.A, E.B]
+    var fixed_group :: G[2] is fixed
+    @print("{@length(declared)} {@length(held.items)} {@length(fixed_group)}\n")
+}

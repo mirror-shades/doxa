@@ -86,6 +86,29 @@ fn parseArguments(self: *Parser) ErrorList![]*ast.Expr {
 
 fn internalCall(self: *Parser, method_tok: token.Token, receiver: *ast.Expr, arguments: []*ast.Expr) ErrorList!*ast.Expr {
     const call = try self.allocator.create(ast.Expr);
+    // `@assert` has a node of its own. One given too many arguments stays a
+    // call, whose argument count analysis reports.
+    if (method_tok.type == .ASSERT and arguments.len <= 1) {
+        call.* = .{
+            .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(method_tok) },
+            .data = .{ .Assert = .{
+                .condition = receiver,
+                .location = .{
+                    .file = self.current_file,
+                    .file_uri = self.current_file_uri,
+                    .range = .{
+                        .start_line = @intCast(method_tok.line),
+                        .start_col = method_tok.column,
+                        .end_line = @intCast(method_tok.line),
+                        .end_col = method_tok.column + method_tok.lexeme.len,
+                    },
+                },
+                .message = if (arguments.len == 1) arguments[0] else null,
+            } },
+        };
+        self.allocator.free(arguments);
+        return call;
+    }
     call.* = .{
         .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(method_tok) },
         .data = .{ .InternalCall = .{

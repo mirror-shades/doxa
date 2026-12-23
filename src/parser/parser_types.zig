@@ -401,6 +401,20 @@ pub const Parser = struct {
         return error.ExpectedIdentifier;
     }
 
+    /// `pub` is an ordinary name, so one written as a modifier would fail at
+    /// the token after it. A word following it on its line can only mean that.
+    pub fn rejectPubModifier(self: *Parser) ErrorList!void {
+        const name = self.peek();
+        if (name.type != .IDENTIFIER or !std.mem.eql(u8, name.lexeme, "pub")) return;
+        if (self.current + 1 >= self.tokens.len) return;
+        switch (self.tokens[self.current + 1].type) {
+            .IDENTIFIER, .FUNCTION, .METHOD, .CONST, .VAR, .STRUCT_KEYWORD, .ENUM_KEYWORD, .GROUP_KEYWORD, .ENTRY, .IMPORT, .MODULE => {},
+            else => return,
+        }
+        self.reporter.reportCompileError(self.locationOf(name), ErrorCode.SYNTAX_ERROR, "'pub' is not a modifier; write 'public'", .{});
+        return error.UnexpectedToken;
+    }
+
     /// The statement-ending tokens: a newline (consumed with any that follow),
     /// a closing brace, or the end of input.
     pub const statement_end = [_]token.TokenType{ .NEWLINE, .RIGHT_BRACE, .EOF };
@@ -491,6 +505,7 @@ pub const Parser = struct {
             var is_public = false;
             var is_entry = false;
 
+            try self.rejectPubModifier();
             if (self.peek().type == .PUBLIC) {
                 is_public = true;
                 self.advance();
@@ -532,7 +547,14 @@ pub const Parser = struct {
                     var func = try declaration_parser.parseFunctionDecl(self);
                     func.data.FunctionDecl.is_public = is_public;
                     func.data.FunctionDecl.is_entry = is_entry;
-                    if (is_entry) self.entry_point_name = func.data.FunctionDecl.name.lexeme;
+                    if (is_entry) {
+                        self.entry_point_name = func.data.FunctionDecl.name.lexeme;
+                        // The program's start calls it, with nothing to pass.
+                        const params = func.data.FunctionDecl.params;
+                        if (params.len > 0) {
+                            self.reporter.reportCompileError(self.locationOf(params[0].name), ErrorCode.INVALID_FUNCTION_TYPE, "entry function '{s}' cannot take parameters: the program starts by calling it with no arguments", .{func.data.FunctionDecl.name.lexeme});
+                        }
+                    }
                     try statements.append(func);
                 },
                 .IMPORT => {
@@ -585,18 +607,6 @@ pub const Parser = struct {
                     try statements.append(group_decl);
                 },
                 .IF, .WHILE, .RETURN, .LEFT_BRACE, .EACH, .DEFER => {
-                    if (is_entry) {
-                        return error.MisplacedEntryPoint;
-                    }
-                    if (is_public) {
-                        return error.MisplacedPublicModifier;
-                    }
-                    const parsed_stmt = try statement_parser.parseStatement(self);
-                    if (!(parsed_stmt.data == .Expression and parsed_stmt.data.Expression == null)) {
-                        try statements.append(parsed_stmt);
-                    }
-                },
-                .ASSERT => {
                     if (is_entry) {
                         return error.MisplacedEntryPoint;
                     }

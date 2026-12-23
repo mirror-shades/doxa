@@ -23,6 +23,7 @@ test {
     _ = @import("src/analysis/consteval.zig");
     _ = @import("src/analysis/semantic/helpers.zig");
     _ = @import("src/common/type_spelling.zig");
+    _ = @import("src/runtime/arrays.zig");
     _ = @import("src/runtime/scope_arena.zig");
     _ = @import("src/runtime/clone.zig");
     _ = @import("src/runtime/fault.zig");

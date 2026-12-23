@@ -3,7 +3,7 @@ import LinkedList from "../examples/list.doxa"
 
 
 public entry function main() {
-    const list is LinkedList.new()
+    var list is LinkedList.new()
 
     list.rewind()
     list.get()? # nothing

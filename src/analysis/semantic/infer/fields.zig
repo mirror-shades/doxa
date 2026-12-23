@@ -203,13 +203,13 @@ pub fn fieldAssignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast
     const field_assign = expr.data.FieldAssignment;
     try borrows.check(self, field_assign.object, expr, .write);
     const object_type = try infer_type.inferTypeFromExpr(self, field_assign.object);
-    try effects.write(self, field_assign.object);
+    try effects.writeField(self, field_assign.object, field_assign.field.lexeme);
     const value_type = try infer_type.inferTypeFromExpr(self, field_assign.value);
     if (object_type.base == .Error) {
         type_info.* = .{ .base = .Error };
         return;
     }
-    if (access.rejectConstElementWrite(self, field_assign.object, expr)) {
+    if (access.rejectConstFieldWrite(self, field_assign.object, field_assign.field.lexeme, expr)) {
         type_info.base = .Nothing;
         return;
     }

@@ -40,6 +40,7 @@
 
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
+const elements = @import("elements.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 
 /// A parameter of an analyzed signature, or (`index` null) its method's
@@ -144,6 +145,17 @@ fn rootParam(self: *SemanticAnalyzer, path: *const ast.Expr) ?Param {
 /// The body writes through `path`. Call once `path` is analyzed, so its root
 /// has a store target.
 pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr) !void {
+    try elements.write(self, path, null, null);
+    try writeRoot(self, path);
+}
+
+/// The body writes `field` of the struct the analyzed `object` names.
+pub fn writeField(self: *SemanticAnalyzer, object: *const ast.Expr, field: []const u8) !void {
+    try elements.write(self, object, field, null);
+    try writeRoot(self, object);
+}
+
+fn writeRoot(self: *SemanticAnalyzer, path: *const ast.Expr) !void {
     const param = rootParam(self, path) orelse return;
     try self.effects.written.put(self.allocator, param, {});
 }
@@ -152,6 +164,8 @@ pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr) !void {
 /// `signature`: a write if the callee writes through it, and a local the
 /// lowering makes addressable.
 pub fn lend(self: *SemanticAnalyzer, arg: *const ast.Expr, signature: *const ast.FunctionType, index: u32) !void {
+    try elements.replace(self, arg.base.id);
+    try elements.write(self, arg, null, .{ .signature = signature, .index = index });
     if (rootParam(self, arg)) |from| {
         try self.effects.relays.append(self.allocator, .{ .from = from, .to = .{ .signature = signature, .index = index } });
     }
@@ -163,14 +177,16 @@ pub fn lend(self: *SemanticAnalyzer, arg: *const ast.Expr, signature: *const ast
 /// The body calls the method `signature` on the analyzed `receiver`, which it
 /// writes if the method writes its own receiver.
 pub fn receiverCall(self: *SemanticAnalyzer, receiver: *const ast.Expr, signature: *const ast.FunctionType) !void {
+    try elements.write(self, receiver, null, .{ .signature = signature, .index = null });
     const from = rootParam(self, receiver) orelse return;
     try self.effects.relays.append(self.allocator, .{ .from = from, .to = .{ .signature = signature, .index = null } });
 }
 
 /// The body calls `signature`, so it writes every global that body writes.
 pub fn call(self: *SemanticAnalyzer, signature: *const ast.FunctionType) !void {
-    const current = self.effects.current orelse return;
     if (self.effects.zig.contains(signature)) return;
+    try elements.call(self, signature);
+    const current = self.effects.current orelse return;
     try self.effects.relays.append(self.allocator, .{
         .from = .{ .signature = current, .index = globals_index },
         .to = .{ .signature = signature, .index = globals_index },

@@ -1,0 +1,3 @@
+module lib from "entry_params_module.doxa"
+
+entry function main() { lib.go() }

@@ -298,6 +298,19 @@ Split into three independently verifiable tracks.
         `const_element_field_error.doxa`). Passing a variable by value beside
         its own loan is safe, because the value is copied first; `docs/alias.md`
         had called it an error.
+  - [x] Block comments (decided 2026-12-22): written `## ... ##`, in place of
+        `/* ... */`, which is now an error naming the new form
+        (`block_comments.doxa`, `slash_star_comment_error.doxa`).
+  - [x] Const structs (decided 2026-12-22): a `const` struct is constant after
+        its declaration. Assigning a field, at any depth, or calling a method
+        that changes its receiver is `E1015` (`const_struct_write_error.doxa`,
+        `const_struct_method_error.doxa`).
+  - [x] A method that changes its receiver could be called on what an enclosing
+        `each` borrows, and emptied it under the loop. Now `E3006`
+        (`each_borrow_method_error.doxa`).
+  - [x] `^` parameters on methods and struct functions, which the parser had
+        refused (`method_alias_params.doxa`). A method's receiver cannot also be
+        lent to it: `E3006` (`method_alias_receiver_error.doxa`).
   - [x] An array literal in a union context is typed by the union's one array
         member (`helpers.arrayContext`, `union_array_literal.doxa`). With several
         array members it keeps its own type.
@@ -315,7 +328,7 @@ Split into three independently verifiable tracks.
     for one of another type, so they reach the checker and lowering instead
     of stopping at a syntax error. Names `std/` declares (`ZigError`) are
     public, not internals.
-  - Seeds 1 to 9 and 16 to 21 pass (2026-12-22, after the fixes below), at
+  - Seeds 1 to 7 pass on the current tree (2026-12-22, after the fixes below), at
     about 40 seconds each on 4 cores. Adding a fixture reshuffles every seed.
     Any new hit is a beta blocker.
 - [x] Crashes the gate found, each with a regression case in `test/cases.zig`:
@@ -362,7 +375,11 @@ Split into three independently verifiable tracks.
     group that does not hold it (`nothing_in_group_error.doxa`), a `:: nothing`
     annotation read as none (`nothing_annotation_error.doxa`), and a
     parenthesized int literal left an int under a float
-    (`grouped_float_literal.doxa`).
+    (`grouped_float_literal.doxa`). Also a zero-length fixed array of a type
+    without a default (`zero_length_no_default.doxa`).
+  - Reported by hand, and missed by the fuzzer: `@assert` after `then`, `else`,
+    `defer` or in a match arm was an internal error, because only a line of its
+    own parsed as one (`assert_positions.doxa`).
 - [x] Add regression tests for every bug fixed in this phase; remove
       unreferenced/dead fixtures. Every fixture is now named by a test, imported
       by one, or part of the benchmark, build-script or negative corpus.
@@ -470,8 +487,8 @@ malformed/large input does not crash or hang the server.
       limitations explicitly (e.g. macOS dSYM backtrace).
 - [ ] Run all examples and README snippets in CI or archive them with a
       verification note.
-- [ ] Fix or archive `demo/compiler/main.doxa`. It does not compile at
-      `04f787fe` (`E1014` at 36:22, `E5011` at 45:1), and no test covers it.
+- [x] `demo/compiler` is a self-hosting prototype, not a demo. It is not part
+      of the beta and is not expected to compile.
 - [ ] Run docs build in CI and verify no broken links.
 - [x] Confirm `last_diagnostics.log` and `o.bin` are absent from tracked files.
 - [ ] Review scratch `.doxa` files and ignore rules for generated artifacts.
@@ -528,6 +545,4 @@ cross-platform CI, and a tested release candidate.
   headers for unsized const literals and hoisting fixed buffers.
 - Unsupported targets (WASI, big-endian debug info, `.dSYM` backtraces).
 - Warnings for a duplicated match arm and for arms after `else`.
-- Rejecting a write to a `const` struct's own field (`p.x is 1`) or a mutating
-  method call on a `const`. A `const` struct fixes the binding only.
 - New language features of any kind.

@@ -1,0 +1,13 @@
+# An array of an enum shows its variants' names, wherever the array is held.
+enum E { A, B }
+struct Held { public one :: E, public deep :: E[][], public pair :: E[2] }
+
+entry function main() {
+    var es :: E[] is [E.A, E.B]
+    var held is $Held { one is E.B, deep is [[E.A], [E.B]], pair is [E.B, E.A] }
+    var either :: E[] | int is es
+    @print("{es} {held.deep} {held.pair}\n")
+    @print("{held}\n")
+    @print("{either}\n")
+    @print("{@string(es)}\n")
+}

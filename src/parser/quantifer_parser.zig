@@ -29,10 +29,7 @@ fn parseQuantifier(self: *Parser, kind: QuantifierKind) ErrorList!?*ast.Expr {
     }
     self.advance();
 
-    const array_expr = if (self.peek().type == .ARRAY_KEYWORD) blk: {
-        self.advance();
-        break :blk try syntheticArrayExpr(self, bound_variable);
-    } else try expression_parser.parseExpression(self) orelse return error.ExpectedExpression;
+    const array_expr = try expression_parser.parseExpression(self) orelse return error.ExpectedExpression;
 
     if (self.peek().type != .WHERE) {
         array_expr.deinit(self.allocator);
@@ -67,28 +64,6 @@ fn parseQuantifier(self: *Parser, kind: QuantifierKind) ErrorList!?*ast.Expr {
         },
     };
     return quantifier_expr;
-}
-
-fn syntheticArrayExpr(self: *Parser, bound_variable: token.Token) ErrorList!*ast.Expr {
-    const array_expr = try self.allocator.create(ast.Expr);
-    array_expr.* = .{
-        .base = .{
-            .id = ast.generateNodeId(),
-            .span = ast.SourceSpan.fromToken(bound_variable),
-        },
-        .data = .{
-            .Variable = token.Token{
-                .type = .IDENTIFIER,
-                .lexeme = "array",
-                .literal = .{ .nothing = {} },
-                .line = 0,
-                .column = 0,
-                .file = "",
-                .file_uri = "",
-            },
-        },
-    };
-    return array_expr;
 }
 
 /// `in` belongs to `each`, `exists` and `forall`, which parse it themselves.

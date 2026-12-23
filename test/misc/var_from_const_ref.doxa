@@ -10,8 +10,8 @@
 # one that regressed), across int, string, and struct constants.
 
 struct Pair {
-    pub left :: int,
-    pub right :: int,
+    public left :: int,
+    public right :: int,
 }
 
 const WIDTHS is 10

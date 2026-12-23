@@ -94,8 +94,8 @@ pub const SiteStats = struct {
     /// and the bytes the program had asked of them when they were reclaimed.
     peak_held: u64 = 0,
     released: u64 = 0,
-    /// Of `bytes`, those asked of the root arena: what this site made the
-    /// root grow by, never reclaimed (retention, step 13).
+    /// Of `bytes`, those asked of the root arena and not freed since: what
+    /// this site made the root grow by, never reclaimed (retention, step 13).
     rooted: u64 = 0,
 };
 
@@ -106,6 +106,11 @@ var unattributed: SiteStats = .{};
 fn current() *SiteStats {
     const id = doxa_memtrace_site;
     return if (id < site_stats.len) &site_stats[id] else &unattributed;
+}
+
+/// The site now running, for bytes that `ArenaTrace.freed` may take back.
+pub fn currentSite() u32 {
+    return doxa_memtrace_site;
 }
 
 /// What an arena carries in a memtrace build: the site that opened it, and
@@ -146,6 +151,15 @@ pub const ArenaTrace = struct {
         if (self.root) stats.rooted -= bytes;
         stats.live -= bytes;
         if (self.by_site.getPtr(doxa_memtrace_site)) |held| held.* -= bytes;
+    }
+
+    /// `bytes` of `site`'s in this arena went back to the system before it was
+    /// reclaimed: the old buffer of a large array that grew.
+    pub fn freed(self: *ArenaTrace, site: u32, bytes: usize) void {
+        const stats = if (site < site_stats.len) &site_stats[site] else &unattributed;
+        if (self.root) stats.rooted -= bytes;
+        stats.live -= bytes;
+        if (self.by_site.getPtr(site)) |held| held.* -= bytes;
     }
 
     /// The arena gives back everything in it; it held `capacity` bytes.

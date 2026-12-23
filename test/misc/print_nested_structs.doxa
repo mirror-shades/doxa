@@ -1,0 +1,24 @@
+# Printing a struct prints every struct it holds, however deep, so each one
+# keeps the descriptor the printer reads (src/codegen/llvm/layout.zig). The
+# innermost here is all scalars and is reached only through other structs.
+struct Cell { public v :: int, }
+struct Row { public cells :: Cell[], }
+struct Page { public row :: Row, }
+struct Other { public y :: int, }
+struct Holder { public u :: Row | Other, }
+struct Leaf { public n :: int, }
+struct Tree { public leaf :: Leaf, public kids :: Tree[], }
+struct Forest { public trees :: Tree[], }
+
+entry function main() {
+    const row is $Row { cells is [$Cell { v is 1 }, $Cell { v is 2 }] }
+    const page is $Page { row is row }
+    @print("{page}\n")
+    const book is [page]
+    @print("{book}\n")
+    const holder is $Holder { u is row }
+    @print("{holder}\n")
+    const tree is $Tree { leaf is $Leaf { n is 1 }, kids is [$Tree { leaf is $Leaf { n is 2 }, kids is [] }] }
+    const forest is $Forest { trees is [tree] }
+    @print("{forest}\n")
+}

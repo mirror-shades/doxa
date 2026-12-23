@@ -174,7 +174,6 @@ fn inferTypeFromExprUncached(self: *SemanticAnalyzer, expr: *ast.Expr, discarded
         .StructLiteral => try fields.structLiteral(self, expr, type_info),
         .EnumDecl => try aggregates.enumDecl(self, expr, type_info),
         .GroupDecl => try aggregates.groupDecl(self, expr, type_info),
-        .ArrayType => try aggregates.arrayType(self, expr, type_info),
         .Block => try control.blockExpr(self, expr, type_info, discarded),
         .TypeExpr => try aggregates.typeExpr(self, expr, type_info),
         .Cast => try cast.castExpr(self, expr, type_info, discarded),

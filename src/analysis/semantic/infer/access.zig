@@ -12,6 +12,7 @@ const names = @import("../names.zig");
 const Memory = @import("../../../utils/memory.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
+const elements = @import("../elements.zig");
 const infer_type = @import("../infer_type.zig");
 const SemanticError = infer_type.SemanticError;
 
@@ -200,6 +201,7 @@ pub fn assignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Type
 /// Check a store of `value` (of `value_type`) into the name `variable`
 /// through `store`, the node its store target is keyed by.
 fn checkNameStore(self: *SemanticAnalyzer, store: *const ast.Expr, name: ast.Token, variable: *const Memory.Variable, value_type: *ast.TypeInfo, value: *ast.Expr) SemanticError!void {
+    try elements.replace(self, store.base.id);
     // A store into a union `^` parameter keeps its member only
     // through a narrowing of it to one member: un-narrowed, or
     // narrowed to a smaller union, it may store another.
@@ -266,8 +268,8 @@ pub fn compoundAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.
             if (array_type.array_type) |element| try helpers.unifyElement(self, try type_ops.writtenForm(self, element), value_type, compound.operation, location);
         },
         .FieldAccess => |fa| {
-            try effects.write(self, fa.object);
-            if (rejectConstElementWrite(self, fa.object, expr)) return;
+            try effects.writeField(self, fa.object, fa.field.lexeme);
+            if (rejectConstFieldWrite(self, fa.object, fa.field.lexeme, expr)) return;
             try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, current), value_type, compound.operation, location);
         },
         else => unreachable,
@@ -330,16 +332,42 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     type_info.* = .{ .base = .Nothing };
 }
 
-/// Reject a write to a field of an element (`ps[0].x is 1`) when the array is
-/// immutable: the element is part of it.
-pub fn rejectConstElementWrite(self: *SemanticAnalyzer, object: *const ast.Expr, at: *const ast.Expr) bool {
-    var step = object;
-    while (true) switch (step.data) {
-        .Index => return rejectConstIndexWrite(self, step, at),
-        .Grouping => |g| step = g orelse return false,
-        .FieldAccess => |fa| step = fa.object,
-        else => return false,
-    };
+/// Reject a write to a field of `object` when a `const` holds it: a struct a
+/// `const` names, one inside it, or an element of a const array.
+pub fn rejectConstFieldWrite(self: *SemanticAnalyzer, object: *const ast.Expr, field: []const u8, at: *const ast.Expr) bool {
+    const name = constRoot(self, object) orelse return false;
+    self.reporter.reportCompileError(
+        getLocationFromBase(at.base),
+        ErrorCode.INVALID_ASSIGNMENT_TARGET,
+        "Cannot assign to field '{s}' of immutable '{s}'",
+        .{ field, name },
+    );
+    self.fatal_error = true;
+    return true;
+}
+
+/// The `const` an analyzed path is rooted at, beneath its indexing, field
+/// accesses and groupings; null when the root is anything else.
+pub fn constRoot(self: *SemanticAnalyzer, path: *const ast.Expr) ?[]const u8 {
+    var at = path;
+    while (true) {
+        // A name, or a namespace's global, which is itself a root.
+        if (self.getStoreTarget(at.base.id)) |target| {
+            const storage = self.memory.scope_manager.value_storage.get(target.storage) orelse return null;
+            if (!storage.constant) return null;
+            return switch (at.data) {
+                .Variable => |name| name.lexeme,
+                .FieldAccess => |fa| fa.field.lexeme,
+                else => null,
+            };
+        }
+        at = switch (at.data) {
+            .Index => |idx| idx.array,
+            .FieldAccess => |fa| fa.object,
+            .Grouping => |g| g orelse return null,
+            else => return null,
+        };
+    }
 }
 
 fn rejectConstIndexWrite(self: *SemanticAnalyzer, array: *const ast.Expr, at: *const ast.Expr) bool {

@@ -1,0 +1,6 @@
+# Only the entry file's entry function runs, whichever file sorts first.
+module lib from "./lib.doxa"
+entry function main() {
+    lib.touch()
+    @print("main\n")
+}

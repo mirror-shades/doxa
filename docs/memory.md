@@ -75,7 +75,7 @@ Aliases can be chained — `levelOne(^x)` calls `levelTwo(^x)` — passing the a
 
 ## Native Runtime Model
 
-The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded.
+The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded. An array buffer of 1 MiB or more is the exception to arena allocation: it gets pages of its own, still owned by its scope, which go back to the OS when the array outgrows them or the scope is reset or exits.
 
 Loop bodies have two logical lifetimes: a loop scope for state that persists between iterations and a body scope for iteration-local values. The body arena is entered once, reset at each iteration boundary, and exited once when the loop ends. `continue` resets the body before continuing; `break` exits both scopes; `return` unwinds all active scopes after preparing any escaping result.
 
@@ -186,7 +186,7 @@ members (`--instrument=memcheck,memtrace`); it is a diagnostic build too.
 - **Memory safe:** No dangling pointers, no use-after-free, no leaks by construction
 
 ### Trade-offs
-- **Memory usage:** Arenas hold all memory until scope exit (no incremental free)
+- **Memory usage:** Arenas hold all memory until scope exit (no incremental free, except the old buffer of a large array that grows)
 - **No heap compaction:** Memory fragmentation within arenas
 - **Scope lifetime:** Objects can't outlive their allocating scope
 - **Deep copy cost:** Return values are copied between scopes
@@ -195,7 +195,7 @@ members (`--instrument=memcheck,memtrace`); it is a diagnostic build too.
 
 | Issue | Rationale |
 |-------|-----------|
-| **Arena buffer accumulation on resize** — When an array grows, the old buffer is abandoned in the arena. Repeated resizes accumulate dead buffers. | All buffers bulk-freed on scope exit in O(1). |
+| **Arena buffer accumulation on resize** — When an array grows, a buffer under 1 MiB is abandoned in the arena, so repeated resizes accumulate dead buffers. A larger one goes back to the OS at once. | The abandoned buffers of an array total less than 1 MiB, bulk-freed on scope exit. |
 | **A described struct carries a two-word header** — its descriptor and its owning arena, just before its fields, as an array header carries its arena. A scalar-only struct that is never reflected and never crosses a container/union/signature boundary has no descriptor and no header, and is cloned with a typed word copy (B2/B3-lite). | Needed for `@string(struct)`, descriptor-backed recursive cloning, and placing a field's string or box in the struct's own arena. 16 bytes per described struct, reclaimed with its arena; there is no global registry. |
 | **Empty array literals require an element type** — `var x is []` is a compile error (E6019); the element type must come from an annotation (`var x :: int[] is []`) or surrounding context (`x = []`, `foo([])`, `return []`). | An unannotated empty literal has no element type to infer, so it would otherwise carry tag 255 and be treated as struct pointers by the runtime. |
 

@@ -1,10 +1,10 @@
 module std from @std()
 
-/* Minimal WebSocket echo server.
+## Minimal WebSocket echo server.
 
    Run it with `doxa run demo/ws/echo.doxa`, open demo/ws/index.html in a
    browser, and every text or binary message you send comes back as an echo.
-   The server binds a fixed loopback port so the page can hard-code the URL. */
+   The server binds a fixed loopback port so the page can hard-code the URL. ##
 
 const port is 8765
 

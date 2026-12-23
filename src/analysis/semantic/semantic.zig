@@ -43,6 +43,7 @@ const ModuleLoader = @import("../../module/loader.zig").ModuleLoader;
 const resolution = @import("resolution.zig");
 const borrows = @import("borrows.zig");
 const effects = @import("effects.zig");
+const elements = @import("elements.zig");
 const Resolution = resolution.Resolution;
 
 /// A struct method's analyzer-level description. A private method is
@@ -105,6 +106,20 @@ pub const ParamRef = struct {
     index: u32,
 };
 
+/// A call to `method` on a receiver nothing may change there. An error if the
+/// method writes its receiver, which is known once every body is analyzed.
+pub const GuardedReceiver = struct {
+    signature: *const ast.FunctionType,
+    method: []const u8,
+    location: Location,
+    guard: union(enum) {
+        /// What the `const` of this name holds.
+        constant: []const u8,
+        /// A path overlapping `source`, which an enclosing `each` borrows.
+        borrow: struct { receiver: *ast.Expr, source: *ast.Expr },
+    },
+};
+
 /// A member-typed variable lent to a union `^` parameter. Sound only if the
 /// callee never stores another member into it, which is known once every
 /// body is analyzed (`settleMemberLoans`).
@@ -149,6 +164,10 @@ pub const SemanticAnalyzer = struct {
     member_mutators: std.AutoHashMap(ParamRef, void),
     member_relays: std.ArrayListUnmanaged(struct { from: ParamRef, to: ParamRef }) = .empty,
     member_loans: std.ArrayListUnmanaged(MemberLoan) = .empty,
+    /// The method calls on what a `const` holds or an `each` borrows, judged
+    /// once it is known which methods write their receiver
+    /// (`settleGuardedReceivers`).
+    guarded_receivers: std.ArrayListUnmanaged(GuardedReceiver) = .empty,
     /// The `each ... in ^path` borrows live where the analysis is, innermost
     /// last (`borrows.zig`).
     borrows: std.ArrayListUnmanaged(borrows.Borrow) = .empty,
@@ -159,6 +178,9 @@ pub const SemanticAnalyzer = struct {
     /// What each body does to the storage it is handed: the parameters it
     /// writes through and the locals it lends (`effects.zig`).
     effects: effects.Effects = .{},
+    /// The plain `each` loops that need not copy their elements
+    /// (`elements.zig`).
+    elements: elements.Elements = .{},
     /// The union `^` parameters of the body being analyzed, by storage.
     union_alias_params: std.AutoHashMap(u32, ParamRef),
     custom_types: graph_mod.TypeRefHashMap(CustomTypeInfo),
@@ -229,6 +251,7 @@ pub const SemanticAnalyzer = struct {
     pub const groupVariantMember = patterns.groupVariantMember;
     pub const enumDeclares = patterns.enumDeclares;
     pub const checkFreshName = names.checkFreshName;
+    pub const reportDuplicateVariable = names.reportDuplicateVariable;
     pub const checkReturnValue = returns.checkReturnValue;
     pub const checkBareReturn = returns.checkBareReturn;
 
@@ -278,10 +301,12 @@ pub const SemanticAnalyzer = struct {
         self.member_mutators.deinit();
         self.member_relays.deinit(self.allocator);
         self.member_loans.deinit(self.allocator);
+        self.guarded_receivers.deinit(self.allocator);
         self.borrows.deinit(self.allocator);
         self.union_alias_params.deinit();
         self.checked_signatures.deinit();
         self.effects.deinit(self.allocator);
+        self.elements.deinit(self.allocator);
         self.bare_variants.deinit(self.allocator);
         self.incomplete.deinit(self.allocator);
         self.custom_types.deinit();

@@ -14,6 +14,7 @@ const graph_mod = @import("../../module/graph.zig");
 const ModuleRecord = graph_mod.ModuleRecord;
 const ModuleId = graph_mod.ModuleId;
 const effects = @import("effects.zig");
+const borrows = @import("borrows.zig");
 const Types = @import("../../types/types.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const Enclosing = SemanticAnalyzer.Enclosing;
@@ -54,10 +55,31 @@ pub fn analyzeProgram(self: *SemanticAnalyzer) ErrorList!void {
     }
     try settleMemberLoans(self);
     try self.effects.settle(self.allocator, &self.checked_signatures);
+    self.elements.settle(&self.effects, &self.checked_signatures);
+    try settleGuardedReceivers(self);
     if (self.fatal_error) return error.SemanticError;
 
     try reportUnused(self, entry_scope);
     reportUnusedImports(self);
+}
+
+/// The effects are settled: a method that writes its receiver, itself or
+/// through another call, cannot be called on what a `const` holds, or on what
+/// an enclosing `each` borrows.
+fn settleGuardedReceivers(self: *SemanticAnalyzer) ErrorList!void {
+    for (self.guarded_receivers.items) |call| {
+        if (!self.effects.written.contains(.{ .signature = call.signature, .index = null })) continue;
+        switch (call.guard) {
+            .constant => |name| self.reporter.reportCompileError(
+                call.location,
+                ErrorCode.INVALID_ASSIGNMENT_TARGET,
+                "Cannot call '{s}' on immutable '{s}': the method changes its receiver; copy it into a `var` first",
+                .{ call.method, name },
+            ),
+            .borrow => |borrow| try borrows.reportReceiver(self, call.method, borrow.receiver, borrow.source, call.location),
+        }
+        self.fatal_error = true;
+    }
 }
 
 /// Every body is analyzed, so whether a union `^` parameter preserves its

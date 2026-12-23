@@ -24,7 +24,7 @@ A `const` binding can hold an array literal.
 const medals is ["gold", "silver", "bronze"]
 ```
 
-The elements of a `const` array are read-only. `medals[0] is "tin"` is a compile error (E1015), and so is a write through nested indexing such as `grid[0][1] is 5` or to an element's field such as `points[0].x is 5`. A `const` cannot be lent with `^` or resized either. An array held in a `const` struct is read-only in the same way, though the struct's own fields can still be assigned. A `var` initialised from a `const` array gets its own dynamic copy, which can be changed and grown freely.
+The elements of a `const` array are read-only. `medals[0] is "tin"` is a compile error (E1015), and so is a write through nested indexing such as `grid[0][1] is 5` or to an element's field such as `points[0].x is 5`. A `const` cannot be lent with `^` or resized either. An array held in a [`const` struct](struct.md#constant-structs) is read-only in the same way. A `var` initialised from a `const` array gets its own dynamic copy, which can be changed and grown freely.
 
 ### Storage kinds
 
@@ -76,6 +76,21 @@ var dyn_arr is [1, 2, 3]
 var fixed_arr :: int[3] is dyn_arr
 const snapshot is fixed_arr
 fixed_arr[0] is 9 # dyn_arr[0] and snapshot[0] are still 1
+```
+
+### Concatenation
+
+`a + b` is a new dynamic array holding the elements of `a` and then those of `b`; `a += b` stores it back into `a`. Both sides must have the same element type, though either may be fixed. The elements of an array value are never converted, by `+` or by an assignment, so `int[] + byte[]` is a compile error (`E1003`).
+
+An array literal takes its element type from the array beside it, and each of its elements is checked against that type. Two literals must agree on their own unless an annotation types them both.
+
+```doxa
+var floats :: float[] is [1.5]
+var ints :: int[] is [1, 2]
+floats + [1, 2]                       # [1.5, 1.0, 2.0]
+floats + ints                         # error: float[] and int[]
+[1] + [2.5]                           # error: int[] and float[]
+var both :: float[] is [1] + [2.5]    # [1.0, 2.5]
 ```
 
 ### Performance

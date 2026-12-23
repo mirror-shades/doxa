@@ -19,6 +19,8 @@ fn clampMin(a: u64, b: u64) u64 {
     return if (a < b) b else a;
 }
 
+/// Give `hdr` room for `required_len` elements, moving them to a bigger buffer
+/// when it has none. Slots past `hdr.len` are not initialized.
 fn ensureArrayCapacity(hdr: *ArrayHeader, required_len: u64) bool {
     if (required_len <= hdr.cap) return true;
     const new_cap = scope_arena.grownCapacity(hdr.cap, required_len);
@@ -28,64 +30,46 @@ fn ensureArrayCapacity(hdr: *ArrayHeader, required_len: u64) bool {
         return true;
     }
 
-    if (hdr.elem_size == 8) {
-        const new_slice = scope_arena.allocSlice(hdr.scope, i64, @intCast(new_cap));
-        @memset(new_slice, 0);
-
-        if (hdr.data) |old_data| {
-            const old_slice_ptr: [*]i64 = @ptrCast(@alignCast(old_data));
-            const old_slice = old_slice_ptr[0..@intCast(hdr.cap)];
-            const copy_len: usize = @intCast(@min(hdr.len, hdr.cap));
-            @memcpy(new_slice[0..copy_len], old_slice[0..copy_len]);
-        }
-
-        hdr.data = @ptrCast(new_slice.ptr);
-        hdr.cap = new_cap;
-        return true;
+    const new_bytes = std.math.cast(usize, std.math.mul(u64, hdr.elem_size, new_cap) catch return false) orelse return false;
+    if (hdr.data) |data| {
+        const old = @as([*]u8, @ptrCast(data))[0..@intCast(hdr.elem_size * hdr.cap)];
+        const used: usize = @intCast(hdr.elem_size * hdr.len);
+        hdr.data = scope_arena.growBuffer(hdr.scope, old, used, new_bytes, @returnAddress());
+    } else {
+        hdr.data = scope_arena.allocBuffer(hdr.scope, new_bytes, @returnAddress());
     }
-
-    const new_bytes_u64 = std.math.mul(u64, hdr.elem_size, new_cap) catch return false;
-    const old_bytes_u64 = std.math.mul(u64, hdr.elem_size, hdr.cap) catch return false;
-    if (new_bytes_u64 > std.math.maxInt(usize)) return false;
-    if (old_bytes_u64 > std.math.maxInt(usize)) return false;
-
-    // 8-byte aligned so string elements (16-byte slots) stay aligned.
-    const new_buf = scope_arena.alloc(hdr.scope, @intCast(new_bytes_u64), .fromByteUnits(8), @returnAddress());
-    @memset(new_buf[0..@intCast(new_bytes_u64)], 0);
-
-    if (hdr.data) |old_data| {
-        const old_buf_ptr: [*]u8 = @ptrCast(old_data);
-        const old_buf = old_buf_ptr[0..@intCast(old_bytes_u64)];
-        const used_bytes_u64 = std.math.mul(u64, hdr.elem_size, @min(hdr.len, hdr.cap)) catch 0;
-        const used_bytes: usize = @intCast(@min(used_bytes_u64, new_bytes_u64));
-        @memcpy(new_buf[0..used_bytes], old_buf[0..used_bytes]);
-    }
-
-    hdr.data = @ptrCast(new_buf);
     hdr.cap = new_cap;
     return true;
+}
+
+/// Make element `idx` part of `hdr`, whose buffer has room for it. Elements
+/// skipped between the old end and `idx` read as zero; `idx` itself is the
+/// caller's to store.
+fn extendTo(hdr: *ArrayHeader, idx: u64) void {
+    if (idx < hdr.len) return;
+    if (idx > hdr.len) {
+        if (hdr.data) |data| {
+            const bytes: [*]u8 = @ptrCast(data);
+            @memset(bytes[@intCast(hdr.len * hdr.elem_size)..@intCast(idx * hdr.elem_size)], 0);
+        }
+    }
+    hdr.len = idx + 1;
 }
 
 /// 0=int(i64), 1=byte(u8), 2=float(f64), 3=string(i8*), 4=tetra(u8 lower 2 bits),
 /// 5=nothing, 6=array(*ArrayHeader), 7=struct(ptr), 8=enum(i64 variant index),
 /// 9=value(DoxaValue, a union or group element).
+/// The `init_len` elements are zero; spare room past them is not initialized.
 pub fn arrayNewIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *ArrayHeader {
     const cap = clampMin(init_len, scope_arena.min_capacity);
     const hdr_ptr = scope_arena.create(scope, ArrayHeader);
     const data_bytes: usize = @intCast(elem_size * cap);
     var data_ptr: ?*anyopaque = null;
     if (data_bytes != 0) {
-        if (elem_size == 8) {
-            const slice = scope_arena.allocSlice(scope, i64, @intCast(cap));
-            @memset(slice, 0);
-            data_ptr = @ptrCast(slice.ptr);
-        } else {
-            // Allocate with 8-byte alignment so string elements (16-byte slots)
-            // can be read/written as (ptr, i64) pairs without misalignment.
-            const buf = scope_arena.alloc(scope, data_bytes, .fromByteUnits(8), @returnAddress());
-            @memset(buf[0..data_bytes], 0);
-            data_ptr = @ptrCast(buf);
-        }
+        const buf = scope_arena.allocBuffer(scope, data_bytes, @returnAddress());
+        // A large buffer's pages come zeroed from the system.
+        if (data_bytes < scope_arena.large_buffer_bytes) @memset(buf[0..@intCast(elem_size * init_len)], 0);
+        data_ptr = @ptrCast(buf);
     }
     hdr_ptr.* = ArrayHeader{
         .data = data_ptr,
@@ -286,6 +270,24 @@ pub export fn doxa_array_copy_to_fixed(
     }
 }
 
+test "an array grown past the large size keeps its elements, and a skipped one reads zero" {
+    const scope = scope_arena.enter(scope_arena.root());
+    defer scope_arena.exit(scope);
+    const hdr = arrayNewIn(scope, 8, 0, 0);
+    const n = 4 * scope_arena.large_buffer_bytes / 8;
+    for (0..n) |i| doxa_array_set_i64(hdr, i, @intCast(i + 1));
+    for (0..n) |i| try std.testing.expectEqual(@as(i64, @intCast(i + 1)), doxa_array_get_i64(hdr, i));
+
+    // Stale slots under a shortened length are zeroed when skipped over.
+    doxa_array_clear(hdr);
+    doxa_array_set_i64(hdr, 3, 9);
+    for ([_]i64{ 0, 0, 0, 9 }, 0..) |expected, i| {
+        try std.testing.expectEqual(expected, doxa_array_get_i64(hdr, i));
+    }
+    const fresh = arrayNewIn(scope, 8, 0, n);
+    try std.testing.expectEqual(@as(i64, 0), doxa_array_get_i64(fresh, n - 1));
+}
+
 /// Move element `from` of `h` to `to`: the element stays in `h`'s arena, so
 /// nothing is copied.
 fn moveElement(h: *ArrayHeader, to: u64, from: u64) void {
@@ -361,7 +363,7 @@ pub export fn doxa_array_set_i64(hdr: *ArrayHeader, idx: u64, value: i64) callco
     const needed_len = idx + 1;
     if (!ensureArrayCapacity(hdr, needed_len)) return;
     if (hdr.data == null and hdr.elem_size != 0) return;
-    if (idx >= hdr.len) hdr.len = idx + 1;
+    extendTo(hdr, idx);
     const base: [*]u8 = @ptrCast(hdr.data.?);
     const off: usize = @intCast(idx * hdr.elem_size);
     const p = base + off;
@@ -423,7 +425,7 @@ pub export fn doxa_array_set_str(hdr: *ArrayHeader, idx: u64, str_ptr: ?[*]const
     const needed_len = idx + 1;
     if (!ensureArrayCapacity(hdr, needed_len)) return;
     if (hdr.data == null and hdr.elem_size != 0) return;
-    if (idx >= hdr.len) hdr.len = idx + 1;
+    extendTo(hdr, idx);
     if (hdr.elem_tag != 3) return;
     const base: [*]u8 = @ptrCast(hdr.data.?);
     const off: usize = @intCast(idx * hdr.elem_size);
@@ -450,7 +452,7 @@ pub export fn doxa_array_get_value(hdr: *ArrayHeader, idx: u64, out: *abi.DoxaVa
 pub export fn doxa_array_set_value(hdr: *ArrayHeader, idx: u64, value: *const abi.DoxaValue) callconv(.c) void {
     if (!ensureArrayCapacity(hdr, idx + 1)) return;
     if (hdr.data == null or hdr.elem_tag != VALUE_TAG) return;
-    if (idx >= hdr.len) hdr.len = idx + 1;
+    extendTo(hdr, idx);
     const slots: [*]abi.DoxaValue = @ptrCast(@alignCast(hdr.data.?));
     slots[@intCast(idx)] = value.*;
 }

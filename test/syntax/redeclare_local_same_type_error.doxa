@@ -1,0 +1,9 @@
+# A second declaration of the same type is a duplicate too, not an assignment.
+function f(xs :: int[]) {
+    each x in xs {
+        const y is x
+        const y is x + 1
+        @print("{y}\n")
+    }
+}
+f([1, 2])

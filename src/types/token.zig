@@ -73,11 +73,8 @@ pub const TokenType = enum {
     FORALL, // forall ∀
     FROM, // from import
     AS, // as narrow
-    TO, // to spread
     NOT, // not ¬
     IMPLIES, // →
-    ASYNC, // async
-    AWAIT, // await
     ENTRY, // entry
     RANGE, // to
     RETURNS, // returns
@@ -147,7 +144,6 @@ pub const TokenType = enum {
     STRUCT, // struct
     UNION, // union
     ARRAY, // array
-    ARRAY_KEYWORD, // 'array' keyword
     STRUCT_KEYWORD, // 'struct' keyword
     STRUCT_INSTANCE, // struct instance
     GROUP_KEYWORD, // 'group' keyword

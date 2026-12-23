@@ -10,6 +10,7 @@ const ErrorList = Errors.ErrorList;
 const ErrorCode = Errors.ErrorCode;
 const helpers = @import("helpers.zig");
 const names = @import("names.zig");
+const elements = @import("elements.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
@@ -59,10 +60,11 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                 const prev_initializing = self.current_initializing_var;
                 self.current_initializing_var = decl.name.lexeme;
                 defer self.current_initializing_var = prev_initializing;
-                // A declaration collectDeclarations already bound (a global)
-                // is only type-checked here. Only the current scope is
-                // consulted, so a local declaration may shadow an outer one.
-                if (scope.lookupLocalVariable(decl.name.lexeme) == null) {
+                const at_file_scope = scope == self.moduleScope(self.current_module);
+                // `collectDeclarations` already bound a global, which is only
+                // type-checked here. Nothing binds a local before this, so a
+                // local whose name its scope holds is a duplicate.
+                if (!at_file_scope or scope.lookupLocalVariable(decl.name.lexeme) == null) {
                     const type_info = try ast.TypeInfo.createDefault(self.allocator);
                     errdefer self.allocator.destroy(type_info);
 
@@ -119,27 +121,25 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                     }
                     if (decl.initializer == null) try type_ops.requireDefault(self, type_info, decl.name, location);
 
-                    self.checkFreshName(scope, decl.name);
-                    const binding = if (decl.type_expr == null)
-                        scope.createValueBindingAt(decl.name.lexeme, type_info, !type_info.is_mutable, decl.name)
-                    else
-                        scope.createValueBinding(decl.name.lexeme, type_info, !type_info.is_mutable);
-                    if (binding) |declared| {
-                        declared.recordDeclLocation(decl.name);
-                        names.markUsedByInitializer(declared, decl.initializer);
-                        self.memory.scope_manager.value_storage.get(declared.storage_id).?.comptime_value = comptime_value;
-                        try names.recordFunctionAlias(self, declared.storage_id, decl.initializer, !type_info.is_mutable);
-                    } else |err| {
-                        if (err != error.DuplicateVariableName) return err;
-                        self.reporter.reportCompileError(location, ErrorCode.DUPLICATE_VARIABLE, "Duplicate variable name '{s}' in current scope", .{decl.name.lexeme});
-                        self.fatal_error = true;
+                    if (scope.lookupLocalVariable(decl.name.lexeme) != null) {
+                        self.reportDuplicateVariable(scope, decl.name);
                         continue;
                     }
+                    self.checkFreshName(scope, decl.name);
+                    const declared = if (decl.type_expr == null)
+                        try scope.createValueBindingAt(decl.name.lexeme, type_info, !type_info.is_mutable, decl.name)
+                    else
+                        try scope.createValueBinding(decl.name.lexeme, type_info, !type_info.is_mutable);
+                    declared.recordDeclLocation(decl.name);
+                    names.markUsedByInitializer(declared, decl.initializer);
+                    self.memory.scope_manager.value_storage.get(declared.storage_id).?.comptime_value = comptime_value;
+                    try names.recordFunctionAlias(self, declared.storage_id, decl.initializer, !type_info.is_mutable);
                 }
                 // The declaration stores its binding's type, which an
                 // incomplete array annotation completes from the initializer.
                 const decl_binding = scope.lookupLocalVariable(decl.name.lexeme);
-                try names.recordStoreTarget(self, stmt.base.id, decl_binding, decl_binding, scope == self.moduleScope(self.current_module));
+                try names.recordStoreTarget(self, stmt.base.id, decl_binding, decl_binding, at_file_scope);
+                if (decl.place) if (decl_binding) |element| try elements.lend(self, element.storage_id, decl.initializer.?);
 
                 // Type checking
                 if (decl.initializer) |init_expr| {
@@ -235,7 +235,6 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
             .GroupDecl => |decl| if (self.current_scope != self.moduleScope(self.current_module)) {
                 try declarations.reportNestedDeclaration(self, "Type", decl.name);
             },
-            .Assert => |assertion| _ = try control.checkAssertion(self, assertion.condition, assertion.message),
             .ZigDecl, .Import => {},
         }
     }
@@ -253,7 +252,7 @@ fn hasNoEffect(e: *const ast.Expr) bool {
         .Index => |i| hasNoEffect(i.array) and hasNoEffect(i.index),
         .FieldAccess => |f| hasNoEffect(f.object),
         .Range => |r| hasNoEffect(r.start) and hasNoEffect(r.end),
-        .Array => |elements| for (elements) |x| {
+        .Array => |items| for (items) |x| {
             if (!hasNoEffect(x)) break false;
         } else true,
         .StructLiteral => |l| for (l.fields) |field| {

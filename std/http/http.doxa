@@ -1,13 +1,13 @@
 module zerr from "../zerr/zerr.doxa"
 
-/* The engine lives in `http.zig`: connections are served by Zig tasks and
+## The engine lives in `http.zig`: connections are served by Zig tasks and
    reach this module as finished requests and messages, taken with `poll`.
    The block below is its Doxa surface: plain Zig in the engine, Doxa types
    here. Everything after it is the single-threaded Doxa API over it. A failure
    is a `zerr.ZigError`, named as Zig names it; an outcome, such as a non-2xx
-   status or a connection that ended, is a value. */
+   status or a connection that ended, is a value. ##
 
-/* What one `poll` collected: `kinds[i]` is the event code for `handles[i]`. */
+## What one `poll` collected: `kinds[i]` is the event code for `handles[i]`. ##
 struct Polled {
     public handles :: int[],
     public kinds :: int[],
@@ -127,14 +127,14 @@ zig HTTP {
     }
 }
 
-/* Stream `url`'s body into the file `destination` and return the response
+## Stream `url`'s body into the file `destination` and return the response
    status. A non-2xx status is the server's answer, not a failure: its body is
-   written like any other. */
+   written like any other. ##
 public function downloadUrl(url :: string, destination :: string) returns int | zerr.ZigError {
     return HTTP.downloadUrl(url, destination)
 }
 
-/* `downloadUrl` into the file `url` names, in the working directory. */
+## `downloadUrl` into the file `url` names, in the working directory. ##
 public function download(url :: string) returns int | zerr.ZigError {
     return HTTP.download(url)
 }
@@ -144,8 +144,8 @@ public struct Response {
     raw_headers :: string,
     body_text :: string,
 
-    /* Perform one request. The error arm means no response arrived; a non-2xx
-       status is still a `Response`. */
+    ## Perform one request. The error arm means no response arrived; a non-2xx
+       status is still a `Response`. ##
     public function send(verb :: string, url :: string, req :: Request) returns Response | zerr.ZigError {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
@@ -200,7 +200,7 @@ public struct ServerRequest {
     public body_text :: string,
     raw_headers :: string,
 
-    /* The request `readRequest` reported. It stays available until `respond`. */
+    ## The request `readRequest` reported. It stays available until `respond`. ##
     public function take(connection :: int) returns ServerRequest {
         return $ServerRequest {
             verb is HTTP.requestMethod(connection),
@@ -238,17 +238,17 @@ public struct ServerRequest {
     }
 }
 
-/* Whether a request is waiting on the connection. Returns `1` when one is
+## Whether a request is waiting on the connection. Returns `1` when one is
    (read it with `ServerRequest.take`), `0` when none has arrived yet (retry on the
    next `Readable` event), and a negative status once the connection has ended.
    A request only appears here complete and valid: a malformed or oversized one
    is answered by the library and the connection reports `Closed`. An unknown
-   handle is `ZigError.InvalidHandle`. */
+   handle is `ZigError.InvalidHandle`. ##
 public function readRequest(connection :: int) returns int | zerr.ZigError {
     return HTTP.readRequest(connection)
 }
 
-/* Whether the connection has completed the WebSocket handshake. */
+## Whether the connection has completed the WebSocket handshake. ##
 public function isWebSocket(connection :: int) returns tetra {
     return HTTP.isWebSocket(connection)
 }
@@ -257,9 +257,9 @@ public function keepAlive(connection :: int) returns tetra {
     return HTTP.keepAlive(connection)
 }
 
-/* WebSocket frame kinds. The inline-Zig boundary only carries scalars, so the
+## WebSocket frame kinds. The inline-Zig boundary only carries scalars, so the
    codes crossing it are the RFC 6455 opcodes and `wsOpFromCode`/`wsOpCode`
-   translate to and from this enum. */
+   translate to and from this enum. ##
 public enum WsOp {
     Text,
     Binary,
@@ -268,8 +268,8 @@ public enum WsOp {
     Close,
 }
 
-/* One decoded WebSocket message. Data frames carry their payload; control
-   frames (ping/pong/close) are surfaced so the caller owns the policy. */
+## One decoded WebSocket message. Data frames carry their payload; control
+   frames (ping/pong/close) are surfaced so the caller owns the policy. ##
 public struct Message {
     public op :: WsOp,
     public data :: string,
@@ -291,33 +291,33 @@ function wsOpFromCode(code :: int) returns WsOp {
     return WsOp.Close
 }
 
-/* Accept the pending request's upgrade to a WebSocket (RFC 6455). Call after
+## Accept the pending request's upgrade to a WebSocket (RFC 6455). Call after
    `readRequest`. The handshake is written in the background; `wsSend` may be
-   called at once and its frames follow the handshake. */
+   called at once and its frames follow the handshake. ##
 public function upgradeWebSocket(connection :: int) returns nothing | zerr.ZigError {
     return HTTP.upgradeWebSocket(connection)
 }
 
-/* Queue one WebSocket frame with `data` as its payload. Returns at once: a
+## Queue one WebSocket frame with `data` as its payload. Returns at once: a
    peer that is slow to read never blocks the caller. A peer that falls further
    behind than `Limit.OutboundBytes` is closed with `CloseReason.SlowConsumer`
    and the call returns `ZigError.WriteFailed`. A connection that has ended is
-   `ZigError.Closed`. */
+   `ZigError.Closed`. ##
 public function wsSend(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError {
     return HTTP.wsSend(connection, wsOpCode(op), data)
 }
 
-/* Take the connection's next message. Returns `1` when one is ready (read it
+## Take the connection's next message. Returns `1` when one is ready (read it
    with `wsMessage`), `0` when none is waiting (retry on the next `Readable`
    event), and `2` once the peer has closed. A message the peer broke (the
    protocol or a size limit) is `ZigError.ProtocolError`. Messages arrive
    whole: fragments are reassembled and text is validated before they are
-   surfaced. */
+   surfaced. ##
 public function wsNext(connection :: int) returns int | zerr.ZigError {
     return HTTP.wsNext(connection)
 }
 
-/* The message decoded by the last successful `wsNext`. */
+## The message decoded by the last successful `wsNext`. ##
 public function wsMessage(connection :: int) returns Message {
     return $Message {
         op is wsOpFromCode(HTTP.wsMessageOp(connection)),
@@ -325,23 +325,23 @@ public function wsMessage(connection :: int) returns Message {
     }
 }
 
-/* How many messages are waiting for `wsNext`. The library stops reading from
+## How many messages are waiting for `wsNext`. The library stops reading from
    a connection once `Limit.InboxMessages` are waiting, so this never grows
-   past it. */
+   past it. ##
 public function wsPending(connection :: int) returns int {
     return HTTP.wsPending(connection)
 }
 
-/* Whether messages are waiting for `wsNext`. */
+## Whether messages are waiting for `wsNext`. ##
 public function wsBuffered(connection :: int) returns tetra {
     return HTTP.wsPending(connection) > 0
 }
 
-/* Why a `poll` event fired. `Accepted` is a fresh connection. `Readable` is a
+## Why a `poll` event fired. `Accepted` is a fresh connection. `Readable` is a
    connection with a complete request or message waiting. `Closed` is a
    connection that has ended: it is reported once, after everything else from
    that connection, and `closeReason` says why. The library has already cleaned
-   up; calling `close` afterwards is allowed and does nothing. */
+   up; calling `close` afterwards is allowed and does nothing. ##
 public enum EventKind {
     Accepted,
     Readable,
@@ -354,18 +354,18 @@ function eventKindFromCode(code :: int) returns EventKind {
     return EventKind.Closed
 }
 
-/* One readiness event from `poll`. `handle` is the connection (or listener)
-   handle. */
+## One readiness event from `poll`. `handle` is the connection (or listener)
+   handle. ##
 public struct Event {
     public handle :: int,
     public kind :: EventKind,
 }
 
-/* Wait for events on the listener's connections. Blocks up to `timeout_ms`
+## Wait for events on the listener's connections. Blocks up to `timeout_ms`
    (0 does not wait, negative waits indefinitely) and returns every event that
    is ready. Connections are read in the background whether or not the program
    is polling; `poll` only collects what is finished. An unknown listener is
-   `ZigError.InvalidHandle`. */
+   `ZigError.InvalidHandle`. ##
 public function poll(listener :: int, timeout_ms :: int) returns Event[] | zerr.ZigError {
     const polled is HTTP.poll(listener, timeout_ms) as Polled else {
         return polled
@@ -380,7 +380,7 @@ public function poll(listener :: int, timeout_ms :: int) returns Event[] | zerr.
     return events
 }
 
-/* Why a connection ended. */
+## Why a connection ended. ##
 public enum CloseReason {
     Open,
     PeerClosed,
@@ -417,14 +417,14 @@ function closeReasonFromCode(code :: int) returns CloseReason {
     }
 }
 
-/* Why `connection` ended; `CloseReason.Open` while it has not. Valid from the
+## Why `connection` ended; `CloseReason.Open` while it has not. Valid from the
    `Closed` event until the next `poll`. A connection the program closed itself
-   reads as `LocalClose`. */
+   reads as `LocalClose`. ##
 public function closeReason(connection :: int) returns CloseReason {
     return closeReasonFromCode(HTTP.closeReason(connection))
 }
 
-/* The caps and deadlines every connection runs under. Sizes are in bytes and
+## The caps and deadlines every connection runs under. Sizes are in bytes and
    deadlines in milliseconds; a deadline of 0 is disabled.
 
    - `HeadBytes`: a request's headers. Over it: `431`, then `TooLarge`.
@@ -444,7 +444,7 @@ public function closeReason(connection :: int) returns CloseReason {
      no incoming frame. Until heartbeats land, a WebSocket peer stays open by
      sending something, a ping included, within it.
    - `HandlerMs`: the program answering a request it was given.
-   - `LingerMs`: the peer acknowledging a close the library started. */
+   - `LingerMs`: the peer acknowledging a close the library started. ##
 public enum Limit {
     HeadBytes,
     BodyBytes,
@@ -462,9 +462,9 @@ public enum Limit {
     LingerMs,
 }
 
-/* Set one limit for connections opened from now on. A negative value is
+## Set one limit for connections opened from now on. A negative value is
    `ZigError.Overflow`: no size or deadline is below zero. `Limit`'s order is
-   the engine's `LimitKey`. */
+   the engine's `LimitKey`. ##
 public function setLimit(which :: Limit, value :: int) returns nothing | zerr.ZigError {
     return HTTP.setLimit(which, value)
 }
@@ -475,9 +475,9 @@ public struct Route {
     param_names :: string[],
     param_values :: string[],
 
-    /* `pattern` matched against `path`, segment by segment: a `:name` segment
+    ## `pattern` matched against `path`, segment by segment: a `:name` segment
        captures the path's segment as `name`, any other must be equal, and the
-       two must have as many segments. `nothing` when they do not match. */
+       two must have as many segments. `nothing` when they do not match. ##
     public function matching(id :: int, pattern :: string, path :: string) returns Route | nothing {
         const wanted is segments(pattern)
         const given is segments(path)
@@ -530,8 +530,8 @@ public struct Router {
         @push(this.ids, id)
     }
 
-    /* The first route added for `verb` whose pattern matches `path`, or
-       `nothing`. A `:name` pattern segment captures that path segment. */
+    ## The first route added for `verb` whose pattern matches `path`, or
+       `nothing`. A `:name` pattern segment captures that path segment. ##
     public method find(verb :: string, path :: string) returns Route | nothing {
         for i while i < @length(this.patterns) do i += 1 {
             if this.verbs[i] == verb then {
@@ -543,10 +543,10 @@ public struct Router {
     }
 }
 
-/* Answer the pending request. With no request waiting, or one already
+## Answer the pending request. With no request waiting, or one already
    answered, the call is `ZigError.NotOpenForWriting`; a status that is not
    three digits, or a header line that could break framing, is
-   `ZigError.HttpHeadersInvalid`. */
+   `ZigError.HttpHeadersInvalid`. ##
 public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | zerr.ZigError {
     return HTTP.respond(connection, status, headers, body)
 }
@@ -598,25 +598,25 @@ public function head(url :: string, ^req :: Request) returns Response | zerr.Zig
     return Response.send("HEAD", url, req)
 }
 
-/* The body of a GET, whatever its status. */
+## The body of a GET, whatever its status. ##
 public function getText(url :: string) returns string | zerr.ZigError {
     const response is get(url)
     response as Response then return response.body()
     else return response
 }
 
-/* --- Go-flavoured WebSocket sugar over the `ws*` primitives above ---
+## --- Go-flavoured WebSocket sugar over the `ws*` primitives above ---
    These fold the handshake and status/message boilerplate; the primitives stay
    public for full control. Decoding is non-blocking, so `wsRead` returns
    `nothing` when no complete message is buffered: call it once per readable
    event (or after `wsAccept`) and stop on `nothing`, then wait for the next
    event. A peer close arrives as a `Closed` poll event or a `Close` message, so
-   `nothing` alone does not mean the connection is finished. */
+   `nothing` alone does not mean the connection is finished. ##
 
-/* Complete the handshake if `connection`'s buffered request is a WebSocket
+## Complete the handshake if `connection`'s buffered request is a WebSocket
    upgrade. Returns `true` once it is a WebSocket; while it is still `false`,
    call again after the next readable event. A request that is not an upgrade
-   is answered `426 Upgrade Required`, so its client is never left waiting. */
+   is answered `426 Upgrade Required`, so its client is never left waiting. ##
 public function wsAccept(connection :: int) returns tetra {
     if isWebSocket(connection) then return true
     const status is readRequest(connection) as int else {
@@ -629,9 +629,9 @@ public function wsAccept(connection :: int) returns tetra {
     return false
 }
 
-/* The next complete message, `nothing` when none is buffered yet or the peer
+## The next complete message, `nothing` when none is buffered yet or the peer
    closed, or an error on a protocol/transport failure. Fragmented messages are
-   reassembled before they are surfaced. */
+   reassembled before they are surfaced. ##
 public function wsRead(connection :: int) returns Message | nothing | zerr.ZigError {
     const status is wsNext(connection) as int else {
         return status
@@ -640,7 +640,7 @@ public function wsRead(connection :: int) returns Message | nothing | zerr.ZigEr
     return nothing
 }
 
-/* Send one frame with an explicit opcode. */
+## Send one frame with an explicit opcode. ##
 public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError {
     return wsSend(connection, op, data)
 }
@@ -661,13 +661,13 @@ public function wsPong(connection :: int, data :: string) returns nothing | zerr
     return wsSend(connection, WsOp.Pong, data)
 }
 
-/* Send a Close frame (empty payload) and drop the connection. */
+## Send a Close frame (empty payload) and drop the connection. ##
 public function wsClose(connection :: int) returns nothing | zerr.ZigError {
     wsSend(connection, WsOp.Close, "")
     return close(connection)
 }
 
-/* `text`'s parts between `/`s: `/a/b` is `["", "a", "b"]`. */
+## `text`'s parts between `/`s: `/a/b` is `["", "a", "b"]`. ##
 function segments(text :: string) returns string[] {
     var parts :: string[]
     var start is 0

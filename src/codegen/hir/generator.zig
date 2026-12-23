@@ -454,9 +454,11 @@ pub const Generator = struct {
 
     // ── The module ──
 
+    /// The entry file's `entry` function. An imported file's never runs on its
+    /// own: it is a plain function there.
     fn entryId(self: *const Generator) ?ir.FunctionId {
         for (self.functions.items, 0..) |decl, i| {
-            if (decl.is_entry) return @enumFromInt(i);
+            if (decl.is_entry and decl.module == self.semantic.entry_module) return @enumFromInt(i);
         }
         return null;
     }

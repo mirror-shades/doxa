@@ -70,7 +70,7 @@ pub fn expr(l: *Lowering, e: *ast.Expr) Error!?ValueId {
         .Peek => |p| peek(l, p.expr, p.location),
         // A default argument is replaced at its call; type-position
         // expressions never reach a value context the analyzer accepts.
-        .DefaultArgPlaceholder, .TypeExpr, .ArrayType => unexpected(l, e),
+        .DefaultArgPlaceholder, .TypeExpr => unexpected(l, e),
     };
 }
 

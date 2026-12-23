@@ -1,0 +1,11 @@
+# A literal of several group members takes the group from the array beside it.
+enum E { A, B }
+enum X { C }
+group G { E, X }
+
+entry function main() {
+    var gs :: G[] is [E.A]
+    @print("{[E.B, X.C] + gs}\n")
+    @print("{gs + [E.B, X.C] + [X.C]}\n")
+    @print("{gs + ([E.B] + [X.C])}\n")
+}

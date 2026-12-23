@@ -1,0 +1,22 @@
+# `+` converts no array's elements: both sides hold one element type.
+enum E { A }
+enum F { B }
+group G { E, F }
+
+entry function main() {
+    var ints :: int[] is [1, 2]
+    var bytes :: byte[] is [3]
+    var floats :: float[] is [1.5]
+    var fixed :: byte[2] is [7, 8]
+    var es :: E[] is [E.A]
+    var gs :: G[] is [F.B]
+    (ints + bytes)?
+    (floats + ints)?
+    (ints + fixed)?
+    ints += bytes
+    var annotated :: int[] is ints + bytes
+    ([2.5] + [1])?
+    (gs + es)?
+    ([ints] + [bytes])?
+    annotated?
+}

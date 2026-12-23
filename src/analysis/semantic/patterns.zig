@@ -13,6 +13,7 @@ const ErrorCode = Errors.ErrorCode;
 const Location = @import("../../utils/reporting.zig").Location;
 const GroupTable = @import("../../common/group_table.zig").GroupTable;
 const names = @import("names.zig");
+const elements = @import("elements.zig");
 const helpers = @import("helpers.zig");
 const returns = @import("returns.zig");
 const cast = @import("infer/cast.zig");
@@ -117,12 +118,20 @@ pub fn inferMatchCaseTypeWithNarrow(self: *SemanticAnalyzer, case: ast.MatchCase
                     // undeclared field is `checkDestructure`'s error,
                     // which stops the compile before codegen, and no
                     // storage of the arm is left unset.
-                    const bound = for (path.field_names, storages) |field_token, *storage| {
+                    const bound = for (path.field_names, storages, 0..) |field_token, *storage, at| {
                         const field = for (fields) |f| {
                             if (std.mem.eql(u8, f.name, field_token.lexeme)) break f;
                         } else break false;
+                        const repeated = for (path.field_names[0..at]) |earlier| {
+                            if (std.mem.eql(u8, earlier.lexeme, field_token.lexeme)) break true;
+                        } else false;
+                        if (repeated) {
+                            self.reportDuplicateVariable(case_scope, field_token);
+                            break false;
+                        }
                         self.checkFreshName(case_scope, field_token);
                         storage.* = (try bindNarrowed(case_scope, field_token.lexeme, field.type_info.*, self.allocator)).storage_id;
+                        try elements.view(self, storage.*);
                     } else true;
                     if (bound) case.path_patterns[0].field_storages = storages else self.allocator.free(storages);
                 };

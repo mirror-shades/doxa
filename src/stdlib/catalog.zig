@@ -276,11 +276,7 @@ const Scan = struct {
                 continue;
             }
             if (c == '#') {
-                i = skipLineComment(self.src, i, end);
-                continue;
-            }
-            if (c == '/' and i + 1 < end and self.src[i + 1] == '*') {
-                i = skipBlockComment(self.src, i, end);
+                i = skipComment(self.src, i, end);
                 continue;
             }
             if (c == '{') {
@@ -515,11 +511,7 @@ fn parseEnumVariants(allocator: Allocator, body: []const u8) Allocator.Error![]c
     while (i < body.len) {
         const c = body[i];
         if (c == '#') {
-            i = skipLineComment(body, i, body.len);
-            continue;
-        }
-        if (c == '/' and i + 1 < body.len and body[i + 1] == '*') {
-            i = skipBlockComment(body, i, body.len);
+            i = skipComment(body, i, body.len);
             continue;
         }
         if (isIdentStart(c)) {
@@ -545,18 +537,18 @@ fn skipWs(src: []const u8, start: usize, end: usize) usize {
     return i;
 }
 
-fn skipLineComment(src: []const u8, start: usize, end: usize) usize {
-    var i = start;
-    while (i < end and src[i] != '\n') i += 1;
-    return i;
+/// The end of the comment that opens at `start`: a `## ... ##` block, or a `#`
+/// comment, which runs to the end of its line.
+fn skipComment(src: []const u8, start: usize, end: usize) usize {
+    if (std.mem.startsWith(u8, src[start..end], "##")) {
+        const close = std.mem.indexOfPos(u8, src[0..end], start + 2, "##") orelse return end;
+        return close + 2;
+    }
+    return lineEnd(src, start, end);
 }
 
-fn skipBlockComment(src: []const u8, start: usize, end: usize) usize {
-    var i = start + 2;
-    while (i + 1 < end) : (i += 1) {
-        if (src[i] == '*' and src[i + 1] == '/') return i + 2;
-    }
-    return end;
+fn lineEnd(src: []const u8, start: usize, end: usize) usize {
+    return std.mem.indexOfScalarPos(u8, src[0..end], start, '\n') orelse end;
 }
 
 fn skipString(src: []const u8, start: usize, end: usize) usize {
@@ -587,11 +579,7 @@ fn skipInterpolation(src: []const u8, start: usize, end: usize) usize {
             continue;
         }
         if (c == '#') {
-            i = skipLineComment(src, i, end);
-            continue;
-        }
-        if (c == '/' and i + 1 < end and src[i + 1] == '*') {
-            i = skipBlockComment(src, i, end);
+            i = skipComment(src, i, end);
             continue;
         }
         if (c == '{') {
@@ -631,12 +619,12 @@ fn matchZigBrace(src: []const u8, open: usize, end: usize) usize {
             continue;
         }
         if (c == '/' and i + 1 < end and src[i + 1] == '/') {
-            i = skipLineComment(src, i, end);
+            i = lineEnd(src, i, end);
             continue;
         }
         // Zig multiline string literal: the rest of the line is raw text.
         if (c == '\\' and i + 1 < end and src[i + 1] == '\\') {
-            i = skipLineComment(src, i, end);
+            i = lineEnd(src, i, end);
             continue;
         }
         if (c == '{') {
@@ -680,11 +668,7 @@ fn findOpenBrace(src: []const u8, start: usize, end: usize) ?usize {
             continue;
         }
         if (c == '#') {
-            i = skipLineComment(src, i, end);
-            continue;
-        }
-        if (c == '/' and i + 1 < end and src[i + 1] == '*') {
-            i = skipBlockComment(src, i, end);
+            i = skipComment(src, i, end);
             continue;
         }
         if (c == '{') return i;
@@ -703,11 +687,7 @@ fn matchBrace(src: []const u8, open: usize, end: usize) usize {
             continue;
         }
         if (c == '#') {
-            i = skipLineComment(src, i, end);
-            continue;
-        }
-        if (c == '/' and i + 1 < end and src[i + 1] == '*') {
-            i = skipBlockComment(src, i, end);
+            i = skipComment(src, i, end);
             continue;
         }
         if (c == '{') {
@@ -733,11 +713,7 @@ fn findValueEnd(src: []const u8, start: usize, end: usize) usize {
             continue;
         }
         if (c == '#') {
-            i = skipLineComment(src, i, end);
-            continue;
-        }
-        if (c == '/' and i + 1 < end and src[i + 1] == '*') {
-            i = skipBlockComment(src, i, end);
+            i = skipComment(src, i, end);
             continue;
         }
         if (c == '\n' and paren == 0 and bracket == 0 and brace == 0) return i;
@@ -762,22 +738,18 @@ fn findValueEnd(src: []const u8, start: usize, end: usize) usize {
 }
 
 // The comment block immediately above a declaration, if any. Both `#` line
-// runs and `/* ... */` blocks are recognized; a blank line breaks the block.
+// runs and `## ... ##` blocks are recognized; a blank line breaks the block.
 fn docBefore(allocator: Allocator, lines: []const []const u8, decl_line: usize) Allocator.Error!?[]const u8 {
     if (decl_line == 0) return null;
     const prev = std.mem.trim(u8, lines[decl_line - 1], " \t");
     if (prev.len == 0) return null;
 
-    if (prev[0] == '#') {
+    if (isLineComment(prev)) {
         var start = decl_line - 1;
-        while (start > 0) {
-            const t = std.mem.trim(u8, lines[start - 1], " \t");
-            if (t.len > 0 and t[0] == '#') start -= 1 else break;
-        }
+        while (start > 0 and isLineComment(std.mem.trim(u8, lines[start - 1], " \t"))) start -= 1;
         var buf = std.array_list.Managed(u8).init(allocator);
         for (lines[start..decl_line], 0..) |ln, idx| {
-            var t = std.mem.trim(u8, ln, " \t");
-            if (t.len > 0 and t[0] == '#') t = t[1..];
+            var t = std.mem.trim(u8, ln, " \t")[1..];
             if (t.len > 0 and t[0] == ' ') t = t[1..];
             if (idx > 0) try buf.append('\n');
             try buf.appendSlice(t);
@@ -785,15 +757,18 @@ fn docBefore(allocator: Allocator, lines: []const []const u8, decl_line: usize) 
         return try buf.toOwnedSlice();
     }
 
-    if (std.mem.endsWith(u8, prev, "*/")) {
+    if (std.mem.endsWith(u8, prev, "##")) {
+        // The block opens on this line, or on the nearest line above holding a
+        // `##`: none lies inside a block. One that follows code documents
+        // nothing.
         var start = decl_line - 1;
-        while (start > 0) {
-            const t = std.mem.trim(u8, lines[start], " \t");
-            if (std.mem.startsWith(u8, t, "/*")) break;
-            start -= 1;
+        if (std.mem.count(u8, prev, "##") == 1) {
+            while (start > 0) {
+                start -= 1;
+                if (std.mem.indexOf(u8, lines[start], "##") != null) break;
+            } else return null;
         }
-        const first = std.mem.trim(u8, lines[start], " \t");
-        if (!std.mem.startsWith(u8, first, "/*")) return null;
+        if (!std.mem.startsWith(u8, std.mem.trim(u8, lines[start], " \t"), "##")) return null;
 
         var combined = std.array_list.Managed(u8).init(allocator);
         for (lines[start..decl_line], 0..) |ln, idx| {
@@ -801,20 +776,15 @@ fn docBefore(allocator: Allocator, lines: []const []const u8, decl_line: usize) 
             try combined.appendSlice(ln);
         }
         var s = combined.items;
-        const open = std.mem.indexOf(u8, s, "/*") orelse return null;
+        const open = std.mem.indexOf(u8, s, "##") orelse return null;
         s = s[open + 2 ..];
-        const close = std.mem.lastIndexOf(u8, s, "*/") orelse s.len;
+        const close = std.mem.indexOf(u8, s, "##") orelse s.len;
         s = s[0..close];
 
         var cleaned = std.array_list.Managed([]const u8).init(allocator);
         var line_it = std.mem.splitScalar(u8, s, '\n');
         while (line_it.next()) |ln| {
-            var t = std.mem.trim(u8, ln, " \t");
-            if (t.len > 0 and t[0] == '*') {
-                t = t[1..];
-                if (t.len > 0 and t[0] == ' ') t = t[1..];
-            }
-            try cleaned.append(std.mem.trim(u8, t, " \t"));
+            try cleaned.append(std.mem.trim(u8, ln, " \t"));
         }
         var lo: usize = 0;
         var hi: usize = cleaned.items.len;
@@ -830,4 +800,9 @@ fn docBefore(allocator: Allocator, lines: []const []const u8, decl_line: usize) 
     }
 
     return null;
+}
+
+/// Whether the trimmed `line` is a `#` comment, not part of a `##` block.
+fn isLineComment(line: []const u8) bool {
+    return std.mem.startsWith(u8, line, "#") and !std.mem.startsWith(u8, line, "##");
 }

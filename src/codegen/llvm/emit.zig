@@ -292,7 +292,7 @@ pub const Emitter = struct {
     // ── Descriptors ──
 
     /// The runtime descriptor of struct `id`: its display name, field names,
-    /// field tags, the enum each enum field shows, and the word count of each
+    /// field tags, the enum each field shows (`shownEnum`), and the word count of each
     /// descriptor-free nested struct field.
     pub fn structDesc(self: *Emitter, id: ir.StructId) Error![]const u8 {
         if (self.struct_descs.get(id)) |name| return name;
@@ -305,7 +305,7 @@ pub const Emitter = struct {
         // writes a global of its own.
         const name_refs = try self.internAll(names);
         const enum_refs = try self.alloc.alloc([]const u8, fields.len);
-        for (fields, enum_refs) |t, *r| r.* = if (t == .Enum) try self.enumDesc(t.Enum) else "null";
+        for (fields, enum_refs) |t, *r| r.* = try self.shownEnum(t);
         const type_name = try self.string(p.struct_names[id]);
 
         const name_list = try self.nextGlobal("struct.names");
@@ -370,6 +370,16 @@ pub const Emitter = struct {
         return desc;
     }
 
+    /// The descriptor the runtime names variants by when it renders a `t`: the
+    /// enum `t` is, or the one its elements are at any depth; else `null`.
+    pub fn shownEnum(self: *Emitter, t: HIRType) Error![]const u8 {
+        return switch (t) {
+            .Enum => |id| self.enumDesc(id),
+            .Array => |a| self.shownEnum(a.element.*),
+            else => "null",
+        };
+    }
+
     // ── Boxes ──
 
     /// The `reserved` word of a box of type `boxed` before its member index
@@ -409,7 +419,7 @@ pub const Emitter = struct {
             const enums = try self.alloc.alloc([]const u8, members.len);
             for (members, names, enums) |m, *n, *d| {
                 n.* = if (m == .Enum) try self.string(p.enum_names[m.Enum]) else "null";
-                d.* = if (m == .Enum) try self.enumDesc(m.Enum) else "null";
+                d.* = try self.shownEnum(m);
             }
             try g.print("@.doxa.box.names.{d} = private constant [{d} x ptr] [", .{ box_id, members.len });
             for (names, 0..) |n, i| {
@@ -506,7 +516,7 @@ const prelude =
     \\declare void @doxa_peek_end()
     \\declare void @doxa_debug_peek(ptr)
     \\declare void @doxa_print_value(ptr)
-    \\declare void @doxa_print_array_hdr(ptr)
+    \\declare void @doxa_print_array_hdr(ptr, ptr)
     \\declare void @doxa_print_enum(ptr, i64)
     \\declare i1 @doxa_str_eq(ptr, i64, ptr, i64)
     \\declare i32 @doxa_str_cmp(ptr, i64, ptr, i64)
@@ -528,7 +538,7 @@ const prelude =
     \\declare void @doxa_nothing_to_string(ptr, ptr, ptr)
     \\declare void @doxa_enum_to_string(ptr, ptr, i64, ptr, ptr)
     \\declare void @doxa_struct_to_string(ptr, ptr, ptr, ptr)
-    \\declare void @doxa_array_to_string(ptr, ptr, ptr, ptr)
+    \\declare void @doxa_array_to_string(ptr, ptr, ptr, ptr, ptr)
     \\declare void @doxa_value_to_string(ptr, ptr, ptr, ptr)
     \\declare void @doxa_pack_bytes(ptr, ptr, ptr, ptr)
     \\declare void @doxa_bytes_view(ptr, ptr, ptr)
