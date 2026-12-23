@@ -46,7 +46,7 @@ pub fn zeroedStruct(self: *FunctionEmitter, arena: []const u8, id: ir.StructId) 
 // ── Structs ──
 
 pub fn structType(self: *FunctionEmitter, id: ir.StructId) Error![]const u8 {
-    return std.fmt.allocPrint(self.e.alloc, "[{d} x i64]", .{@max(1, self.e.layout.structWordsOf(id))});
+    return self.e.layout.structType(self.e.alloc, id);
 }
 
 pub fn fieldPtr(self: *FunctionEmitter, object: []const u8, id: ir.StructId, word: u32) Error![]const u8 {
@@ -70,6 +70,66 @@ pub fn newStruct(self: *FunctionEmitter, arena: []const u8, id: ir.StructId) Err
         return self.tmp("call ptr @doxa_scope_alloc(ptr {s}, i64 {d}, i64 8)", .{ arena, words * 8 });
     }
     return self.tmp("call ptr @doxa_struct_new(ptr {s}, ptr {s})", .{ arena, try self.e.structDesc(id) });
+}
+
+/// A struct made in the frame (`frame.zig`).
+pub fn frameNew(self: *FunctionEmitter, inst: *const ir.Inst, fields: []const ValueId) Error!void {
+    const id = self.f.typeOf(inst.result.?).doxa.Struct;
+    const object = try frameStruct(self, id);
+    self.names[@intFromEnum(inst.result.?)] = object;
+    for (fields, self.e.layout.struct_fields[id], 0..) |v, t, i| {
+        try storeField(self, object, "null", id, @intCast(i), t, self.name(v));
+    }
+}
+
+// A struct's words are copied one at a time. LLVM's `-O0` selection does not
+// take a load or store of the whole aggregate, and gives up on the rest of the
+// block at one, which can lose a debugger a parameter it should see.
+
+/// A copy in the frame of the struct `operand`.
+pub fn frameCopy(self: *FunctionEmitter, inst: *const ir.Inst, operand: ValueId) Error!void {
+    const id = self.doxaOf(operand).Struct;
+    const object = try frameStruct(self, id);
+    self.names[@intFromEnum(inst.result.?)] = object;
+    for (0..self.e.layout.structWordsOf(id)) |i| {
+        const word = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, self.name(operand), id, @intCast(i))});
+        try self.line("store i64 {s}, ptr {s}", .{ word, try fieldPtr(self, object, id, @intCast(i)) });
+    }
+}
+
+/// The struct a call returned by value as `words`, in the frame.
+pub fn frameResult(self: *FunctionEmitter, inst: *const ir.Inst, words: []const u8) Error!void {
+    const id = self.doxaOf(inst.result.?).Struct;
+    const object = try frameStruct(self, id);
+    self.names[@intFromEnum(inst.result.?)] = object;
+    for (0..self.e.layout.structWordsOf(id)) |i| {
+        const word = try self.tmp("extractvalue {s} {s}, {d}", .{ try structType(self, id), words, i });
+        try self.line("store i64 {s}, ptr {s}", .{ word, try fieldPtr(self, object, id, @intCast(i)) });
+    }
+}
+
+/// The words of the struct `object`, to return it by value.
+pub fn structWords(self: *FunctionEmitter, object: ValueId) Error![]const u8 {
+    const id = self.doxaOf(object).Struct;
+    var words: []const u8 = "undef";
+    for (0..self.e.layout.structWordsOf(id)) |i| {
+        const word = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, self.name(object), id, @intCast(i))});
+        words = try self.tmp("insertvalue {s} {s}, i64 {s}, {d}", .{ try structType(self, id), words, word, i });
+    }
+    return words;
+}
+
+/// Storage in the frame for a struct of `id`. A described struct has its header
+/// there too, for the runtime functions that read one; it names no arena.
+fn frameStruct(self: *FunctionEmitter, id: ir.StructId) Error![]const u8 {
+    if (self.e.layout.skip_descriptor[id]) return self.alloca(try structType(self, id));
+    const block = try self.alloca(try std.fmt.allocPrint(self.e.alloc, "{{ ptr, ptr, {s} }}", .{try structType(self, id)}));
+    const object = try self.temp();
+    try self.entry.writer.print("  store ptr {s}, ptr {s}\n", .{ try self.e.structDesc(id), block });
+    const scope = try self.temp();
+    try self.entry.writer.print("  {s} = getelementptr inbounds i8, ptr {s}, i64 8\n  store ptr null, ptr {s}\n", .{ scope, block, scope });
+    try self.entry.writer.print("  {s} = getelementptr inbounds i8, ptr {s}, i64 16\n", .{ object, block });
+    return object;
 }
 
 /// Store `v` into field `index` of `object`, which lives in `scope`: a

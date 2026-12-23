@@ -42,10 +42,6 @@ pub fn storageType(t: HIRType) []const u8 {
 }
 
 /// What a function returning `t` returns in LLVM.
-pub fn returnType(t: HIRType) []const u8 {
-    return if (t == .Nothing) "void" else doxaType(t);
-}
-
 // ── Runtime element tags (`ArrayHeader.elem_tag`, `StructDesc.field_tags`) ──
 
 pub const Tag = struct {
@@ -145,16 +141,7 @@ pub fn fieldTag(t: HIRType) u64 {
     return elementTag(t);
 }
 
-/// Whether every field of a struct is a scalar: such a struct is copied word
-/// for word, with nothing to re-home.
-pub fn allScalar(fields: []const HIRType) bool {
-    if (fields.len == 0) return false;
-    for (fields) |t| switch (t) {
-        .Int, .Byte, .Float, .Tetra, .Enum, .Nothing => {},
-        else => return false,
-    };
-    return true;
-}
+pub const allScalar = ir.allScalar;
 
 // ── Fixed arrays ──
 
@@ -196,6 +183,11 @@ pub const Layout = struct {
 
     pub fn structWordsOf(self: *const Layout, id: ir.StructId) u32 {
         return structWords(self.struct_fields[id]);
+    }
+
+    /// The LLVM type of a struct's words.
+    pub fn structType(self: *const Layout, alloc: std.mem.Allocator, id: ir.StructId) std.mem.Allocator.Error![]const u8 {
+        return std.fmt.allocPrint(alloc, "[{d} x i64]", .{@max(1, self.structWordsOf(id))});
     }
 
     /// A fixed array of this struct stores its elements inline.

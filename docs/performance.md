@@ -117,6 +117,10 @@ storage** and lets LLVM optimize it like C:
 - Scope elision removes the `doxa_scope_enter` / `doxa_scope_exit` round trip from functions whose
   values are all scalar, so a leaf call in a tight loop is a plain call. Where the round trip remains,
   it reuses a spare scope node and its retained buffers rather than allocating and freeing pages.
+- A struct of up to eight scalar fields that nothing keeps lives in the frame of the function that
+  makes it (`src/codegen/hir/register/frame.zig`). It is returned as its words and passed by address,
+  with no arena and no runtime call, so LLVM can hold its fields in registers.
+- `@push` stores in the IR while the array has room; only growing it calls the runtime.
 - Union values are the *only* runtime-tagged box; everything else is native.
 
 This is the C-like floor. It is why the measured scalar, string, and integer workloads sit within a
@@ -130,15 +134,16 @@ would have produced, and LLVM's optimizer applies unchanged.
 The same workloads expose where the lowering is conservative — where it carries a uniform,
 runtime-generic representation even though the static type is sitting right there in the HIR.
 
-- **Structs are word boxes.** A struct instance is a heap block of one `i64` word per non-string
-  field (two for a string — the `(ptr, len)` pair), addressed only through an anonymous `{ i64, i64,
-  … }` index type, behind a two-word header (its descriptor and owning arena) so the *generic*
-  runtime clone and print functions can walk its fields. A struct value is never loaded as an
-  aggregate, so it cannot be promoted into registers. Consequences: a `byte` field burns a full word,
-  and a described struct's construction writes its header. B2/B3-lite has landed a first cut for
-  scalar-only structs: a struct whose fields are all scalar and that the whole-program predicate
-  proves never needs the descriptor (not reflected, not in a container/union/signature) has no
-  header and is cloned with a typed word copy. Reflected and heap-field structs keep the header.
+- **Structs that are kept are word boxes.** Outside the frame (section 3), a struct instance is a
+  heap block of one `i64` word per non-string field (two for a string — the `(ptr, len)` pair),
+  addressed only through an anonymous `{ i64, i64, … }` index type, behind a two-word header (its
+  descriptor and owning arena) so the *generic* runtime clone and print functions can walk its
+  fields. One with a string, array, struct or union field, or with more than eight fields, is
+  always such a block. Consequences: a `byte` field burns a full word, and a described struct's
+  construction writes its header. B2/B3-lite has landed a first cut for scalar-only structs: a
+  struct whose fields are all scalar and that the whole-program predicate proves never needs the
+  descriptor (not reflected, not in a container/union/signature) has no header and is cloned with a
+  typed word copy. Reflected and heap-field structs keep the header.
 
 - **Arrays of structs are arrays of box pointers.** Each element slot is an 8-byte reference to a
   separately arena-allocated, registered box, and each element *store* deep-clones the struct into
@@ -151,8 +156,8 @@ runtime-generic representation even though the static type is sitting right ther
 - **Growing an array still round-trips through tag dispatch.** Element reads and stores are typed
   loads and stores in the IR, behind one bounds check, and carry alias metadata
   (`src/codegen/llvm/alias.zig`) so LLVM keeps an array's length and data pointer across an element
-  store. `@push`, `@insert`, `@remove` and `@pop` on a
-  dynamic array call opaque runtime functions that check the index or capacity and switch on the
+  store; a `@push` with room to spare is one more such store. A `@push` that grows the array, `@insert`,
+  `@remove` and `@pop` call opaque runtime functions that check the index or capacity and switch on the
   header's *runtime* `elem_tag`. The compiler knows the element type statically at every one of those
   call sites; the tag exists for the generic runtime, not for the language. Because the calls are
   external, LLVM can neither inline, CSE, nor hoist them.
@@ -331,7 +336,8 @@ variable, enter a container that escapes, cross an alias call?) and then:
 - place function results into the caller's region instead of clone-on-return (the destination is one
   region up the nest — a fact, not a runtime query), turning deep copies into placement — partially
   landed (A3): direct-return struct/array literals are now constructed in the caller's arena;
-- demote non-escaping values out of arenas entirely.
+- demote non-escaping values out of arenas entirely — partially landed: small scalar-only structs
+  live in the frame (`src/codegen/hir/register/frame.zig`); arrays, strings and other structs do not.
 
 **Invariants to preserve** (the escape rules already documented in `memory.md`): a global store
 re-homes to the root arena and globals are identity — in-place mutation must write through the

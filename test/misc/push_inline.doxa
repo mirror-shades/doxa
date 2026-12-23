@@ -1,0 +1,73 @@
+# `@push` stores in place while the array has room and grows it when it has
+# none. Each array here passes its first capacity (8), and the next.
+struct Point {
+    public x :: int,
+    public y :: int,
+}
+
+struct Named {
+    public name :: string,
+    public n :: int,
+}
+
+enum Color {
+    Red,
+    Green,
+}
+
+group Tint {
+    Color,
+}
+
+function fill(^out :: int[], n :: int) {
+    each i in 1 to n {
+        @push(out, @length(out) * 10 + i)
+    }
+}
+
+entry function main() {
+    var ints :: int[] is []
+    var bytes :: byte[] is []
+    var floats :: float[] is []
+    var strings :: string[] is []
+    var tetras :: tetra[] is []
+    var colors :: Color[] is []
+    var points :: Point[] is []
+    var names :: Named[] is []
+    var rows :: int[][] is []
+    var tints :: Tint[] is []
+    var nothings :: nothing[] is []
+    each k in 1 to 20 {
+        @push(ints, k)
+        @push(bytes, 0x41)
+        @push(floats, 1.5)
+        @push(strings, "s{k}")
+        @push(tetras, both)
+        @push(colors, .Green)
+        @push(points, $Point { x is k, y is k * 2 })
+        @push(names, $Named { name is "n{k}", n is k })
+        @push(rows, [k])
+        @push(rows[k - 1], k + 1)
+        @push(tints, Color.Red)
+        @push(nothings, nothing)
+    }
+    @print("{ints[7]} {ints[8]} {ints[19]} {bytes[19]} {floats[19]} {strings[8]} {strings[19]}\n")
+    @print("{tetras[19]} {colors[19]} {points[8].y} {points[19].y} {names[8].name} {names[19].n}\n")
+    @print("{rows[19]} {tints[19]} {@length(nothings)}\n")
+
+    # The length a push writes is the one the next read, push and check see.
+    var out :: int[] is []
+    fill(^out, 9)
+    var sum is 0
+    while @length(out) < 12 {
+        @push(out, out[@length(out) - 1] + 1)
+        sum += @length(out)
+    }
+    @print("{out} {sum}\n")
+    const last is @pop(out)
+    @push(out, last + out[0])
+    @clear(out)
+    @push(out, 5)
+    @push(out, out[0])
+    @print("{last} {out} {@length(out)}\n")
+}

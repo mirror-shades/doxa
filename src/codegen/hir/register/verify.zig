@@ -19,6 +19,7 @@
 const std = @import("std");
 const ir = @import("ir.zig");
 const print = @import("print.zig");
+const frame = @import("frame.zig");
 
 const ValueId = ir.ValueId;
 const BlockId = ir.BlockId;
@@ -214,7 +215,8 @@ const Verifier = struct {
                 },
             }
         }
-        if (ir.isHeapType(f.ret) and f.callerArena() == null) return self.fail("returns a heap value but takes no @caller arena to return it in", .{});
+        // A small struct can be returned as its words, which need no arena.
+        if (ir.isHeapType(f.ret) and f.callerArena() == null and !frame.fits(self.program, f.ret)) return self.fail("returns a heap value but takes no @caller arena to return it in", .{});
 
         for (f.values, 0..) |info, n| {
             const id: ValueId = @enumFromInt(n);
@@ -772,11 +774,12 @@ const Verifier = struct {
             },
             .struct_new => |s| {
                 try self.expectArena(s.arena);
-                const t = try self.resultDoxa(inst);
-                if (t != .Struct) return self.fail("struct.new yields a non-struct", .{});
-                const fields = try self.structFields(t.Struct);
-                if (fields.len != s.fields.len) return self.fail("builds a struct of {d} fields from {d} values", .{ fields.len, s.fields.len });
-                for (s.fields, fields) |value, field| try self.storesAs(value, field);
+                try self.buildsStruct(inst, s.fields);
+            },
+            .frame_new => |s| try self.buildsStruct(inst, s.fields),
+            .frame_copy => |u| {
+                _ = try self.expectTag(u.operand, .Struct);
+                try self.resultIs(inst, .{ .doxa = try self.doxa(u.operand) });
             },
             .field_get => |g| {
                 const sid = try self.expectTag(g.object, .Struct);
@@ -900,6 +903,15 @@ const Verifier = struct {
     fn globalInfo(self: *Verifier, g: ir.GlobalId) Error!ir.Global {
         if (@intFromEnum(g) >= self.program.globals.len) return self.fail("names global {d}, which does not exist", .{@intFromEnum(g)});
         return self.program.globals[@intFromEnum(g)];
+    }
+
+    /// `inst` yields a struct with a field for each of `values`.
+    fn buildsStruct(self: *Verifier, inst: *const ir.Inst, values: []const ValueId) Error!void {
+        const t = try self.resultDoxa(inst);
+        if (t != .Struct) return self.fail("yields a non-struct from a struct's fields", .{});
+        const fields = try self.structFields(t.Struct);
+        if (fields.len != values.len) return self.fail("builds a struct of {d} fields from {d} values", .{ fields.len, values.len });
+        for (values, fields) |value, field| try self.storesAs(value, field);
     }
 
     fn checkTerminator(self: *Verifier, term: *const ir.Terminator) Error!void {
@@ -1148,6 +1160,8 @@ const Verifier = struct {
             .array_slice => |a| .{ .arena = a.arena },
             .array_concat => |a| .{ .arena = a.arena },
             .struct_new => |s| .{ .arena = s.arena },
+            // No arena bounds a struct in the frame: `frame.check` does.
+            .frame_new, .frame_copy => .static,
             .clone, .rehome => |c| .{ .arena = c.arena },
             // An element lives in its container's arena.
             .array_get => |a| self.region[@intFromEnum(a.array)],
@@ -1169,6 +1183,7 @@ const Verifier = struct {
     /// result has no heap storage of its own (a box of scalars).
     fn callResultRegion(self: *Verifier, sig: ir.Signature, args: []const ValueId) Error!Region {
         _ = self;
+        if (sig.by_value) return .static;
         const index = sig.callerArena() orelse return .static;
         return .{ .arena = args[index] };
     }
@@ -1215,8 +1230,10 @@ const Verifier = struct {
             switch (block.term) {
                 .@"return" => |v| {
                     if (open.items.len != 0) return self.fail("returns with {d} scope(s) still open", .{open.items.len});
+                    // Given no arena, it returns a struct's words (`frame.zig`).
+                    const caller_index = f.callerArena() orelse continue;
                     if (v) |value| if (self.region[@intFromEnum(value)]) |region| {
-                        const caller = f.params()[f.callerArena().?];
+                        const caller = f.params()[caller_index];
                         if (!self.outlives(region, caller)) return self.fail("returns %{d}, which does not outlive @caller; rehome or clone it there", .{@intFromEnum(value)});
                     };
                 },

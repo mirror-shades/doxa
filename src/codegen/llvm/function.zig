@@ -155,7 +155,7 @@ pub const FunctionEmitter = struct {
         }
 
         // The function.
-        try out.print("\ndefine {s} {s}(", .{ layout.returnType(f.ret), try self.e.functionSymbol(self.id) });
+        try out.print("\ndefine {s} {s}(", .{ try self.e.returnType(self.id), try self.e.functionSymbol(self.id) });
         for (f.params(), 0..) |p, i| {
             if (i != 0) try out.writeAll(", ");
             try out.print("{s} {s}", .{ layout.llvmType(f.typeOf(p)), self.names[@intFromEnum(p)] });
@@ -223,11 +223,17 @@ pub const FunctionEmitter = struct {
 
     /// End an instruction's line, with its location under `-g`.
     pub fn eol(self: *FunctionEmitter) Error!void {
+        return self.endLine(true);
+    }
+
+    /// `may_key`: whether the instruction can be its statement's key
+    /// instruction, where a debugger stops.
+    fn endLine(self: *FunctionEmitter, may_key: bool) Error!void {
         const scope = self.scope orelse return self.w.writeAll("\n");
         var key: Location = .{ .line = self.span.line, .column = self.span.column, .key_stmt = null };
         if (self.span.artificial) {
             key = .{ .line = 0, .column = 0, .key_stmt = null };
-        } else if (self.head == self.span.stmt) {
+        } else if (may_key and self.head == self.span.stmt) {
             key.key_stmt = self.span.stmt;
             self.head = null;
         }
@@ -252,7 +258,9 @@ pub const FunctionEmitter = struct {
     pub fn tmp(self: *FunctionEmitter, comptime fmt: []const u8, args: anytype) Error![]const u8 {
         const t = try self.temp();
         try self.w.print("  {s} = " ++ fmt, .{t} ++ args);
-        try self.eol();
+        // An address is folded into the access that uses it, which leaves a
+        // debugger nothing to stop at.
+        try self.endLine(comptime !std.mem.startsWith(u8, fmt, "getelementptr"));
         return t;
     }
 

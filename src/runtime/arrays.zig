@@ -364,6 +364,8 @@ pub export fn doxa_array_set_i64(hdr: *ArrayHeader, idx: u64, value: i64) callco
     if (!ensureArrayCapacity(hdr, needed_len)) return;
     if (hdr.data == null and hdr.elem_size != 0) return;
     extendTo(hdr, idx);
+    // An element of type `nothing` has no storage: its array has no buffer.
+    if (hdr.elem_size == 0) return;
     const base: [*]u8 = @ptrCast(hdr.data.?);
     const off: usize = @intCast(idx * hdr.elem_size);
     const p = base + off;
