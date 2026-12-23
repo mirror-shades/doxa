@@ -1,4 +1,5 @@
 const std = @import("std");
+const root_file = @import("root");
 const instrument = @import("instrument.zig");
 const fault = @import("fault.zig");
 
@@ -299,8 +300,16 @@ pub fn allocSlice(scope: *Scope, comptime T: type, n: usize) []T {
     return @as([*]T, @ptrCast(@alignCast(raw)))[0..n];
 }
 
-/// An array buffer of at least this many bytes gets pages of its own.
-pub const large_buffer_bytes = 1024 * 1024;
+/// The default of `--large-array-kib=`. A lower one frees the old buffers of
+/// growing arrays sooner, but a loop that builds an array past it takes fresh
+/// pages every iteration instead of reusing its arena's.
+pub const default_large_array_kib = 1024;
+/// What `--large-array-kib=` accepts; the most still fits a 32-bit `usize`.
+pub const max_large_array_kib = 1024 * 1024;
+
+/// An array buffer of at least this many bytes gets pages of its own. The
+/// generated root declares the size when the build chose one.
+pub const large_buffer_bytes: usize = 1024 * @as(usize, if (@hasDecl(root_file, "doxa_large_array_kib")) root_file.doxa_large_array_kib else default_large_array_kib);
 
 /// The header of a large array buffer, at the start of its pages; the elements
 /// follow it.

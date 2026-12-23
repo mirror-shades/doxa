@@ -7,6 +7,7 @@ const Reporting = @import("../utils/reporting.zig");
 const ReporterOptions = Reporting.ReporterOptions;
 const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
+const scope_arena = @import("../runtime/scope_arena.zig");
 const build_config = @import("../build/config.zig");
 const Options = @import("options.zig").Options;
 const TargetTriple = @import("../build/target.zig").TargetTriple;
@@ -190,6 +191,8 @@ pub fn parse(init: std.process.Init) !Command {
             options.build.emit_memory = true;
         } else if (std.mem.startsWith(u8, arg, "--instrument=")) {
             options.build.instrument = parseInstrument(arg["--instrument=".len..]) orelse return error.Usage;
+        } else if (try flagValue(arg, "--large-array-kib=")) |text| {
+            options.build.large_array_kib = try largeArrayKib(text);
         } else if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
             help.print();
             return error.Help;
@@ -261,6 +264,15 @@ fn optLevel(arg: []const u8, text: []const u8) error{Usage}!build_config.Opt {
         return invalid("Error: invalid optimization level (expected 0 to 3): {s}\n", .{arg});
     }
     return build_config.Opt.fromLevel(text[0] - '0');
+}
+
+fn largeArrayKib(text: []const u8) error{Usage}!u32 {
+    const max = scope_arena.max_large_array_kib;
+    const kib = std.fmt.parseInt(u32, text, 10) catch 0;
+    if (kib == 0 or kib > max) {
+        return invalid("Error: invalid --large-array-kib (expected 1 to {d}): {s}\n", .{ max, text });
+    }
+    return kib;
 }
 
 /// Refuse a cross target the bundled Zig cannot name before compiling
