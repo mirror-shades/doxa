@@ -12,6 +12,7 @@ const std = @import("std");
 const ir = @import("../hir/register/ir.zig");
 const rt = @import("../../runtime/doxa_rt.zig");
 const instrument = @import("../../runtime/instrument.zig");
+const alias = @import("alias.zig");
 const layout_mod = @import("layout.zig");
 const Ranges = @import("ranges.zig").Ranges;
 const function = @import("function.zig");
@@ -126,6 +127,7 @@ pub const Emitter = struct {
             "\nattributes #0 = { \"tune-cpu\"=\"generic\" \"frame-pointer\"=\"non-leaf\" }\n"
         else
             "\nattributes #0 = { \"tune-cpu\"=\"generic\" }\n");
+        try w.writeAll(alias.nodes);
         if (self.debug) |*d| try d.write(w);
     }
 

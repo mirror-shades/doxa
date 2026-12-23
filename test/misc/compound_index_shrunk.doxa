@@ -1,0 +1,14 @@
+# The right operand shrinks the array between a compound assign's read and its
+# write, so the write checks the index again.
+var xs is [1, 2, 3]
+
+function shrink() returns int {
+    @clear(xs)
+    return 1
+}
+
+entry function main() {
+    var i is 2
+    xs[i] += shrink()
+    @print("unreachable {xs}\n")
+}

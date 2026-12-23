@@ -73,6 +73,9 @@ pub const FunctionEmitter = struct {
     label: []const u8 = "b0",
     /// The current block's writer.
     w: *Writer = undefined,
+    /// The element accesses the current block has bounds-checked since anything
+    /// in it could shorten an array.
+    checked: std.AutoHashMapUnmanaged(struct { array: ValueId, index: ValueId }, void) = .empty,
     str_slots: ?struct { ptr: []const u8, len: []const u8 } = null,
     /// The span of the instruction or terminator being lowered: where a
     /// fault it raises happened.
@@ -136,7 +139,9 @@ pub const FunctionEmitter = struct {
             self.block = block_id;
             self.label = try std.fmt.allocPrint(self.e.alloc, "b{d}", .{b});
             self.w = &self.bodies[b].writer;
+            self.checked.clearRetainingCapacity();
             for (block.insts) |*inst| {
+                if (ir.mayShrinkArray(&inst.op)) self.checked.clearRetainingCapacity();
                 self.setSpan(inst.span);
                 try instrument.countLine(self, inst.span);
                 try instrument.traceSite(self, inst);
