@@ -186,7 +186,7 @@ fn opName(op: ir.Op) []const u8 {
         .array_from_fixed => "array.from_fixed",
         .array_range => "array.range",
         .array_get => "array.get",
-        .array_set => "array.set",
+        .array_set => |s| if (s.in_bounds) "array.set.in_bounds" else "array.set",
         .array_len => "array.len",
         .array_push => "array.push",
         .array_pop => "array.pop",

@@ -239,7 +239,9 @@ pub const Op = union(enum) {
     array_from_fixed: ArenaOperand,
     array_range: struct { arena: ValueId, start: ValueId, end: ValueId },
     array_get: struct { array: ValueId, index: ValueId },
-    array_set: struct { array: ValueId, index: ValueId, value: ValueId },
+    /// `in_bounds`: lowering made the array long enough itself (a literal's
+    /// own elements), so the store needs no bounds check.
+    array_set: struct { array: ValueId, index: ValueId, value: ValueId, in_bounds: bool = false },
     array_len: Unary,
     array_push: struct { array: ValueId, value: ValueId },
     array_pop: Unary,
@@ -613,6 +615,67 @@ pub fn forEachOperand(op: *const Op, ctx: anytype, comptime f: anytype) ReturnOf
             }
         },
     }
+}
+
+/// Whether `op` may leave some existing array shorter than it was. An op not
+/// listed may: a call runs code this function cannot see.
+pub fn mayShrinkArray(op: *const Op) bool {
+    return switch (op.*) {
+        .constant,
+        .arith,
+        .neg,
+        .convert,
+        .cmp,
+        .tetra_binary,
+        .tetra_not,
+        .tetra_from_cond,
+        .tetra_holds,
+        .cond_not,
+        .cond_binary,
+        .box,
+        .unbox,
+        .repack,
+        .member_test,
+        .member_index,
+        .str_concat,
+        .str_len,
+        .str_substring,
+        .str_view,
+        .str_set,
+        .str_append,
+        .str_find,
+        .str_insert,
+        .str_remove,
+        .str_char,
+        .str_to_int,
+        .str_to_float,
+        .str_to_byte,
+        .to_string,
+        .array_new,
+        .array_get,
+        .array_set,
+        .array_len,
+        .array_push,
+        .array_insert,
+        .array_slice,
+        .array_concat,
+        .array_find,
+        .struct_new,
+        .arena_of,
+        .field_get,
+        .field_set,
+        .slot_addr,
+        .load,
+        .store,
+        .global_load,
+        .global_addr,
+        .global_store,
+        .clone,
+        .rehome,
+        .debug_value,
+        => false,
+        else => true,
+    };
 }
 
 /// `op` with every operand replaced by `map(ctx, operand)`. Operand slices are
