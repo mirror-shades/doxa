@@ -176,6 +176,13 @@ const shared_cases = [_]Case{
         .pipelines = memory_pipelines,
     },
     .{
+        .name = "arrays grown through pages of their own keep every element",
+        .path = "./test/misc/memory/large_array_flag.doxa",
+        .build_args = &.{"--large-array-kib=4"},
+        .expected_print = &.{.{ .value = "ab ab 20000 42 199990042" }},
+        .pipelines = memory_pipelines,
+    },
+    .{
         .name = "arrays of every storage kind outlive the scope that built them",
         .path = "./test/misc/memory/array_storage_lifetimes.doxa",
         .expected_print = &.{

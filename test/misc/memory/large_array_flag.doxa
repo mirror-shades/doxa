@@ -1,0 +1,19 @@
+# Built with `--large-array-kib=4`, so each of these arrays outgrows several
+# buffers with pages of their own. Every element must survive each move.
+var kept :: int[] is []
+
+entry function main() {
+    var names :: string[] is []
+    var bytes :: byte[] is []
+    var i is 0
+    while i < 20000 {
+        @push(names, "ab")
+        @push(bytes, 7)
+        @push(kept, i)
+        i += 1
+    }
+    @insert(kept, 0, 42)
+    var sum is 0
+    each k in kept { sum += k }
+    @print("{names[0]} {names[19999]} {@string(@length(bytes))} {@string(kept[0])} {@string(sum)}\n")
+}

@@ -75,7 +75,7 @@ Aliases can be chained — `levelOne(^x)` calls `levelTwo(^x)` — passing the a
 
 ## Native Runtime Model
 
-The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded. An array buffer of 1 MiB or more is the exception to arena allocation: it gets pages of its own, still owned by its scope, which go back to the OS when the array outgrows them or the scope is reset or exits.
+The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded. An array buffer of 1 MiB or more (`--large-array-kib=`) is the exception to arena allocation: it gets pages of its own, still owned by its scope, which go back to the OS when the array outgrows them or the scope is reset or exits.
 
 Loop bodies have two logical lifetimes: a loop scope for state that persists between iterations and a body scope for iteration-local values. The body arena is entered once, reset at each iteration boundary, and exited once when the loop ends. `continue` resets the body before continuing; `break` exits both scopes; `return` unwinds all active scopes after preparing any escaping result.
 
@@ -110,6 +110,17 @@ Structs and arrays are cloned recursively: string fields and array fields are re
 On 64-bit targets a deep clone of a string array allocates the combined
 payload once. Even overlapping source slices get separate byte ranges in
 the copy. Empty strings have a null pointer and a length of zero.
+
+### Tuning large arrays
+
+`--large-array-kib=<n>` sets the size, in KiB, at which an array's buffer gets
+pages of its own (default 1024, from 1 to 1048576). A build script sets it with
+`Executable.large_array_kib` ([std.build](stdlib.md)):
+
+- **Lower** suits a program that grows many mid-sized arrays that live
+  together: each old buffer is freed at once instead of staying in the arena.
+- **Higher** suits a loop that builds a big array every iteration: under the
+  size, each iteration reuses the arena's memory instead of taking fresh pages.
 
 ## Seeing where memory goes
 
