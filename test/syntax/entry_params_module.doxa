@@ -1,0 +1,3 @@
+# Imported by entry_params_import_error.doxa: the rule holds in every file.
+public function go() { @print("go\n") }
+entry function start(n :: int) { @print("{n}\n") }

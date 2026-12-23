@@ -198,6 +198,7 @@ for i while i < @length(collection) do i += 1 {
 - Nested loops create independent index copies
 - Over a `string`, iteration is byte-by-byte — `@length` and indexing are byte-based (see [strings.md](strings.md)) — so each item is a one-byte `string`
 - `item` is a copy of the element, as every plain store is: changing it leaves the collection alone.
+- The copy costs nothing when nothing could tell it from the element: a loop that writes neither `item` nor the collection reads each element in place, whatever its size. The compiler decides this per loop, and copies where a write, a `^` loan or a call in the body may reach either. Writing another field of the same struct (`this.total += item.score` over `this.items`) does not count.
 - `each n in ^neutrons { n.x_pos += 1 }` lends the collection to the body, so `n` is the element itself and writing it changes `neutrons`. The collection must be a variable or a field path, and the body may not otherwise write, resize or lend it; see [alias.md](alias.md).
 - Without `^`, a body that resizes the collection changes how many iterations run: the length is read before each one.
 

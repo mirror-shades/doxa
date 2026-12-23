@@ -1,0 +1,8 @@
+# A function's parameters share its body's scope, so a local at the top of the
+# body may not reuse the name of one, an alias parameter included.
+function bump(^n :: int) {
+    n is n + 1
+    var n :: string is "local"
+}
+var k :: int is 1
+bump(^k)

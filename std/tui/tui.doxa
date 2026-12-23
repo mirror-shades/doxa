@@ -1,13 +1,13 @@
 module zerr from "../zerr/zerr.doxa"
 
-/* The engine is `tui.zig` and the files beside it: the session, the cell
+## The engine is `tui.zig` and the files beside it: the session, the cell
    buffers and the diff that writes them, the input decoder, and text
    measurement. The block below is its Doxa surface; everything after it is
    the API. A process has one terminal, so the API is module functions with no
    handle to pass around. A failure is a `zerr.ZigError`; an outcome, such as
-   the end of input, is a value. */
+   the end of input, is a value. ##
 
-/* What one `poll` decoded, an event per index; `ended` is the end of input. */
+## What one `poll` decoded, an event per index; `ended` is the end of input. ##
 struct Polled {
     public ended :: tetra,
     public kinds :: EventKind[],
@@ -22,7 +22,7 @@ struct Polled {
     public ctrls :: tetra[],
 }
 
-/* Which `Event` member an index of `Polled` holds. */
+## Which `Event` member an index of `Polled` holds. ##
 enum EventKind {
     Key,
     Paste,
@@ -116,117 +116,117 @@ zig TUI {
     }
 }
 
-/* Opens the session. While it is open the program owns stdin and stdout:
+## Opens the session. While it is open the program owns stdin and stdout:
    drawing goes to the screen, and keys come from `poll`. When neither stdin
    nor stdout is a terminal the session is headless: it changes no terminal
    mode, sizes the screen 80×24, reads stdin's bytes as typed input, and
    writes the screen's stream to stdout. With a session open, it does
    nothing. A terminal on either stream is `ZigError.Unsupported` for now,
    since the terminal backends are not written yet, as is a target with no
-   terminal at all. */
+   terminal at all. ##
 public function enter() returns nothing | zerr.ZigError {
     return TUI.enter()
 }
 
-/* Restores everything `enter` changed and closes the session. Without a
-   session, it does nothing. */
+## Restores everything `enter` changed and closes the session. Without a
+   session, it does nothing. ##
 public function leave() returns nothing | zerr.ZigError {
     return TUI.leave()
 }
 
-/* The whole screen; 0×0 outside a session. */
+## The whole screen; 0×0 outside a session. ##
 public function screen() returns Rect {
     return TUI.screen()
 }
 
-/* Mouse reporting, off when a session opens because it takes the terminal's
-   own text selection away. Outside a session, `ZigError.NotOpenForWriting`. */
+## Mouse reporting, off when a session opens because it takes the terminal's
+   own text selection away. Outside a session, `ZigError.NotOpenForWriting`. ##
 public function mouse(on :: tetra) returns nothing | zerr.ZigError {
     return TUI.mouse(on)
 }
 
-/* Makes every cell blank, in the default style. Drawing goes to the screen
+## Makes every cell blank, in the default style. Drawing goes to the screen
    the next `present` writes, clipped to it; outside a session the screen is
-   0×0, so a draw changes nothing. */
+   0×0, so a draw changes nothing. ##
 public function clear() {
     TUI.clear()
 }
 
-/* Draws `s` along row `y` from column `x`, a cluster to a cell, and returns
+## Draws `s` along row `y` from column `x`, a cluster to a cell, and returns
    the column after the last cluster that fits. A wide cluster that would
    straddle an edge is left out, and the first that would pass the right edge
-   ends the row. Control codes take no cell. */
+   ends the row. Control codes take no cell. ##
 public function text(x :: int, y :: int, s :: string, style :: Style) returns int {
     return TUI.text(x, y, s, style.code())
 }
 
-/* Fills every cell of `area` with the first cluster of `s` that takes a
-   column, or with spaces when none does. */
+## Fills every cell of `area` with the first cluster of `s` that takes a
+   column, or with spaces when none does. ##
 public function fill(area :: Rect, s :: string, style :: Style) {
     TUI.fill(area.x, area.y, area.width, area.height, s, style.code())
 }
 
-/* Draws `area`'s edge in `border`'s lines. An area narrower or shorter than
-   two cells has no edge to draw. */
+## Draws `area`'s edge in `border`'s lines. An area narrower or shorter than
+   two cells has no edge to draw. ##
 public function box(area :: Rect, border :: Border, style :: Style) {
     TUI.box(area.x, area.y, area.width, area.height, border, style.code())
 }
 
-/* Shows the terminal's cursor at column `x` of row `y` once `present` ends;
-   off the screen, it stays hidden. */
+## Shows the terminal's cursor at column `x` of row `y` once `present` ends;
+   off the screen, it stays hidden. ##
 public function showCursor(x :: int, y :: int) {
     TUI.showCursor(x, y)
 }
 
-/* Hides the terminal's cursor once `present` ends. */
+## Hides the terminal's cursor once `present` ends. ##
 public function hideCursor() {
     TUI.hideCursor()
 }
 
-/* Makes the next `present` redraw every cell, for when something else has
-   written to the screen: stray output, or a user's Ctrl-L. */
+## Makes the next `present` redraw every cell, for when something else has
+   written to the screen: stray output, or a user's Ctrl-L. ##
 public function repaint() {
     TUI.repaint()
 }
 
-/* Writes the cells that changed since the last `present`, in one write. A
+## Writes the cells that changed since the last `present`, in one write. A
    present that changes no cell and no cursor writes nothing. Outside a
-   session, `ZigError.NotOpenForWriting`. */
+   session, `ZigError.NotOpenForWriting`. ##
 public function present() returns nothing | zerr.ZigError {
     return TUI.present()
 }
 
-/* The columns `s` takes on the screen: the sum of its code points' widths, a
+## The columns `s` takes on the screen: the sum of its code points' widths, a
    wide one two columns and a combining mark none, as a terminal that counts
-   code points draws it. */
+   code points draws it. ##
 public function width(s :: string) returns int {
     return TUI.width(s)
 }
 
-/* The byte length of the longest prefix of `s` that fits in `columns`,
+## The byte length of the longest prefix of `s` that fits in `columns`,
    ending between clusters, so `@slice(s, 0, fit(s, n))` clips `s` without
-   copying it. */
+   copying it. ##
 public function fit(s :: string, columns :: int) returns int {
     return TUI.fit(s, columns)
 }
 
-/* The first cluster boundary after byte `offset`: where a cursor at
-   `offset` moves to the right. `@length(s)` from the last cluster on. */
+## The first cluster boundary after byte `offset`: where a cursor at
+   `offset` moves to the right. `@length(s)` from the last cluster on. ##
 public function nextBoundary(s :: string, offset :: int) returns int {
     return TUI.nextBoundary(s, offset)
 }
 
-/* The last cluster boundary before byte `offset`: where a cursor at
-   `offset` moves to the left. 0 from the first cluster back. */
+## The last cluster boundary before byte `offset`: where a cursor at
+   `offset` moves to the left. 0 from the first cluster back. ##
 public function previousBoundary(s :: string, offset :: int) returns int {
     return TUI.previousBoundary(s, offset)
 }
 
-/* Every event that is ready, waiting up to `timeout_ms` for the first: 0
+## Every event that is ready, waiting up to `timeout_ms` for the first: 0
    does not wait, and a negative timeout waits indefinitely. The array is
    empty when the time passes with none. `nothing` is the end of input,
    returned by the call after the events before it. Outside a session,
-   `ZigError.NotOpenForReading`. */
+   `ZigError.NotOpenForReading`. ##
 public function poll(timeout_ms :: int) returns Event[] | nothing | zerr.ZigError {
     const polled is TUI.poll(timeout_ms) as Polled else {
         return polled
@@ -258,7 +258,7 @@ public function poll(timeout_ms :: int) returns Event[] | nothing | zerr.ZigErro
     return events
 }
 
-/* What `poll` returns. */
+## What `poll` returns. ##
 public group Event {
     Key,
     Paste,
@@ -266,11 +266,11 @@ public group Event {
     Resize,
 }
 
-/* A key press. `text` is the cluster typed for `KeyCode.Char`, or the key a
+## A key press. `text` is the cluster typed for `KeyCode.Char`, or the key a
    control chord names (`a` for Ctrl-A), and empty for every other code. In a
    session Ctrl-C is a key, not a signal. Without the kitty keyboard
    protocol, chords the legacy encoding cannot tell apart arrive as one key:
-   Ctrl-I as Tab, Ctrl-M and Ctrl-J as Enter, Ctrl-H as Backspace. */
+   Ctrl-I as Tab, Ctrl-M and Ctrl-J as Enter, Ctrl-H as Backspace. ##
 public struct Key {
     public code :: KeyCode,
     public text :: string,
@@ -279,7 +279,7 @@ public struct Key {
     public alt :: tetra,
 }
 
-/* Which key a `Key` is: `Char` for one that types. */
+## Which key a `Key` is: `Char` for one that types. ##
 public enum KeyCode {
     Char,
     Enter,
@@ -310,14 +310,14 @@ public enum KeyCode {
     F12,
 }
 
-/* A bracketed paste's text, its line endings made `\n`, so pasted lines
-   never arrive as Enter keys. */
+## A bracketed paste's text, its line endings made `\n`, so pasted lines
+   never arrive as Enter keys. ##
 public struct Paste {
     public text :: string,
 }
 
-/* A mouse report, once `mouse(true)` turns reporting on. `x` and `y` are the
-   cell, counted from 0. */
+## A mouse report, once `mouse(true)` turns reporting on. `x` and `y` are the
+   cell, counted from 0. ##
 public struct Mouse {
     public x :: int,
     public y :: int,
@@ -328,9 +328,9 @@ public struct Mouse {
     public alt :: tetra,
 }
 
-/* Which button a `Mouse` report is about. A wheel turns, so its reports are
+## Which button a `Mouse` report is about. A wheel turns, so its reports are
    presses; `None` is a move, or a release a terminal does not say the button
-   of. */
+   of. ##
 public enum MouseButton {
     Left,
     Middle,
@@ -342,8 +342,8 @@ public enum MouseButton {
     None,
 }
 
-/* What a `Mouse` report says the button did: `Drag` is a move with it held,
-   `Move` one with none held. */
+## What a `Mouse` report says the button did: `Drag` is a move with it held,
+   `Move` one with none held. ##
 public enum MouseAction {
     Press,
     Release,
@@ -351,36 +351,36 @@ public enum MouseAction {
     Move,
 }
 
-/* The terminal changed size. The screen already has, and the next `present`
-   redraws every cell. */
+## The terminal changed size. The screen already has, and the next `present`
+   redraws every cell. ##
 public struct Resize {
     public width :: int,
     public height :: int,
 }
 
-/* An area of the screen in cells. Drawing clips to the screen, so an area may
+## An area of the screen in cells. Drawing clips to the screen, so an area may
    reach past any edge, and a negative width or height is an empty area,
    which every method counts as 0. A `cut` method takes a strip off one side,
    returns it, and shrinks this rect to the rest, so a `var` rect is laid out
-   a strip at a time. */
+   a strip at a time. ##
 public struct Rect {
     public x :: int,
     public y :: int,
     public width :: int,
     public height :: int,
 
-    /* The `w` × `h` rect whose top-left cell is column `x` of row `y`. */
+    ## The `w` × `h` rect whose top-left cell is column `x` of row `y`. ##
     public function new(x :: int, y :: int, w :: int, h :: int) returns Rect {
         return $Rect { x is x, y is y, width is w, height is h }
     }
 
-    /* Whether the cell at column `x` of row `y` is inside this rect: where
-       a `Mouse` report landed, say. */
+    ## Whether the cell at column `x` of row `y` is inside this rect: where
+       a `Mouse` report landed, say. ##
     public method contains(x :: int, y :: int) returns tetra {
         return x >= this.x and x < this.x + this.width and y >= this.y and y < this.y + this.height
     }
 
-    /* The top `n` rows, or as many as there are; this rect keeps the rest. */
+    ## The top `n` rows, or as many as there are; this rect keeps the rest. ##
     public method cutTop(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.height))
         const strip is $Rect { x is this.x, y is this.y, width is this.width, height is taken }
@@ -389,14 +389,14 @@ public struct Rect {
         return strip
     }
 
-    /* The bottom `n` rows, or as many as there are; this rect keeps the rest. */
+    ## The bottom `n` rows, or as many as there are; this rect keeps the rest. ##
     public method cutBottom(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.height))
         this.height is positive(this.height) - taken
         return $Rect { x is this.x, y is this.y + this.height, width is this.width, height is taken }
     }
 
-    /* The left `n` columns, or as many as there are; this rect keeps the rest. */
+    ## The left `n` columns, or as many as there are; this rect keeps the rest. ##
     public method cutLeft(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.width))
         const strip is $Rect { x is this.x, y is this.y, width is taken, height is this.height }
@@ -405,16 +405,16 @@ public struct Rect {
         return strip
     }
 
-    /* The right `n` columns, or as many as there are; this rect keeps the
-       rest. */
+    ## The right `n` columns, or as many as there are; this rect keeps the
+       rest. ##
     public method cutRight(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.width))
         this.width is positive(this.width) - taken
         return $Rect { x is this.x + this.width, y is this.y, width is taken, height is this.height }
     }
 
-    /* This rect with `n` cells off every side, and nothing left once `n`
-       reaches its middle; a negative `n` grows it. */
+    ## This rect with `n` cells off every side, and nothing left once `n`
+       reaches its middle; a negative `n` grows it. ##
     public method inset(n :: int) returns Rect {
         const wide is positive(this.width)
         const tall is positive(this.height)
@@ -426,7 +426,7 @@ public struct Rect {
         }
     }
 
-    /* A `w` × `h` rect centered in this one, each at most this rect's own. */
+    ## A `w` × `h` rect centered in this one, each at most this rect's own. ##
     public method center(w :: int, h :: int) returns Rect {
         const wide is positive(this.width)
         const tall is positive(this.height)
@@ -440,9 +440,9 @@ public struct Rect {
         }
     }
 
-    /* `count` rows, top to bottom, row `i` starting `i × height / count`
+    ## `count` rows, top to bottom, row `i` starting `i × height / count`
        rows down, rounded down, so their heights differ by at most one; none
-       when `count` is not positive. */
+       when `count` is not positive. ##
     public method rows(count :: int) returns Rect[] {
         var parts :: Rect[]
         if count <= 0 then return parts
@@ -459,9 +459,9 @@ public struct Rect {
         return parts
     }
 
-    /* `count` columns, left to right, column `i` starting `i × width /
+    ## `count` columns, left to right, column `i` starting `i × width /
        count` columns across, rounded down, so their widths differ by at most
-       one; none when `count` is not positive. */
+       one; none when `count` is not positive. ##
     public method columns(count :: int) returns Rect[] {
         var parts :: Rect[]
         if count <= 0 then return parts
@@ -479,8 +479,8 @@ public struct Rect {
     }
 }
 
-/* The lines `box` draws an edge in: `Single` ┌─┐, `Double` ╔═╗, `Rounded`
-   ╭─╮, `Heavy` ┏━┓, and `Ascii` +-+. */
+## The lines `box` draws an edge in: `Single` ┌─┐, `Double` ╔═╗, `Rounded`
+   ╭─╮, `Heavy` ┏━┓, and `Ascii` +-+. ##
 public enum Border {
     Single,
     Double,
@@ -489,13 +489,13 @@ public enum Border {
     Ascii,
 }
 
-/* A color: the terminal's own, one of the sixteen named colors, an entry of
+## A color: the terminal's own, one of the sixteen named colors, an entry of
    the 256-color palette, or 24-bit RGB. A terminal that cannot show 24-bit
-   color shows the nearest palette entry. */
+   color shows the nearest palette entry. ##
 public struct Color {
     value :: int,
 
-    /* The terminal's own foreground or background. */
+    ## The terminal's own foreground or background. ##
     public function default() returns Color {
         return $Color { value is -1 }
     }
@@ -532,7 +532,7 @@ public struct Color {
         return $Color { value is 7 }
     }
 
-    /* Bright black. */
+    ## Bright black. ##
     public function gray() returns Color {
         return $Color { value is 8 }
     }
@@ -565,34 +565,34 @@ public struct Color {
         return $Color { value is 15 }
     }
 
-    /* Entry `n` of the 256-color palette, whose first sixteen are the named
-       colors. A number outside 0–255 is the nearer end. */
+    ## Entry `n` of the 256-color palette, whose first sixteen are the named
+       colors. A number outside 0–255 is the nearer end. ##
     public function index(n :: int) returns Color {
         return $Color { value is clamp(n, 0, 255) }
     }
 
-    /* 24-bit color, each channel 0–255; a channel outside it is the nearer
-       end. */
+    ## 24-bit color, each channel 0–255; a channel outside it is the nearer
+       end. ##
     public function rgb(r :: int, g :: int, b :: int) returns Color {
         return $Color { value is 16777216 + clamp(r, 0, 255) * 65536 + clamp(g, 0, 255) * 256 + clamp(b, 0, 255) }
     }
 
-    /* How the engine reads the color: -1 for the terminal's own, 0–255 for a
-       palette entry, and 2²⁴ + 0xRRGGBB for 24-bit color. */
+    ## How the engine reads the color: -1 for the terminal's own, 0–255 for a
+       palette entry, and 2²⁴ + 0xRRGGBB for 24-bit color. ##
     public method code() returns int {
         return this.value
     }
 }
 
-/* How a cell is drawn: two colors and the attributes on them. A style is
+## How a cell is drawn: two colors and the attributes on them. A style is
    built from `Style.plain()`, each method returning a changed copy, so
-   `Style.plain().bold().fg(Color.red())` is bold red. */
+   `Style.plain().bold().fg(Color.red())` is bold red. ##
 public struct Style {
     fg_code :: int,
     bg_code :: int,
     flags :: int,
 
-    /* The terminal's own colors and no attribute. */
+    ## The terminal's own colors and no attribute. ##
     public function plain() returns Style {
         return $Style { fg_code is -1, bg_code is -1, flags is 0 }
     }
@@ -629,10 +629,10 @@ public struct Style {
         return this.withFlag(32)
     }
 
-    /* How the engine reads the style, in one `int`: the attribute flags (1
+    ## How the engine reads the style, in one `int`: the attribute flags (1
        bold, 2 dim, 4 italic, 8 underline, 16 reverse, 32 strike), plus 2⁶ ×
        (background code + 1), plus 2³² × (foreground code + 1), each code a
-       `Color.code()`. */
+       `Color.code()`. ##
     public method code() returns int {
         return this.flags + 64 * (this.bg_code + 1) + 4294967296 * (this.fg_code + 1)
     }
@@ -643,7 +643,7 @@ public struct Style {
     }
 }
 
-/* `n`, or the nearer of `low` and `high` when it is outside them. */
+## `n`, or the nearer of `low` and `high` when it is outside them. ##
 function clamp(n :: int, low :: int, high :: int) returns int {
     if n < low then return low
     if n > high then return high
@@ -660,8 +660,8 @@ function lesser(a :: int, b :: int) returns int {
     return b
 }
 
-/* Where part `part` of `count` starts in `total`: `part × total / count`,
-   rounded down, without forming `part × total`, which could overflow. */
+## Where part `part` of `count` starts in `total`: `part × total / count`,
+   rounded down, without forming `part × total`, which could overflow. ##
 function partStart(total :: int, count :: int, part :: int) returns int {
     return part * (total // count) + (part * (total % count)) // count
 }

@@ -45,7 +45,7 @@ pub fn validateFunctionBodyWithStruct(self: *SemanticAnalyzer, func: anytype, fu
         ) catch |err| {
             if (err == error.DuplicateVariableName) {
                 self.reporter.reportCompileError(
-                    func_span.location,
+                    ast.SourceSpan.fromToken(param.name).location,
                     ErrorCode.DUPLICATE_VARIABLE,
                     "Duplicate parameter name '{s}' in function '{s}'",
                     .{ param.name.lexeme, func.name.lexeme },

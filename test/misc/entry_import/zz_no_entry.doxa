@@ -1,0 +1,4 @@
+# An imported entry function does not stand in for a missing one.
+module lib from "./lib.doxa"
+lib.touch()
+@print("top\n")

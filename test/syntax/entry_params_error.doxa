@@ -1,0 +1,2 @@
+# The program's start passes the entry function nothing: one error, at the first parameter.
+entry function first(x :: int, y :: int) { @print("{x} {y}\n") }

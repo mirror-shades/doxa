@@ -1,4 +1,4 @@
-struct P { pub xs :: int[3], pub grid :: int[2][2] }
+struct P { public xs :: int[3], public grid :: int[2][2] }
 var p :: P
 var c is p.xs
 @push(c, 1)

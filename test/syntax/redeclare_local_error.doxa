@@ -1,0 +1,6 @@
+# A scope declares a name once, whatever the types; assign with `n is 1`.
+entry function main() {
+    var n is "abc"
+    var n is 1
+    @print("{n}\n")
+}

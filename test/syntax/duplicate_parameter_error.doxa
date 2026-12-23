@@ -1,0 +1,3 @@
+# A repeated parameter is reported where it is repeated.
+function g(a :: int, a :: string) { a? }
+g(1, "x")

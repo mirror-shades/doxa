@@ -1,0 +1,89 @@
+# A method, and a struct's own function, takes `^` parameters as a function does.
+struct Reader {
+    public pos :: int,
+    public data :: int[],
+
+    public method next(^out :: int) returns tetra {
+        if this.pos >= @length(this.data) then return false
+        out is this.data[this.pos]
+        this.pos += 1
+        return true
+    }
+    # Lends its own `^` parameter on, to another method.
+    public method second(^out :: int) returns tetra {
+        if not this.next(^out) then return false
+        return this.next(^out)
+    }
+    public method drain(^into :: int[], ^count :: int) {
+        while this.pos < @length(this.data) {
+            @push(into, this.data[this.pos])
+            count += 1
+            this.pos += 1
+        }
+    }
+    public function reset(^r :: Reader) {
+        r is $Reader { pos is 0, data is [7] }
+    }
+    # Every store goes through a narrowing, so `x` may be lent one member.
+    public method mark(^x :: int | string) {
+        match x {
+            string then x is x + "!",
+            int then x is x + this.pos,
+        }
+    }
+}
+
+struct P { public x :: int }
+
+struct Game {
+    public step :: int,
+    public players :: P[],
+    public bench :: P[],
+
+    public method move(^p :: P) {
+        p.x += this.step
+    }
+    # The element is not under the receiver's path.
+    public method shift(by :: Mover) {
+        each p in ^this.players {
+            by.move(^p)
+        }
+    }
+}
+
+struct Mover {
+    public by :: int,
+    public method move(^p :: P) { p.x += this.by }
+}
+
+entry function main() {
+    var r is $Reader { pos is 0, data is [10, 20, 30, 40] }
+    var x is 0
+    const first is r.next(^x)
+    @print("{first} {x} {r.pos}\n")
+    const third is r.second(^x)
+    @print("{third} {x} {r.pos}\n")
+
+    var rest :: int[] is []
+    var count is 0
+    r.drain(^rest, ^count)
+    @print("{rest} {count} {r.pos}\n")
+    const done is r.next(^x)
+    @print("{done} {x}\n")
+
+    var s is "hi"
+    r.mark(^s)
+    r.mark(^x)
+    @print("{s} {x}\n")
+
+    Reader.reset(^r)
+    @print("{r.pos} {r.data}\n")
+
+    # A field's method, given another variable.
+    var g is $Game { step is 5, players is [$P { x is 1 }, $P { x is 2 }], bench is [] }
+    var p is $P { x is 100 }
+    g.move(^p)
+    @print("{p.x} {g.players[0].x}\n")
+    g.shift($Mover { by is 3 })
+    @print("{g.players[0].x} {g.players[1].x}\n")
+}

@@ -1,0 +1,31 @@
+# A const struct can be read, and a copy of it changed.
+struct Counter {
+    public n :: int
+    public method bump() {
+        this.n += 1
+    }
+    public method get() returns int {
+        return this.n
+    }
+}
+
+function raise(c :: Counter) returns int {
+    c.n is 40
+    c.bump()
+    return c.n
+}
+
+entry function main() {
+    const c is $Counter { n is 1 }
+    var copy is c
+    copy.bump()
+    copy.n += 5
+    @print("{c.get()} {copy.get()} {raise(c)} {c.n}\n")
+
+    const all is [c, copy]
+    each item in all {
+        item.bump()
+        item.n += 1
+    }
+    @print("{all[0].n} {all[1].n}\n")
+}

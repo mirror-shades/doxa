@@ -20,7 +20,7 @@ struct Cell {
 
 entry function main() {
     const original is Cell.new(1)
-    const copy is original
+    var copy is original
 
     @print("before {original.get()} {copy.get()}\n")
 

@@ -82,7 +82,7 @@ pub fn typeText(self: *FunctionEmitter, t: HIRType) Error![]const u8 {
     return switch (t) {
         .Array => |a| std.fmt.allocPrint(self.e.alloc, "{s}[]", .{try typeText(self, a.element.*)}),
         .Struct => |id| p.struct_names[id],
-        .Enum => "enum",
+        .Enum => |id| p.enum_names[id],
         .Union => "union",
         .Group => |gid| p.group_names[gid],
         else => try peekLabel(self, t, .{ .path = null }),
@@ -115,7 +115,7 @@ pub fn printValue(self: *FunctionEmitter, v: []const u8, t: HIRType) Error!void 
         },
         .Array => |a| {
             if (a.size != null) return self.e.faultf("peeks a fixed array; the generator converts it first", .{});
-            try self.line("call void @doxa_print_array_hdr(ptr {s})", .{v});
+            try self.line("call void @doxa_print_array_hdr(ptr {s}, ptr {s})", .{ v, try self.e.shownEnum(t) });
         },
         .Function => try self.line("call void @doxa_write_cstr(ptr {s}, i64 10)", .{try self.e.string("<function>")}),
         .Unknown, .Poison => unreachable,

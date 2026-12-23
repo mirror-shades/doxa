@@ -77,6 +77,7 @@ pub fn methodSignature(self: *SemanticAnalyzer, m: *ast.StructMethod, return_typ
     for (m.params, 0..) |param, i| {
         aliases[i] = param.is_alias;
         params[i] = if (param.type_expr) |type_expr| (try self.typeExprToTypeInfo(type_expr)).* else ast.TypeInfo{ .base = .Nothing };
+        if (param.is_alias) try checkAliasParameterType(self, param, params[i], ast.SourceSpan.fromToken(param.name).location);
     }
     const signature = try self.allocator.create(ast.FunctionType);
     signature.* = .{ .params = params, .return_type = return_type, .param_aliases = aliases };
@@ -149,21 +150,8 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
         const param_aliases = try self.allocator.alloc(bool, func.params.len);
         for (func.params, 0..) |param, i| {
             param_aliases[i] = param.is_alias;
-            if (param.type_expr) |type_expr| {
-                param_types[i] = (try self.typeExprToTypeInfo(type_expr)).*;
-                if (param.is_alias) try checkAliasParameterType(self, param, param_types[i], location);
-            } else {
-                param_types[i] = .{ .base = .Nothing };
-                if (param.is_alias) {
-                    self.reporter.reportCompileError(
-                        location,
-                        ErrorCode.ALIAS_PARAMETER_REQUIRED,
-                        "Alias parameter '{s}' requires an explicit type annotation",
-                        .{param.name.lexeme},
-                    );
-                    self.fatal_error = true;
-                }
-            }
+            param_types[i] = if (param.type_expr) |type_expr| (try self.typeExprToTypeInfo(type_expr)).* else .{ .base = .Nothing };
+            if (param.is_alias) try checkAliasParameterType(self, param, param_types[i], location);
         }
         try names.resolveTypeInfo(self, &func.return_type_info, self.current_module, location);
 
@@ -321,7 +309,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                 }
             },
             .FunctionDecl, .EnumDecl, .GroupDecl, .Import, .ZigDecl => {},
-            .Return, .Continue, .Break, .Assert, .Defer, .Lift => {},
+            .Return, .Continue, .Break, .Defer, .Lift => {},
         }
     }
 
@@ -359,6 +347,16 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
 /// An alias parameter must name a concrete type a caller can lend:
 /// functions, and anonymous structs or enums cannot be aliased.
 pub fn checkAliasParameterType(self: *SemanticAnalyzer, param: ast.FunctionParam, param_type: ast.TypeInfo, location: Location) ErrorList!void {
+    if (param.type_expr == null) {
+        self.reporter.reportCompileError(
+            location,
+            ErrorCode.ALIAS_PARAMETER_REQUIRED,
+            "Alias parameter '{s}' requires an explicit type annotation",
+            .{param.name.lexeme},
+        );
+        self.fatal_error = true;
+        return;
+    }
     const disallowed = switch (param_type.base) {
         .Function, .Struct, .Enum => true,
         // Arrays are allowed as they're perfect candidates for aliasing (avoid copying)

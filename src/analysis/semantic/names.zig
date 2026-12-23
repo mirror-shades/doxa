@@ -407,3 +407,22 @@ pub fn checkFreshName(self: *SemanticAnalyzer, scope: *Scope, name: ast.Token) v
     );
     self.fatal_error = true;
 }
+
+/// Report a variable declared under a name `scope` itself already holds (an
+/// earlier local, or a parameter in a function's own scope), with the
+/// previous site attached. The earlier declaration keeps the name.
+pub fn reportDuplicateVariable(self: *SemanticAnalyzer, scope: *Scope, name: ast.Token) void {
+    const location = ast.SourceSpan.fromToken(name).location;
+    const message = "Duplicate variable name '{s}' in current scope";
+    const previous = scope.lookupLocalVariable(name.lexeme);
+    if (if (previous) |variable| variable.decl_location else null) |previous_location| {
+        const related = [_]Reporting.RelatedInformation{.{
+            .message = "previous declaration here",
+            .location = previous_location,
+        }};
+        self.reporter.reportWithRelated(.CompileTime, .Error, location, ErrorCode.DUPLICATE_VARIABLE, &related, message, .{name.lexeme});
+    } else {
+        self.reporter.reportCompileError(location, ErrorCode.DUPLICATE_VARIABLE, message, .{name.lexeme});
+    }
+    self.fatal_error = true;
+}

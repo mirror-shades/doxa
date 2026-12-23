@@ -443,6 +443,22 @@ pub const expected_each_borrow_results = [_]print_result{
     .{ .value = "40 [1, 1, 1]" },
 };
 
+pub const expected_each_borrow_method_results = [_]print_result{
+    .{ .value = "4 5 9" },
+    .{ .value = "5 5 21" },
+};
+
+pub const expected_method_alias_params_results = [_]print_result{
+    .{ .value = "true 10 1" },
+    .{ .value = "true 30 3" },
+    .{ .value = "[40] 1 4" },
+    .{ .value = "false 30" },
+    .{ .value = "hi! 34" },
+    .{ .value = "0 [7]" },
+    .{ .value = "105 1" },
+    .{ .value = "4 5" },
+};
+
 pub const expected_each_borrow_lend_on_results = [_]print_result{
     .{ .value = "2 [\"fresh 2\", \"pushed 2\"]" },
     .{ .value = "3 [\"fresh 3\", \"pushed 3\"]" },

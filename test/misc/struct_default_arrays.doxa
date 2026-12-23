@@ -1,18 +1,18 @@
 # A struct's array field written with a length starts with that many elements,
 # each at its default, as a variable of that type does (B8).
-struct Pt { pub x :: int, pub y :: int }
-struct Tag { pub name :: string, pub xs :: int[2] }
+struct Pt { public x :: int, public y :: int }
+struct Tag { public name :: string, public xs :: int[2] }
 struct P {
-    pub ns :: int[3],
-    pub pts :: Pt[2],
-    pub tags :: Tag[2],
-    pub grid :: int[2][3],
-    pub cells :: Pt[2][2],
-    pub rows :: string[2][],
-    pub open :: int[],
-    pub named :: int[N],
-    pub sum :: byte[1 + 1],
-    pub none :: int[0],
+    public ns :: int[3],
+    public pts :: Pt[2],
+    public tags :: Tag[2],
+    public grid :: int[2][3],
+    public cells :: Pt[2][2],
+    public rows :: string[2][],
+    public open :: int[],
+    public named :: int[N],
+    public sum :: byte[1 + 1],
+    public none :: int[0],
 }
 const N is 2
 

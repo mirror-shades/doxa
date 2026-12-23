@@ -19,7 +19,7 @@ const SAMPLE =
     \\public struct Node {
     \\    handle :: int,
     \\
-    \\    /* The node's kind. */
+    \\    ## The node's kind. ##
     \\    public method kind() returns Kind {
     \\        return Kind.Invalid
     \\    }
@@ -136,4 +136,29 @@ test "parameterLabel and callSnippet render editor metadata" {
     const kind = findDecl(decls, "Kind") orelse return error.MissingDecl;
     const no_args = try catalog.callSnippet(allocator, kind);
     try testing.expectEqualStrings("Kind()", no_args);
+}
+
+test "catalog reads the comment above a declaration, block or line" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    const decls = try catalog.parseSource(arena.allocator(),
+        \\##
+        \\# HEADING
+        \\##
+        \\# First line.
+        \\# Second line.
+        \\public const lines is 1
+        \\
+        \\## Opens here
+        \\   - and lists `public const hidden is 1`. ##
+        \\public const block is 2
+        \\const private is 3 ## trailing ##
+        \\public const bare is 4
+        \\
+    );
+    try testing.expectEqual(@as(usize, 3), decls.len);
+    try testing.expectEqualStrings("First line.\nSecond line.", findDecl(decls, "lines").?.doc.?);
+    try testing.expectEqualStrings("Opens here\n- and lists `public const hidden is 1`.", findDecl(decls, "block").?.doc.?);
+    try testing.expect(findDecl(decls, "bare").?.doc == null);
 }

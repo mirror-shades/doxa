@@ -10,6 +10,7 @@ const getLocationFromBase = helpers.getLocationFromBase;
 const eval = @import("../eval_utils.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
+const elements = @import("../elements.zig");
 const TypeRef = ast.TypeRef;
 const infer_type = @import("../infer_type.zig");
 const access = @import("access.zig");
@@ -404,7 +405,7 @@ pub fn loopExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     const loop = expr.data.Loop;
     // `each n in ^path`: the body borrows the path. Its source is
     // checked first, before the loop's own reads of it.
-    const borrowed = if (loop.lent) try calls.borrowSource(self, loop.over.?) else false;
+    const borrowed = if (loop.lent) try calls.borrowSource(self, loop.over.?, loop.element()) else false;
     defer if (borrowed) {
         const live = self.borrows.pop().?;
         self.allocator.free(live.path);
@@ -464,6 +465,12 @@ pub fn loopExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
 
     // The body writes the borrowed path through its element binding.
     if (borrowed) try effects.write(self, loop.over.?);
+
+    if (borrowed) try self.elements.paths.put(self.allocator, expr.base.id, loop.over.?);
+    // `each p in items`: whether `p` can be the element itself.
+    const plain = if (loop.over != null and !loop.lent) loop.elementDecl() else null;
+    if (plain) |decl| try elements.begin(self, decl.base.id, loop.over.?);
+    defer if (plain != null) elements.end(self);
 
     // Create iteration scope for loop body
     const iteration_scope = try self.memory.scope_manager.createScope(self.current_scope, self.memory);

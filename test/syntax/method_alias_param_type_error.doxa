@@ -1,0 +1,10 @@
+# A method's `^` parameter names its type, as a function's does.
+struct C {
+    public n :: int,
+    public method set(^x) { this.n is 1 }
+}
+
+entry function main() {
+    var c is $C { n is 0 }
+    @print("{c.n}\n")
+}

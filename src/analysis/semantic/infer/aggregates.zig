@@ -103,10 +103,6 @@ pub fn groupDecl(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
     type_info.* = .{ .base = .Enum, .custom_type = .{ .ref = .{ .module = self.current_module, .name = expr.data.GroupDecl.name.lexeme } } };
 }
 
-pub fn arrayType(_: *SemanticAnalyzer, _: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
-    type_info.* = .{ .base = .Array };
-}
-
 pub fn typeExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
     const type_expr = expr.data.TypeExpr;
     type_info.* = (try self.typeExprToTypeInfo(type_expr)).*;

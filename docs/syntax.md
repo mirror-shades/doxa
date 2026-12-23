@@ -5,6 +5,25 @@
 A source file is UTF-8. A byte order mark at its very start is ignored; one
 anywhere else is an error.
 
+### Comments
+
+`#` starts a comment that runs to the end of its line. `##` starts a block
+comment that runs to the next `##`, on the same line or a later one:
+
+```doxa
+# A line comment.
+var x is 1 # ## opens no block inside a line comment
+
+## A block comment
+   over two lines. ##
+var y is 2 ## or inside one ## + 3
+```
+
+Both ends of a block are the same, so blocks do not nest, and the first `##`
+inside one ends it. Write a line comment with a single `#`: a line such as
+`## Heading` opens a block, and everything up to the next `##` is part of it. A
+block that is never closed is an error. Inside a string, `#` is ordinary text.
+
 ### Primitive Types
 
 Doxa has two general categories of types, scalar and composite:
@@ -44,7 +63,8 @@ overloading:
   name already visible where it appears: an enclosing local or parameter, or any
   top-level name of the file. A file's top-level names are visible throughout
   it, so a parameter may not share a name with a global declared further down
-  (E1035).
+  (E1035). Declaring a name twice in one scope is a duplicate (E1002); a
+  function's parameters and the top level of its body are one scope.
 - A file binds each top-level name once, whether by a declaration, a `module`
   alias, an `import`, or a `zig` block (E1002). Two imports of symbols that share
   a name conflict; import one through a `module` alias instead
@@ -348,6 +368,28 @@ function strict(n :: int) returns Error {
     return IOError.Denied
 }
 ```
+
+### The entry function
+
+A program may mark one function with `entry`. It runs after the file's
+top-level code, called with no arguments, so it declares no parameters, not
+even ones with defaults (E5010). It may declare a return type; the value it
+returns is discarded.
+
+Only the entry file's `entry` function runs: the file the compiler is given. An
+imported file may have one, for when it is itself the entry file, but importing
+it never runs it, even if the importer has none.
+
+```doxa
+entry function main() {
+    @print("hello\n")
+}
+
+entry function main(count :: int) { }   # ✗ E5010: nothing passes `count`
+```
+
+The command line's arguments come from `args()` in the
+[`process` module](stdlib.md).
 
 ### Another name for a function
 

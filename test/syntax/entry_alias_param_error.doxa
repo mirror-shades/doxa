@@ -1,0 +1,2 @@
+# `^` lends a caller's variable, and the entry function has no caller.
+public entry function first(^x :: int[]) returns int { return x[0] }

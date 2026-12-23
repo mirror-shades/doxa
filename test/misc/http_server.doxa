@@ -207,9 +207,9 @@ zig Fixture {
     }
 }
 
-/* One router, served over the multiplexed poll loop. A request on a fresh
+## One router, served over the multiplexed poll loop. A request on a fresh
    connection (kind 1) and one reusing a kept-alive connection (kind 2) take
-   the same dispatch path; only the accept count distinguishes them. */
+   the same dispatch path; only the accept count distinguishes them. ##
 function serve(listener :: int, total :: int) returns int {
     var router is std.http.Router.new()
     router.add("GET", "/hello", 1)
@@ -258,8 +258,8 @@ function serve(listener :: int, total :: int) returns int {
     return served
 }
 
-/* Serve one request that carries `Expect: 100-continue`, echoing its body, then
-   close the connection so the raw client's read reaches EOF. */
+## Serve one request that carries `Expect: 100-continue`, echoing its body, then
+   close the connection so the raw client's read reaches EOF. ##
 function serveExpect(listener :: int) returns int {
     var served is 0
     var accepts is 0
@@ -314,8 +314,8 @@ std.http.close(expect_listener)
 if expect_served == 1 and expect_clients == 1 then @print("expect continue ok\n")
 else @print("expect continue failed served={expect_served} clients={expect_clients}\n")
 
-/* More than the old fixed 64-slot poll cap: 70 concurrent clients, three
-   keep-alive requests each. */
+## More than the old fixed 64-slot poll cap: 70 concurrent clients, three
+   keep-alive requests each. ##
 const many_listener is std.http.listen(0) as int else 0
 const many_port is std.http.localAddr(many_listener) as int else 0
 Fixture.startClients(many_port, 70)

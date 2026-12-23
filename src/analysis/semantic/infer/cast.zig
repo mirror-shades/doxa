@@ -9,6 +9,7 @@ const helpers = @import("../helpers.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const eval = @import("../eval_utils.zig");
 const names = @import("../names.zig");
+const elements = @import("../elements.zig");
 const Scope = @import("../../../utils/memory.zig").Scope;
 const infer_type = @import("../infer_type.zig");
 const SemanticError = infer_type.SemanticError;
@@ -84,7 +85,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
         defer self.current_scope = prev_scope;
 
         try narrowSubject(self, then_scope, cast.value, target_type_info);
-        if (cast_decl_name) |name| expr.data.Cast.decl_then = try bindCastDeclName(then_scope, name, target_type_info);
+        if (cast_decl_name) |name| expr.data.Cast.decl_then = try declareView(self, then_scope, name, target_type_info);
 
         if (then_expr.data == .Block and then_expr.data.Block.value != null) {
             self.reporter.reportWarning(
@@ -121,7 +122,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
 
         const remainder_type = try helpers.subtractTypeFromUnion(self, value_type, target_type_info);
         try narrowSubject(self, else_scope, cast.value, remainder_type);
-        if (cast_decl_name) |name| expr.data.Cast.decl_else = try bindCastDeclName(else_scope, name, remainder_type);
+        if (cast_decl_name) |name| expr.data.Cast.decl_else = try declareView(self, else_scope, name, remainder_type);
 
         // A fallback value stands where the `as`'s value does, so it is typed
         // in that context: `as T[] else []` is an empty `T[]`.
@@ -260,6 +261,13 @@ pub fn bindCastDeclName(scope: *Scope, name: []const u8, narrowed_type: *ast.Typ
         else => |e| return e,
     };
     return .{ .storage = binding.storage_id, .type_info = narrowed_type };
+}
+
+/// `bindCastDeclName`, recorded as a view of the subject's storage.
+fn declareView(self: *SemanticAnalyzer, scope: *Scope, name: []const u8, narrowed_type: *ast.TypeInfo) !?ast.CastBinding {
+    const binding = try bindCastDeclName(scope, name, narrowed_type) orelse return null;
+    try elements.view(self, binding.storage);
+    return binding;
 }
 
 /// Whether a branch's binding for the cast's declared name was read.

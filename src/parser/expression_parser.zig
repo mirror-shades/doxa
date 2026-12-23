@@ -13,28 +13,6 @@ const Errors = @import("../utils/errors.zig");
 const ErrorList = Errors.ErrorList;
 const ErrorCode = Errors.ErrorCode;
 pub fn parseExpression(self: *Parser) ErrorList!?*ast.Expr {
-    if (self.peek().type == .ARRAY_KEYWORD) {
-        self.advance();
-
-        const array_expr = try self.allocator.create(ast.Expr);
-        array_expr.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(self.peek()),
-            },
-            .data = .{
-                .Variable = self.peek(),
-            },
-        };
-
-        if (self.peek().type == .LEFT_BRACKET) {
-            self.advance();
-            return Parser.index(self, array_expr, .NONE);
-        }
-
-        return array_expr;
-    }
-
     return try precedence.parsePrecedence(self, Precedence.ASSIGNMENT);
 }
 
@@ -596,47 +574,6 @@ pub fn parseTypeExpr(self: *Parser) ErrorList!?*ast.TypeExpr {
                 .Basic = basic,
             },
         };
-    } else if (type_token.type == .ARRAY_KEYWORD) {
-        self.advance();
-        consumed_token = true;
-
-        if (self.peek().type != .LEFT_BRACKET) return error.ExpectedLeftBracket;
-        self.advance();
-
-        var size: ?*ast.Expr = null;
-        if (self.peek().type == .INT) {
-            const size_expr = try self.allocator.create(ast.Expr);
-            size_expr.* = .{
-                .base = .{
-                    .id = ast.generateNodeId(),
-                    .span = ast.SourceSpan.fromToken(self.peek()),
-                },
-                .data = .{
-                    .Literal = self.peek().literal,
-                },
-            };
-            size = size_expr;
-            self.advance();
-        }
-
-        if (self.peek().type != .RIGHT_BRACKET) return error.ExpectedRightBracket;
-        self.advance();
-
-        const element_type = try parseTypeExpr(self) orelse return error.ExpectedType;
-
-        base_type_expr = try self.allocator.create(ast.TypeExpr);
-        base_type_expr.?.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(self.peek()),
-            },
-            .data = .{
-                .Array = .{
-                    .element_type = element_type,
-                    .size = size,
-                },
-            },
-        };
     } else if (type_token.type == .STRUCT_KEYWORD) {
         self.advance();
         consumed_token = true;
@@ -1169,33 +1106,6 @@ pub fn variable(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Exp
     }
 
     return var_expr;
-}
-
-pub fn arrayType(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
-    const element_type = try self.allocator.create(ast.TypeExpr);
-    element_type.* = .{
-        .base = .{
-            .id = ast.generateNodeId(),
-            .span = ast.SourceSpan.fromToken(self.peek()),
-        },
-        .data = .{
-            .Basic = .Nothing,
-        },
-    };
-
-    const array_expr = try self.allocator.create(ast.Expr);
-    array_expr.* = .{
-        .base = .{
-            .id = ast.generateNodeId(),
-            .span = ast.SourceSpan.fromToken(self.peek()),
-        },
-        .data = .{
-            .ArrayType = .{
-                .element_type = element_type,
-            },
-        },
-    };
-    return array_expr;
 }
 
 pub fn parseArrayLiteral(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {

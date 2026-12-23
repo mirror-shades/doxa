@@ -1,0 +1,18 @@
+# `+` types a literal by the array beside it, on either side.
+enum E { A }
+enum F { B }
+group G { E, F }
+
+entry function main() {
+    var bytes :: byte[] is [3]
+    var floats :: float[] is [1.5]
+    var fixed :: byte[2] is [7, 8]
+    var rows :: int[][] is [[1]]
+    var gs :: G[] is [F.B]
+    @print("{bytes + [1, 2]} {[1, 2] + bytes} {fixed + [9]}\n")
+    @print("{floats + [1, 2]} {[1] + [2] + floats} {floats + ([1] + [2])}\n")
+    @print("{rows + [[]]} {@length(gs + [E.A])}\n")
+    var joined is floats + [1]
+    joined += [2]
+    @print("{joined}\n")
+}

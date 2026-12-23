@@ -1,0 +1,39 @@
+# A method that writes its receiver, itself or through another method, writes
+# the path an enclosing `each` borrows from it.
+struct P {
+    public x :: int,
+    public method bump() { this.x += 1 }
+}
+
+struct Game {
+    public players :: P[],
+    public method wipe() { @clear(this.players) }
+    public method relay() { this.wipe() }
+    public method inside() {
+        each p in ^this.players {
+            this.relay()
+            p.x += 1
+        }
+    }
+}
+
+struct Holder { public game :: Game | int }
+
+struct Holders { public all :: Holder[] }
+
+entry function main() {
+    var g is $Game { players is [$P { x is 1 }] }
+    each p in ^g.players {
+        g.wipe()
+        p.x += 1
+    }
+    each p in ^g.players {
+        g.players[0].bump()
+        p.x += 1
+    }
+    var hs is $Holders { all is [$Holder { game is g }] }
+    each h in ^hs.all {
+        (hs.all[0].game as Game else unreachable).relay()
+        h.game is 1
+    }
+}

@@ -509,24 +509,9 @@ pub fn inferBuiltinCallInner(
         type_info.* = .{ .base = .Int };
         return type_info;
     } else if (std.mem.eql(u8, fname, "assert")) {
-        if (!validateBuiltinArgs.check(self, expr, fname, args.len)) return type_info;
-        if (args.len >= 1) {
-            const cond_t = try infer_type.inferTypeFromExpr(self, args[0]);
-            if (cond_t.base == .Error) return type_info;
-            if (cond_t.base != .Tetra) {
-                self.reporter.reportCompileError(getLocationFromBase(args[0].base), ErrorCode.TYPE_MISMATCH, "@assert condition must be tetra", .{});
-                self.fatal_error = true;
-            }
-        }
-        if (args.len >= 2) {
-            const msg_t = try infer_type.inferTypeFromExpr(self, args[1]);
-            if (msg_t.base == .Error) return type_info;
-            if (msg_t.base != .String) {
-                self.reporter.reportCompileError(getLocationFromBase(args[1].base), ErrorCode.TYPE_MISMATCH, "@assert message must be string", .{});
-                self.fatal_error = true;
-            }
-        }
-        type_info.* = .{ .base = .Nothing };
+        // Only one with too many arguments is still a call: the parser gives
+        // the rest their own node (`control.assertExpr`).
+        _ = validateBuiltinArgs.check(self, expr, fname, args.len);
         return type_info;
     } else if (std.mem.eql(u8, fname, "std")) {
         if (!validateBuiltinArgs.check(self, expr, fname, args.len)) return type_info;

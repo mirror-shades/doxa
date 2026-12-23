@@ -283,11 +283,6 @@ pub const Stmt = struct {
         Import: ImportInfo,
         Continue: void,
         Break: void,
-        Assert: struct {
-            condition: *Expr,
-            location: Location,
-            message: ?*Expr = null,
-        },
         Defer: *Expr,
         Lift: struct {
             value: *Expr,
@@ -344,14 +339,6 @@ pub const Stmt = struct {
                     allocator.free(member.qualifier);
                 }
                 allocator.free(decl.members);
-            },
-            .Assert => |*a| {
-                a.condition.deinit(allocator);
-                allocator.destroy(a.condition);
-                if (a.message) |msg| {
-                    msg.deinit(allocator);
-                    allocator.destroy(msg);
-                }
             },
             .Import => {},
             .Continue => {},
@@ -422,6 +409,23 @@ pub const Loop = struct {
     /// `each n in ^path`: `over` is `path`, lent to the body. Nothing else in
     /// the body may write or lend it (`analysis/semantic/borrows.zig`).
     lent: bool = false,
+
+    /// The name an `each` over a collection gives its element: its body
+    /// begins by declaring it.
+    pub fn element(self: Loop) []const u8 {
+        return self.body.data.Block.statements[0].data.VarDecl.name.lexeme;
+    }
+
+    /// The declaration of that element: an `Index` of the `Held` collection.
+    /// Null for an `each` over a range, which has none.
+    pub fn elementDecl(self: Loop) ?*const Stmt {
+        if (self.body.data != .Block) return null;
+        const statements = self.body.data.Block.statements;
+        if (statements.len == 0 or statements[0].data != .VarDecl) return null;
+        const value = statements[0].data.VarDecl.initializer orelse return null;
+        if (value.data != .Index or value.data.Index.array.data != .Held) return null;
+        return &statements[0];
+    }
 };
 
 /// `target op= value`: the target (a name, an element or a field) is
@@ -574,10 +578,6 @@ pub const Expr = struct {
             /// The bound variable's binding, filled in place by analysis.
             /// Codegen binds each element to it.
             storage: ?u32 = null,
-        },
-        ArrayType: struct {
-            element_type: *TypeExpr,
-            size: ?*Expr = null,
         },
         Match: MatchExpr,
         EnumDecl: EnumDecl,
@@ -781,14 +781,6 @@ pub const Expr = struct {
                 allocator.destroy(f.array);
                 f.condition.deinit(allocator);
                 allocator.destroy(f.condition);
-            },
-            .ArrayType => |*array| {
-                array.element_type.deinit(allocator);
-                allocator.destroy(array.element_type);
-                if (array.size) |size| {
-                    size.deinit(allocator);
-                    allocator.destroy(size);
-                }
             },
             .Match => |*m| {
                 m.value.deinit(allocator);
@@ -1162,11 +1154,6 @@ fn dumpStmt(writer: *std.Io.Writer, stmt: *const Stmt, depth: u32) std.Io.Writer
         .Import => try writer.print("Stmt.Import\n", .{}),
         .Continue => try writer.print("Stmt.Continue\n", .{}),
         .Break => try writer.print("Stmt.Break\n", .{}),
-        .Assert => |*a| {
-            try writer.print("Stmt.Assert\n", .{});
-            try dumpExpr(writer, a.condition, depth + 1);
-            if (a.message) |msg| try dumpExpr(writer, msg, depth + 1);
-        },
         .Defer => |expr| {
             try writer.print("Stmt.Defer\n", .{});
             try dumpExpr(writer, expr, depth + 1);
@@ -1300,11 +1287,6 @@ fn dumpExpr(writer: *std.Io.Writer, expr: *const Expr, depth: u32) std.Io.Writer
             try writer.print("Expr.ForAll {s}\n", .{e.variable.lexeme});
             try dumpExpr(writer, e.array, depth + 1);
             try dumpExpr(writer, e.condition, depth + 1);
-        },
-        .ArrayType => |a| {
-            try writer.print("Expr.ArrayType\n", .{});
-            try dumpTypeExpr(writer, a.element_type, depth + 1);
-            if (a.size) |s| try dumpExpr(writer, s, depth + 1);
         },
         .Match => |m| {
             try writer.print("Expr.Match\n", .{});

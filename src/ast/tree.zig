@@ -56,10 +56,6 @@ const Walk = struct {
                 try self.statements(f.body);
             },
             .Return => |r| try self.opt(r.value),
-            .Assert => |a| {
-                try self.expr(a.condition);
-                try self.opt(a.message);
-            },
             .Defer => |e| try self.expr(e),
             .Lift => |lift| try self.expr(lift.value),
             .ZigDecl, .EnumDecl, .GroupDecl, .Import, .Continue, .Break => {},
@@ -154,10 +150,6 @@ const Walk = struct {
             .ForAll => |q| {
                 try self.expr(q.array);
                 try self.expr(q.condition);
-            },
-            .ArrayType => |a| {
-                try self.typeExpr(a.element_type);
-                try self.opt(a.size);
             },
             .Match => |m| {
                 try self.expr(m.value);

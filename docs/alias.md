@@ -15,13 +15,15 @@ modify(^x) # Caller opts-in to mutation
 ```
 Core Rules
 
-    Parameter-only — ^T may only appear in function parameters, never in locals, returns, or stored types. The one other place `^` is written is the collection of an `each` loop (below).
+    Parameter-only — ^T may only appear in the parameters of a function or method, never in locals, returns, or stored types. The one other place `^` is written is the collection of an `each` loop (below).
 
     Lvalue-only — Only full `var` variables can be aliased: no temporaries, expressions, struct fields, or array elements. A `const` cannot be lent (E1015); copy it into a `var` first.
 
     Explicit call-site — Caller must pass ^var to grant mutation rights.
 
     No alias duplication — The same variable cannot be passed to more than one alias parameter in the same call.
+
+    No lending the receiver — A method reaches its receiver in place, so what holds the receiver, or an element an `each` borrows from it, cannot also be passed to the method's alias parameters: `game.absorb(^game)` is an error (E3006).
 
     Alias + by-value mix — A variable passed aliased and by-value in the same call is copied for the by-value parameter first, so the callee's changes never show through it.
 
@@ -141,7 +143,9 @@ each p in ^game.players {
   (E1015). A call, an index, or a view is
   not one (E3005); bind it to a variable first.
 - While the loop runs, the body may not write, resize, lend, or borrow again
-  the path, anything that holds it, or anything under it (E3006). Changes go
+  the path, anything that holds it, or anything under it (E3006). Calling a
+  method that changes its receiver, directly or through another method, counts
+  as writing all of what it is called on; one that only reads is fine. Changes go
   through `n`, which may itself be written, lent (`f(^n)`), or borrowed by an
   inner loop (`each c in ^n.cells`).
 - `n` is the element, read afresh on every use: a change to the collection

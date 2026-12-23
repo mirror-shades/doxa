@@ -565,14 +565,14 @@ function living(alive :: tetra) {
     if not alive then "I am dead"?
 }
 
-/* 
+## 
 expected output:
 I am alive # from Bob
 I am dead  # from Shakespere
 I am alive # from zombie
 I am dead  # from zombie
            # no trigger from angel
-*/
+##
 
 living(Bob)
 living(Shakespere) 

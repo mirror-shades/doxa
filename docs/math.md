@@ -56,6 +56,8 @@ Doxa promotes numeric **operands** to a common type before evaluation. This appl
 
 ### Operator promotion
 
+These rules are for numbers. `+` on two arrays [concatenates](arrays.md#concatenation) them and converts no elements.
+
 1. **Float dominance:** If either operand is `float`, or the operator is `/`, the result is `float`.
 2. **Int fallback:** If either operand is `int`, the result is `int` (except for `/`).
 3. **Byte:** If both operands are `byte`, operations stay in `byte`.

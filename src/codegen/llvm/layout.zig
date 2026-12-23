@@ -212,8 +212,9 @@ pub const Layout = struct {
 
     /// Which structs may skip their descriptor. A struct needs one when its
     /// fields are not all scalar, when a reflection site reaches it, or when
-    /// a runtime operation finds it by address: as a box member, an element of a nested dynamic array, or a field of a struct
-    /// that keeps its descriptor and is reflected.
+    /// a runtime operation finds it by address: as a box member or an element
+    /// of a nested dynamic array. A reflection site reaches every struct held,
+    /// at any depth, by the one it prints.
     pub fn init(alloc: std.mem.Allocator, module: *const ir.Module) !Layout {
         const fields = module.program.struct_fields;
         const needs = try alloc.alloc(bool, fields.len);
@@ -234,10 +235,18 @@ pub const Layout = struct {
             };
         }
         for (module.program.globals) |g| visitor.value(g.ty);
-        // A field of a reflected struct is printed through the registry.
-        for (fields, 0..) |field_types, id| {
-            if (!reflected[id]) continue;
-            for (field_types) |t| visitor.nested(t);
+        // Printing a struct prints its fields, and theirs, however deep: every
+        // struct reached from a reflected one is reflected too.
+        var printed = NeedsVisitor{ .needs = reflected, .program = &module.program };
+        var count: usize = 0;
+        while (true) {
+            for (fields, 0..) |field_types, id| {
+                if (!reflected[id]) continue;
+                for (field_types) |t| printed.nested(t);
+            }
+            const now = std.mem.count(bool, reflected, &.{true});
+            if (now == count) break;
+            count = now;
         }
 
         const skip = try alloc.alloc(bool, fields.len);

@@ -14,6 +14,10 @@ const TypeRef = ast.TypeRef;
 
 pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
     const bin = expr.data.Binary;
+    // An operand `inferTypeIn` typed already took its type from the context
+    // of the whole expression.
+    const in_context = self.type_cache.contains(bin.left.?.base.id);
+    if (bin.operator.type == .PLUS and !in_context) try inferLiteralBeside(self, bin.left.?, bin.right.?);
     const left_type = try infer_type.inferTypeFromExpr(self, bin.left.?);
     const right_type = try infer_type.inferTypeFromExpr(self, bin.right.?);
     // A failed operand already has its error; the operation is poison too.
@@ -175,6 +179,20 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             // `xs + []`: an empty literal is the array the other side is.
             adoptEmptyArray(bin.left.?, left_type, right_type);
             adoptEmptyArray(bin.right.?, right_type, left_type);
+            // An array value's elements are never converted, so both sides
+            // hold one element type. `unifyTypes` alone does not say so: it
+            // lets a `byte` be an `int`, which is the rule for one value.
+            if (!helpers.typesEqual(self, left_type, right_type)) {
+                self.reporter.reportCompileError(
+                    getLocationFromBase(expr.base),
+                    ErrorCode.TYPE_MISMATCH,
+                    "Cannot use + operator between {s} and {s}; an array's elements are not converted",
+                    try helpers.typeLabels(self, left_type, right_type),
+                );
+                self.fatal_error = true;
+                type_info.* = .{ .base = .Error };
+                return;
+            }
             // Concatenation preserves the element type, so `(a + b)[i]`
             // still resolves through the `string`/`byte[]` barrier.
             const elem_src = left_type.array_type orelse right_type.array_type;
@@ -306,6 +324,33 @@ fn adoptEmptyArray(operand: *const ast.Expr, operand_type: *ast.TypeInfo, other:
     if (operand.data != .Array or operand.data.Array.len != 0) return;
     if (operand_type.array_type != null) return;
     operand_type.array_type = other.array_type orelse return;
+}
+
+/// Whether `expr` is an array literal, parenthesized or a concatenation of
+/// literals: an array whose elements are all still to be typed by a context.
+fn isArrayLiteral(expr: *const ast.Expr) bool {
+    return switch (expr.data) {
+        .Array => true,
+        .Grouping => |inner| if (inner) |e| isArrayLiteral(e) else false,
+        .Binary => |bin| bin.operator.type == .PLUS and isArrayLiteral(bin.left.?) and isArrayLiteral(bin.right.?),
+        else => false,
+    };
+}
+
+/// `floats + [1]`: when exactly one side of a `+` is an array literal, infer it
+/// in the context of the array beside it, as `floats += [1]` does, so its
+/// elements need not agree with one another (`errors + [IOError.NotFound,
+/// ParseError.Eof]`). Two literals give each other no context.
+fn inferLiteralBeside(self: *SemanticAnalyzer, left: *ast.Expr, right: *ast.Expr) SemanticError!void {
+    const left_literal = isArrayLiteral(left);
+    if (left_literal == isArrayLiteral(right)) return;
+    const literal, const beside = if (left_literal) .{ left, right } else .{ right, left };
+    const other = try infer_type.inferTypeFromExpr(self, beside);
+    if (other.base != .Array) return;
+    // Only the elements: the length of a fixed array says nothing about the
+    // literal's.
+    const context: ast.TypeInfo = .{ .base = .Array, .array_type = other.array_type orelse return };
+    _ = try infer_type.inferTypeIn(self, literal, &context);
 }
 
 /// What a comparison operand is, for the comparison table in `binary`.

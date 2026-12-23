@@ -1,0 +1,15 @@
+# A fixed array of length zero has no element to fill, so its element type
+# needs no default.
+enum A { X }
+enum B { Y }
+group G { A, B }
+struct S { public g :: G }
+
+entry function main() {
+    var groups :: G[0] is []
+    var enums :: A[0]
+    var structs :: S[0] is []
+    var outer :: G[0][2] is []
+    var inner :: G[2][0]
+    @print("{@length(groups)} {@length(enums)} {@length(structs)} {@length(outer)} {@length(inner)}\n")
+}

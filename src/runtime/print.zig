@@ -30,13 +30,15 @@ pub export fn doxa_struct_to_string(scope: *Scope, instance: ?*anyopaque, out_pt
     renderInto(scope, printStructImpl, .{@as(u64, @intFromPtr(instance.?))}, out_ptr, out_len);
 }
 
-pub export fn doxa_array_to_string(scope: *Scope, hdr: ?*ArrayHeader, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {
+/// `desc` describes the enum the array holds, at any depth; null for an array
+/// of anything else.
+pub export fn doxa_array_to_string(scope: *Scope, hdr: ?*ArrayHeader, desc: ?*const abi.EnumDesc, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {
     if (hdr == null) {
         out_ptr.* = null;
         out_len.* = 0;
         return;
     }
-    renderInto(scope, printArrayHdrImpl, .{hdr.?}, out_ptr, out_len);
+    renderInto(scope, printArrayHdrImpl, .{ hdr.?, desc }, out_ptr, out_len);
 }
 
 /// Render a boxed `DoxaValue` as a string in `scope`, dispatching on its
@@ -73,7 +75,7 @@ fn writeValue(out: *std.Io.Writer, val: *const DoxaValue) anyerror!void {
         .Tetra => try out.writeAll(numbers.tetraName(values.asTetra(val.payload_bits))),
         .Nothing => try out.writeAll("nothing"),
         .String => try out.writeAll(values.stringPayload(val)),
-        .Array => if (values.payloadAs(val, ArrayHeader)) |hdr| try printArrayHdrImpl(out, hdr),
+        .Array => if (values.payloadAs(val, ArrayHeader)) |hdr| try printArrayHdrImpl(out, hdr, values.boxedEnumDesc(val)),
         .Struct => if (values.payloadAs(val, anyopaque)) |instance| try printStructImpl(out, @intFromPtr(instance)),
         // A boxed enum is named through the box registry; a bare
         // discriminant the IR printer could not name shows its number.
@@ -90,14 +92,15 @@ pub export fn doxa_print_enum(desc: *const abi.EnumDesc, variant: i64) callconv(
     io.doxaWrite(out.buffered());
 }
 
-pub export fn doxa_print_array_hdr(hdr: *ArrayHeader) callconv(.c) void {
+pub export fn doxa_print_array_hdr(hdr: *ArrayHeader, desc: ?*const abi.EnumDesc) callconv(.c) void {
     var list = std.Io.Writer.Allocating.init(std.heap.page_allocator);
     defer list.deinit();
-    printArrayHdrImpl(&list.writer, hdr) catch return;
+    printArrayHdrImpl(&list.writer, hdr, desc) catch return;
     io.doxaWrite(list.written());
 }
 
-fn printTaggedBitsImpl(out: *std.Io.Writer, tag: u64, bits: i64) anyerror!void {
+/// `desc` names an enum's variants, or those of the enum an array holds.
+fn printTaggedBitsImpl(out: *std.Io.Writer, tag: u64, bits: i64, desc: ?*const abi.EnumDesc) anyerror!void {
     switch (tag) {
         0 => { // int (i64)
             try out.print("{d}", .{bits});
@@ -125,7 +128,7 @@ fn printTaggedBitsImpl(out: *std.Io.Writer, tag: u64, bits: i64) anyerror!void {
                     *ArrayHeader,
                     @ptrCast(@alignCast(@as(?*anyopaque, @ptrFromInt(@as(usize, @intCast(addr)))))),
                 );
-                try printArrayHdrImpl(out, nested_hdr);
+                try printArrayHdrImpl(out, nested_hdr, desc);
             }
         },
         7 => { // struct (ptr)
@@ -137,7 +140,7 @@ fn printTaggedBitsImpl(out: *std.Io.Writer, tag: u64, bits: i64) anyerror!void {
             }
         },
         8 => { // enum (discriminant)
-            try out.print("<enum:{d}>", .{bits});
+            if (desc) |d| try values.writeVariant(out, d, bits) else try out.print("<enum:{d}>", .{bits});
         },
         else => {
             try out.print("?", .{});
@@ -178,14 +181,12 @@ fn printStructImpl(out: *std.Io.Writer, addr: u64) anyerror!void {
             try out.writeAll("\"");
             try io.writeEscaped(out, s);
             try out.writeAll("\"");
-        } else if (tag == 8 and idx < enums.len) {
-            if (enums[idx]) |ed| try values.writeVariant(out, ed, bits) else try out.print("<enum:{d}>", .{bits});
         } else if (tag == 9) {
             // Boxed union/group field: rendered as a union element of an
             // array is, so a string it holds is quoted like a string field.
             try printValueElement(out, @ptrFromInt(@as(usize, @intCast(bits))));
         } else {
-            try printTaggedBitsImpl(out, tag, bits);
+            try printTaggedBitsImpl(out, tag, bits, if (idx < enums.len) enums[idx] else null);
         }
     }
     try out.print(" }}", .{});
@@ -203,7 +204,7 @@ fn printValueElement(out: *std.Io.Writer, value: *const DoxaValue) anyerror!void
     try writeValue(out, value);
 }
 
-fn printArrayHdrImpl(out: *std.Io.Writer, hdr: *ArrayHeader) anyerror!void {
+fn printArrayHdrImpl(out: *std.Io.Writer, hdr: *ArrayHeader, desc: ?*const abi.EnumDesc) anyerror!void {
     try out.print("[", .{});
 
     if (hdr.len == 0) {
@@ -228,7 +229,7 @@ fn printArrayHdrImpl(out: *std.Io.Writer, hdr: *ArrayHeader) anyerror!void {
             try printValueElement(out, &value);
         } else {
             const elem_bits = arrays.doxa_array_get_i64(hdr, i);
-            try printTaggedBitsImpl(out, hdr.elem_tag, elem_bits);
+            try printTaggedBitsImpl(out, hdr.elem_tag, elem_bits, desc);
         }
     }
 
@@ -264,14 +265,14 @@ pub export fn doxa_print_value(val: *const DoxaValue) callconv(.c) void {
             } else {
                 const any_ptr: ?*anyopaque = @ptrFromInt(@as(usize, @intCast(addr)));
                 const hdr = @as(*ArrayHeader, @ptrCast(@alignCast(any_ptr.?)));
-                doxa_print_array_hdr(hdr);
+                doxa_print_array_hdr(hdr, values.boxedEnumDesc(val));
             }
         },
         .Struct => {
             var buf: [1024]u8 = undefined;
             var fbs: std.Io.Writer = .fixed(&buf);
             const addr: u64 = @bitCast(val.payload_bits);
-            printTaggedBitsImpl(&fbs, 7, @as(i64, @bitCast(addr))) catch return;
+            printTaggedBitsImpl(&fbs, 7, @as(i64, @bitCast(addr)), null) catch return;
             io.doxaWrite(fbs.buffered());
         },
         .Enum => {
@@ -280,7 +281,7 @@ pub export fn doxa_print_value(val: *const DoxaValue) callconv(.c) void {
             if (values.writeBoxedEnum(&fbs, val) catch false) {
                 io.doxaWrite(fbs.buffered());
             } else {
-                printTaggedBitsImpl(&fbs, 8, val.payload_bits) catch return;
+                printTaggedBitsImpl(&fbs, 8, val.payload_bits, null) catch return;
                 io.doxaWrite(fbs.buffered());
             }
         },

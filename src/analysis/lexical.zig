@@ -89,7 +89,6 @@ pub const LexicalAnalyzer = struct {
     }
 
     pub fn initKeywords(self: *LexicalAnalyzer) !void {
-        try self.keywords.put("pub", .PUBLIC);
         try self.keywords.put("public", .PUBLIC);
         try self.keywords.put("zig", .ZIG);
         try self.keywords.put("true", .LOGIC);
@@ -121,19 +120,15 @@ pub const LexicalAnalyzer = struct {
         try self.keywords.put("import", .IMPORT);
         try self.keywords.put("module", .MODULE);
         try self.keywords.put("match", .MATCH);
-        try self.keywords.put("async", .ASYNC);
-        try self.keywords.put("await", .AWAIT);
         try self.keywords.put("entry", .ENTRY);
         try self.keywords.put("is", .ASSIGN);
         try self.keywords.put("as", .AS);
         try self.keywords.put("from", .FROM);
-        try self.keywords.put("to", .TO);
         try self.keywords.put("int", .INT_TYPE);
         try self.keywords.put("byte", .BYTE_TYPE);
         try self.keywords.put("float", .FLOAT_TYPE);
         try self.keywords.put("string", .STRING_TYPE);
         try self.keywords.put("tetra", .TETRA_TYPE);
-        try self.keywords.put("array", .ARRAY_KEYWORD);
         try self.keywords.put("struct", .STRUCT_KEYWORD);
         try self.keywords.put("enum", .ENUM_KEYWORD);
         try self.keywords.put("group", .GROUP_KEYWORD);
@@ -219,22 +214,14 @@ pub const LexicalAnalyzer = struct {
 
         switch (c) {
             '/' => {
-                if (self.match('*')) {
-                    self.advance();
-                    while (!self.isAtEnd() and (self.peekAt(0) != '*' or self.peekAt(1) != '/')) {
-                        self.advance();
-                    }
-                    if (self.isAtEnd()) {
-                        return error.UnterminatedMultilineComment;
-                    }
-                    self.advance();
-                    self.advance();
-                } else if (self.match('/')) {
+                if (self.match('/')) {
                     if (self.match('=')) {
                         try self.addMinimalToken(.DOUBLE_SLASH_EQUAL);
                     } else {
                         try self.addMinimalToken(.DOUBLE_SLASH);
                     }
+                } else if (self.peekAt(0) == '*') {
+                    return error.SlashStarComment;
                 } else if (self.match('=')) {
                     try self.addMinimalToken(.SLASH_EQUAL);
                 } else {
@@ -300,7 +287,15 @@ pub const LexicalAnalyzer = struct {
                 }
             },
             '#' => {
-                if (!self.isAtEnd()) {
+                if (self.match('#')) {
+                    // `## ... ##`: the next `##` closes it, so it does not nest.
+                    while (!self.isAtEnd() and (self.peekAt(0) != '#' or self.peekAt(1) != '#')) {
+                        self.advance();
+                    }
+                    if (self.isAtEnd()) return error.UnterminatedMultilineComment;
+                    self.advance();
+                    self.advance();
+                } else if (!self.isAtEnd()) {
                     while (!self.isAtEnd() and self.peekAt(0) != '\n') {
                         self.advance();
                     }
@@ -491,7 +486,8 @@ pub const LexicalAnalyzer = struct {
     fn lexErrorMessage(err: anyerror) []const u8 {
         return switch (err) {
             error.UnterminatedString => "unterminated string literal",
-            error.UnterminatedMultilineComment => "unterminated block comment; missing '*/'",
+            error.UnterminatedMultilineComment => "unterminated block comment; missing '##'",
+            error.SlashStarComment => "a block comment is written '## ... ##'",
             error.UnterminatedZigBlock => "unterminated inline zig block; missing '}'",
             error.UnexpectedCharacter => "unexpected character",
             error.InvalidNumber => "invalid numeric literal",

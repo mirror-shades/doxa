@@ -1,0 +1,14 @@
+# A pattern binds each destructured field once.
+struct Point {
+    public x :: int,
+    public y :: int,
+}
+
+group Shape { Point }
+
+function describe(s :: Shape) returns int {
+    return match s {
+        Point { x, x } then x,
+    }
+}
+@print("{describe($Point { x is 1, y is 2 })}\n")

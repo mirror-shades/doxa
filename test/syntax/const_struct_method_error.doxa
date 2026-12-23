@@ -1,0 +1,27 @@
+# A method that changes its receiver, itself or through another method, cannot
+# be called on a const.
+struct Counter {
+    public n :: int
+    public method bump() {
+        this.n += 1
+    }
+    public method relay() {
+        this.bump()
+    }
+    public method get() returns int {
+        return this.n
+    }
+}
+
+struct Holder { public counter :: Counter }
+
+entry function main() {
+    const c is $Counter { n is 1 }
+    c.bump()
+    c.relay()
+    const cs is [c]
+    cs[0].bump()
+    const h is $Holder { counter is c }
+    h.counter.relay()
+    @print("{c.get()} {cs[0].get()} {h.counter.get()}\n")
+}

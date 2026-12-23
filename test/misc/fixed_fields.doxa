@@ -1,13 +1,13 @@
 # An array field written with a length is a fixed array: its elements change,
 # its length does not, and a copy of it is its own array.
-struct Pt { pub x :: int, pub y :: int }
-struct Tag { pub name :: string, pub xs :: int[] }
+struct Pt { public x :: int, public y :: int }
+struct Tag { public name :: string, public xs :: int[] }
 struct P {
-    pub ns :: int[3],
-    pub pts :: Pt[2],
-    pub tags :: Tag[2],
-    pub grid :: int[2][2],
-    pub open :: int[],
+    public ns :: int[3],
+    public pts :: Pt[2],
+    public tags :: Tag[2],
+    public grid :: int[2][2],
+    public open :: int[],
 }
 
 function three() returns int[] {

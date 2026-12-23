@@ -1,0 +1,3 @@
+/* Block comments are not written this way. */
+entry function main() {
+}

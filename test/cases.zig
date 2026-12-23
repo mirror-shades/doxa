@@ -143,6 +143,21 @@ const memory_pipelines: []const Pipeline = &.{ .run, .compile, .memcheck };
 
 const shared_cases = [_]Case{
     .{
+        .name = "a block comment runs from ## to ##",
+        .path = "./test/misc/block_comments.doxa",
+        .expected_print = &.{ .{ .value = "## 3 ##" }, .{ .value = "4" } },
+    },
+    .{
+        .name = "a fixed array of length zero needs no element default",
+        .path = "./test/misc/zero_length_no_default.doxa",
+        .expected_print = &.{.{ .value = "0 0 0 0 2" }},
+    },
+    .{
+        .name = "a const struct is read and copied, and its copies change",
+        .path = "./test/misc/const_struct_copies.doxa",
+        .expected_print = &.{ .{ .value = "1 7 41 1" }, .{ .value = "1 7" } },
+    },
+    .{
         .name = "a parenthesized int literal is a float where one is expected",
         .path = "./test/misc/grouped_float_literal.doxa",
         .expected_print = &.{.{ .value = "1.0 7.0 -3.0 -4.0 [1.0, 2.0]" }},
@@ -211,6 +226,14 @@ const shared_cases = [_]Case{
             .{ .value = "color .Red" },
             .{ .value = "color failed .Second" },
             .{ .value = "it's a \"multi-line {" },
+        },
+        .pipelines = &.{ .run, .compile, .memcheck },
+    },
+    .{
+        .name = "array, async, await and pub are ordinary names",
+        .path = "./test/misc/former_keywords.doxa",
+        .expected_print = &.{
+            .{ .value = "2 6 [1, 2, 3] 6 true" },
         },
         .pipelines = &.{ .run, .compile, .memcheck },
     },
@@ -576,6 +599,37 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "each copies its element where the loop could tell",
+        .path = "./test/misc/each_shared_elements.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "element 1 1" },
+            .{ .value = "collection 1" },
+            .{ .value = "receiver 1" },
+            .{ .value = "outer collection 11" },
+            .{ .value = "kept 7 44" },
+            .{ .value = "callee 1" },
+            .{ .value = "global behind a parameter 101" },
+            .{ .value = "parameter behind a global 201" },
+            .{ .value = "sum 1" },
+            .{ .value = "global behind this 1" },
+            .{ .value = "through a borrowed element 101" },
+            .{ .value = "fixed 1" },
+            .{ .value = "fixed 71" },
+            .{ .value = "view 1" },
+            .{ .value = "view through a call 5" },
+        },
+    },
+    .{
+        .name = "printing reaches structs at any depth",
+        .path = "./test/misc/print_nested_structs.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "{ row: { cells: [{ v: 1 }, { v: 2 }] } }" },
+            .{ .value = "[{ row: { cells: [{ v: 1 }, { v: 2 }] } }]" },
+            .{ .value = "{ u: { cells: [{ v: 1 }, { v: 2 }] } }" },
+            .{ .value = "{ trees: [{ leaf: { n: 1 }, kids: [{ leaf: { n: 2 }, kids: [] }] }] }" },
+        },
+    },
+    .{
         .name = "tetra parameter from a comparison",
         .path = "./test/misc/tetra_param_comparison.doxa",
         .expected_print = &[_]print_result{
@@ -662,6 +716,17 @@ const shared_cases = [_]Case{
         .name = "each over ^path lends its element on; the callee's stores outlive the body (B057)",
         .path = "./test/misc/each_borrow_lend_on.doxa",
         .expected_print = answers.expected_each_borrow_lend_on_results[0..],
+    },
+    .{
+        .name = "a method that only reads, or holds nothing borrowed, is called while an each borrows",
+        .path = "./test/misc/each_borrow_method.doxa",
+        .expected_print = answers.expected_each_borrow_method_results[0..],
+    },
+    .{
+        .name = "methods and struct functions take ^ parameters",
+        .path = "./test/misc/method_alias_params.doxa",
+        .expected_print = answers.expected_method_alias_params_results[0..],
+        .pipelines = memory_pipelines,
     },
     .{
         .name = "a callee emptying a borrowed global meets a bounds check",
@@ -1707,6 +1772,13 @@ const shared_cases = [_]Case{
         .expect_code = 7,
     },
     .{
+        .name = "@assert runs after then, else, defer and in a match arm",
+        .path = "./test/misc/assert_positions.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Assertion failed at assert_positions.doxa:21:27: after then",
+    },
+    .{
         .name = "assert fail",
         .path = "./test/misc/assert_fail.doxa",
         .mode = .terminate,
@@ -2027,6 +2099,56 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "an imported entry function does not run in place of the entry file's",
+        .path = "./test/misc/entry_import/zz_importer.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "main" },
+        },
+    },
+    .{
+        .name = "the entry file's entry function runs whatever the files are called",
+        .path = "./test/misc/entry_import/aa_importer.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "main" },
+        },
+    },
+    .{
+        .name = "an imported entry function does not run for a file without one",
+        .path = "./test/misc/entry_import/zz_no_entry.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "top" },
+        },
+    },
+    .{
+        .name = "an array of an enum shows its variants' names",
+        .path = "./test/misc/enum_array_text.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "[.A, .B] [[.A], [.B]] [.B, .A]" },
+            .{ .value = "{ one: .B, deep: [[.A], [.B]], pair: [.B, .A] }" },
+            .{ .value = "[.A, .B]" },
+            .{ .value = "[.A, .B]" },
+        },
+    },
+    .{
+        .name = "a concatenated literal may mix a group's members",
+        .path = "./test/misc/concat_group_literal.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "[E.B, X.C, E.A]" },
+            .{ .value = "[E.A, E.B, X.C, X.C]" },
+            .{ .value = "[E.A, E.B, X.C]" },
+        },
+    },
+    .{
+        .name = "a concatenated literal takes its element type from the array beside it",
+        .path = "./test/misc/concat_literal_context.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "[3, 1, 2] [1, 2, 3] [7, 8, 9]" },
+            .{ .value = "[1.5, 1.0, 2.0] [1.0, 2.0, 1.5] [1.5, 1.0, 2.0]" },
+            .{ .value = "[[1], []] 2" },
+            .{ .value = "[1.5, 1.0, 2.0]" },
+        },
+    },
+    .{
         .name = "a group reached by two paths is not a cycle",
         .path = "./test/misc/group_diamond.doxa",
         .expected_print = &[_]print_result{
@@ -2091,6 +2213,38 @@ const shared_cases = [_]Case{
 /// Programs the compiler must reject, each pinned to the code and text of the
 /// error it reports.
 const rejected_cases = [_]Case{
+    .{
+        .name = "a /* comment names the syntax to use",
+        .path = "./test/syntax/slash_star_comment_error.doxa",
+        .mode = .reject,
+        .expect_error = "E2001",
+        .expect_errors = 1,
+        .expect_stderr = "slash_star_comment_error.doxa:1:1: a block comment is written '## ... ##'",
+    },
+    .{
+        .name = "an unclosed block comment is reported where it opens",
+        .path = "./test/syntax/unterminated_comment_error.doxa",
+        .mode = .reject,
+        .expect_error = "E2001",
+        .expect_errors = 1,
+        .expect_stderr = "unterminated_comment_error.doxa:3:5: unterminated block comment; missing '##'",
+    },
+    .{
+        .name = "a const struct's fields are not assigned",
+        .path = "./test/syntax/const_struct_write_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1015",
+        .expect_errors = 4,
+        .expect_stderr = "const_struct_write_error.doxa:16:5: Cannot assign to field 'z' of immutable 'local'",
+    },
+    .{
+        .name = "a method that changes its receiver is not called on a const",
+        .path = "./test/syntax/const_struct_method_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1015",
+        .expect_errors = 4,
+        .expect_stderr = "const_struct_method_error.doxa:21:5: Cannot call 'relay' on immutable 'c': the method changes its receiver",
+    },
     .{
         .name = "only nothing fits a nothing annotation",
         .path = "./test/syntax/nothing_annotation_error.doxa",
@@ -2258,7 +2412,7 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E1015",
         .expect_errors = 4,
-        .expect_stderr = "const_element_field_error.doxa:6:5: Cannot assign to an element of immutable array 'bags'",
+        .expect_stderr = "const_element_field_error.doxa:6:5: Cannot assign to field 'n' of immutable 'bags'",
     },
     .{
         .name = "a store into a namespace is one error",
@@ -2506,11 +2660,43 @@ const rejected_cases = [_]Case{
         .expect_stderr = "find_element_type_error.doxa:3:28: float is not assignable to type int",
     },
     .{
+        .name = "arrays of two element types do not concatenate",
+        .path = "./test/syntax/concat_element_type_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_errors = 8,
+        .expect_stderr = "concat_element_type_error.doxa:13:6: Cannot use + operator between int[] and byte[]; an array's elements are not converted",
+    },
+    .{
+        .name = "a concatenated literal's elements are checked against the array beside it",
+        .path = "./test/syntax/concat_literal_element_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1031",
+        .expect_errors = 2,
+        .expect_stderr = "concat_literal_element_error.doxa:6:18: byte value out of range (must be 0-255)",
+    },
+    .{
         .name = "an int[] value is not a float[]",
         .path = "./test/syntax/array_element_conversion_error.doxa",
         .mode = .reject,
         .expect_error = "E1003",
         .expect_stderr = "array_element_conversion_error.doxa:4:5: int[] is not assignable to type float[]; an array's elements are not converted",
+    },
+    .{
+        .name = "an array of a group's member is not an array of the group",
+        .path = "./test/syntax/array_group_element_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_errors = 6,
+        .expect_stderr = "array_group_element_error.doxa:14:5: E[] is not assignable to type G[]; an array's elements are not converted",
+    },
+    .{
+        .name = "an @assert after `then` checks its arguments",
+        .path = "./test/syntax/assert_after_then_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1017",
+        .expect_errors = 3,
+        .expect_stderr = "assert_after_then_error.doxa:2:27: @assert condition must be tetra, got int",
     },
     .{
         .name = "an @assert statement checks its condition and message",
@@ -2825,6 +3011,20 @@ const rejected_cases = [_]Case{
         .expect_stderr = "Expected the end of the interpolated expression, found '2'",
     },
     .{
+        .name = "'pub' before a declaration says to write 'public'",
+        .path = "./test/syntax/pub_function_error.doxa",
+        .mode = .reject,
+        .expect_error = "E2001",
+        .expect_stderr = "'pub' is not a modifier; write 'public'",
+    },
+    .{
+        .name = "'pub' before a field says to write 'public'",
+        .path = "./test/syntax/pub_field_error.doxa",
+        .mode = .reject,
+        .expect_error = "E2001",
+        .expect_stderr = "'pub' is not a modifier; write 'public'",
+    },
+    .{
         .name = "a keyword cannot name a parameter",
         .path = "./test/syntax/keyword_parameter_name.doxa",
         .mode = .reject,
@@ -2953,11 +3153,59 @@ const rejected_cases = [_]Case{
         .expect_stderr = "a program has one entry function, and line 2 already marks one",
     },
     .{
+        .name = "an entry function takes no parameters",
+        .path = "./test/syntax/entry_params_error.doxa",
+        .mode = .reject,
+        .expect_error = "E5010",
+        .expect_errors = 1,
+        .expect_stderr = "entry_params_error.doxa:2:22: entry function 'first' cannot take parameters",
+    },
+    .{
+        .name = "a public entry function takes no ^ parameter",
+        .path = "./test/syntax/entry_alias_param_error.doxa",
+        .mode = .reject,
+        .expect_error = "E5010",
+        .expect_errors = 1,
+        .expect_stderr = "entry_alias_param_error.doxa:2:30: entry function 'first' cannot take parameters",
+    },
+    .{
+        .name = "an entry function takes no parameter with a default",
+        .path = "./test/syntax/entry_default_param_error.doxa",
+        .mode = .reject,
+        .expect_error = "E5010",
+        .expect_errors = 1,
+        .expect_stderr = "entry_default_param_error.doxa:3:22: entry function 'first' cannot take parameters",
+    },
+    .{
+        .name = "an imported file's entry function takes no parameters",
+        .path = "./test/syntax/entry_params_import_error.doxa",
+        .mode = .reject,
+        .expect_error = "E5010",
+        .expect_errors = 1,
+        .expect_stderr = "entry_params_module.doxa:3:22: entry function 'start' cannot take parameters",
+    },
+    .{
         .name = "one value is lent to one ^ parameter at a time",
         .path = "./test/syntax/alias_lent_twice.doxa",
         .mode = .reject,
         .expect_error = "E3006",
         .expect_stderr = "this call already lends 'z' to a ^ parameter",
+    },
+    .{
+        .name = "a method's receiver, or an element of it, is not lent to its ^ parameter",
+        .path = "./test/syntax/method_alias_receiver_error.doxa",
+        .mode = .reject,
+        .expect_error = "E3006",
+        .expect_errors = 5,
+        .expect_stderr = "this lends 'h' to a method called on 'h.peer'",
+    },
+    .{
+        .name = "a method's ^ parameter names its type",
+        .path = "./test/syntax/method_alias_param_type_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1027",
+        .expect_errors = 1,
+        .expect_stderr = "method_alias_param_type_error.doxa:4:24: Alias parameter 'x' requires an explicit type annotation",
     },
     .{
         .name = "a struct cannot hold itself by value",
@@ -3186,6 +3434,42 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E1035",
         .expect_stderr = "shadow_destructure_error.doxa:11:17: 'x' is already declared where this declaration is visible",
+    },
+    .{
+        .name = "a repeated parameter is reported at the repeat",
+        .path = "./test/syntax/duplicate_parameter_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1002",
+        .expect_errors = 1,
+        .expect_stderr = "duplicate_parameter_error.doxa:2:22: Duplicate parameter name 'a' in function 'g'",
+    },
+    .{
+        .name = "a scope may not declare a local twice",
+        .path = "./test/syntax/redeclare_local_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1002",
+        .expect_stderr = "redeclare_local_error.doxa:4:9: Duplicate variable name 'n' in current scope",
+    },
+    .{
+        .name = "a loop body may not declare a local twice with one type",
+        .path = "./test/syntax/redeclare_local_same_type_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1002",
+        .expect_stderr = "redeclare_local_same_type_error.doxa:5:15: Duplicate variable name 'y' in current scope",
+    },
+    .{
+        .name = "a function body may not redeclare its parameter",
+        .path = "./test/syntax/redeclare_parameter_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1002",
+        .expect_stderr = "redeclare_parameter_error.doxa:5:9: Duplicate variable name 'n' in current scope",
+    },
+    .{
+        .name = "a pattern may not bind a field twice",
+        .path = "./test/syntax/redeclare_destructure_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1002",
+        .expect_stderr = "redeclare_destructure_error.doxa:11:20: Duplicate variable name 'x' in current scope",
     },
     .{
         .name = "a struct method may not share a field's name",
@@ -3744,6 +4028,14 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E3006",
         .expect_stderr = "this lends 'xs', which an enclosing 'each' borrows as '^xs'",
+    },
+    .{
+        .name = "a method that changes what holds the path an each borrows",
+        .path = "./test/syntax/each_borrow_method_error.doxa",
+        .mode = .reject,
+        .expect_error = "E3006",
+        .expect_errors = 4,
+        .expect_stderr = "'relay' changes its receiver 'this', which an enclosing 'each' borrows as '^this.players'",
     },
     .{
         .name = "a write to a prefix of the path an each borrows",

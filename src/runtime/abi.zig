@@ -124,7 +124,8 @@ pub const DoxaBoxMeta = struct {
 };
 
 /// A box type's members, in the order its member indexes name them. An enum
-/// member has its display name and descriptor; any other member has neither.
+/// member has its display name and descriptor, an array of an enum only the
+/// descriptor; any other member has neither.
 pub const BoxDesc = extern struct {
     member_count: u64,
     member_names: [*]const ?[*:0]const u8,
@@ -152,7 +153,8 @@ pub const StructDesc = extern struct {
     field_count: u64,
     field_names: ?[*]const ?[*:0]const u8,
     field_tags: ?[*]const u64,
-    /// Per field: the descriptor of an enum field (tag 8), else null.
+    /// Per field: the descriptor of an enum field (tag 8), or of the enum an
+    /// array field (tag 6) holds, else null.
     field_enums: ?[*]const ?*const EnumDesc,
     /// Per field: the word count of a nested descriptor-free scalar struct
     /// (tag 7), which has no header to clone it by; 0 for any other field.

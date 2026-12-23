@@ -282,6 +282,7 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
         while (self.peek().type == .NEWLINE) self.advance();
 
         var is_public_method = false;
+        try self.rejectPubModifier();
         if (self.peek().type == .PUBLIC) {
             is_public_method = true;
             self.advance();
@@ -309,6 +310,8 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
                 while (self.peek().type != .RIGHT_PAREN) {
                     while (self.peek().type == .NEWLINE) self.advance();
 
+                    const is_alias = self.peek().type == .CARET;
+                    if (is_alias) self.advance();
                     const param_name = try self.bindableName("a parameter");
 
                     var param_type: ?*ast.TypeExpr = null;
@@ -321,7 +324,7 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
                         .name = param_name,
                         .type_expr = param_type,
                         .default_value = null,
-                        .is_alias = false,
+                        .is_alias = is_alias,
                     };
                     try params.append(param);
 

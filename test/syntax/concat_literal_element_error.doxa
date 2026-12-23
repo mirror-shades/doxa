@@ -1,0 +1,8 @@
+# A literal beside an array is typed by it, and each element is checked where it is.
+entry function main() {
+    var bytes :: byte[] is [3]
+    var floats :: float[] is [1.5]
+    var n is 4
+    (bytes + [1, 300])?
+    (floats + [n])?
+}

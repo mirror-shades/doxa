@@ -1,0 +1,125 @@
+# `each p in items` binds a copy, which the compiler skips where nothing in the
+# loop could tell it from the element (src/analysis/semantic/elements.zig).
+# Each loop here writes the element or the collection by a different route, so
+# a copy skipped by mistake prints the written value.
+struct Cell { public v :: int, }
+struct Other { public y :: int, }
+struct Item {
+    public x :: int,
+    public cells :: Cell[],
+
+    public method poke() { this.cells[0].v += 10 }
+    public method indirect() { this.poke() }
+    public method mix(^u :: Item | Other) {
+        each c in this.cells {
+            u as Item then { u.cells[0].v is 900 } else { }
+            @print("view through a call {c.v}\n")
+        }
+    }
+}
+struct Box {
+    public items :: Item[],
+    public total :: int,
+
+    public method sum() returns int {
+        each p in this.items { this.total += p.x }
+        return this.total
+    }
+    public method replaced() {
+        each p in this.items {
+            pokeBox()
+            @print("global behind this {p.x}\n")
+        }
+    }
+    public method nested() {
+        each n in ^this.items {
+            each p in this.items {
+                n.x += 5
+                @print("through a borrowed element {p.x}\n")
+            }
+        }
+    }
+}
+
+var box is $Box { items is [make()], total is 0 }
+var shared :: Item[] is []
+
+function make() returns Item { return $Item { x is 1, cells is [$Cell { v is 1 }] } }
+function pokeBox() { box.items[0].x += 100 }
+function pokeShared() { shared[0].x += 100 }
+function deep() { pokeShared() }
+function set(^p :: Item) { p.x is 9 }
+function overParam(^xs :: Item[]) {
+    each p in xs {
+        shared[0].x += 100
+        @print("global behind a parameter {p.x}\n")
+    }
+}
+function overGlobal(^xs :: Item[]) {
+    each p in shared {
+        xs[0].x += 100
+        @print("parameter behind a global {p.x}\n")
+    }
+}
+function first(xs :: Item[]) returns Item {
+    each p in xs { return p }
+    return make()
+}
+
+entry function main() {
+    var xs :: Item[] is [make()]
+    each p in xs { p.x is 50 }
+    each p in xs { set(^p) }
+    each p in xs { p.indirect() }
+    each p in xs { each c in ^p.cells { c.v is 80 } }
+    @print("element {xs[0].x} {xs[0].cells[0].v}\n")
+
+    each p in xs {
+        xs[0].x is 7
+        @print("collection {p.x}\n")
+    }
+    each p in xs {
+        xs[0].indirect()
+        @print("receiver {p.cells[0].v}\n")
+    }
+    each p in xs {
+        each c in p.cells {
+            xs[0].cells[0].v is 33
+            @print("outer collection {c.v}\n")
+        }
+    }
+
+    var kept :: Item[] is []
+    each p in xs { @push(kept, p) }
+    var returned is first(xs)
+    returned.x is 1000
+    xs[0].x is 44
+    @print("kept {kept[0].x} {xs[0].x}\n")
+
+    shared is [make()]
+    each p in shared {
+        deep()
+        @print("callee {p.x}\n")
+    }
+    overParam(^shared)
+    overGlobal(^shared)
+    @print("sum {box.sum()}\n")
+    box.replaced()
+    box.nested()
+
+    var cells :: Cell[2] is [$Cell { v is 1 }, $Cell { v is 2 }]
+    each c in cells {
+        cells[0] is $Cell { v is 70 }
+        cells[1] is $Cell { v is 71 }
+        @print("fixed {c.v}\n")
+    }
+
+    var u :: Item | Other is make()
+    var s is u as Item then {
+        each c in s.cells {
+            u.cells[0].v is 5
+            @print("view {c.v}\n")
+        }
+        s.mix(^u)
+    } else { return }
+}

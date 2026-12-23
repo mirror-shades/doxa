@@ -1,7 +1,7 @@
 # A struct has a default only when every field does (B1).
 enum Color { Red, Green }
-struct Inner { pub c :: Color }
-struct P { pub x :: int, pub inner :: Inner }
+struct Inner { public c :: Color }
+struct P { public x :: int, public inner :: Inner }
 
 entry function main() {
     var p :: P

@@ -26,7 +26,7 @@ function show(label :: string, t :: tetra) {
 
 entry function main() {
     var n is 7
-    const board is $Board { turns is 0 }
+    var board is $Board { turns is 0 }
 
     show("int eq", n == 7)
     show("int lt", n < 7)

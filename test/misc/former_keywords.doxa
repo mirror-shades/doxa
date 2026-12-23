@@ -1,0 +1,18 @@
+# `array`, `async`, `await` and `pub` are ordinary names.
+struct Row {
+    public array :: int[],
+    public pub :: int
+}
+
+function async(await :: int) returns int {
+    return await + 1
+}
+
+entry function main() {
+    const array is [1, 2, 3]
+    var pub is async(4)
+    pub is pub + 1
+    const row is $Row{ array is array, pub is pub }
+    const big is (exists x in array where x > 2)
+    @print("{array[1]} {pub} {row.array} {row.pub} {big}\n")
+}

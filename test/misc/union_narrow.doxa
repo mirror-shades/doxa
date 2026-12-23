@@ -32,7 +32,7 @@ public function arrayKind(x :: string[] | int[]) returns string {
 }
 
 public entry function main() {
-    const b is Box.new()
+    var b is Box.new()
     b.include("single")
     b.include(["a", "b", "c"])
     var i is 0

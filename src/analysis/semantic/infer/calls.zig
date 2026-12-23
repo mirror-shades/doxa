@@ -11,12 +11,14 @@ const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
+const elements = @import("../elements.zig");
 const ParamRef = @import("../semantic.zig").ParamRef;
 const builtin_methods = @import("../../../runtime/builtin_methods.zig");
 const infer_type = @import("../infer_type.zig");
 const SemanticError = infer_type.SemanticError;
 const member_mod = @import("member.zig");
 const builtins = @import("builtins.zig");
+const access = @import("access.zig");
 
 pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
     const function_call = expr.data.FunctionCall;
@@ -192,8 +194,28 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
                         .{ .static_method = .{ .owner = owner, .name = method.name } }
                     else
                         .{ .method = .{ .owner = owner, .name = method.name } });
-                    if (!method.is_static) try effects.receiverCall(self, field_access.object, method.signature);
-                    if (!try validateFunctionCallArguments(self, expr, arguments, method.signature)) {
+                    if (!method.is_static) {
+                        try effects.receiverCall(self, field_access.object, method.signature);
+                        if (access.constRoot(self, field_access.object)) |name| {
+                            try self.guarded_receivers.append(self.allocator, .{
+                                .signature = method.signature,
+                                .method = method.name,
+                                .location = getLocationFromBase(expr.base),
+                                .guard = .{ .constant = name },
+                            });
+                        }
+                        if (try borrows.overReceiver(self, field_access.object)) |borrow| {
+                            try self.guarded_receivers.append(self.allocator, .{
+                                .signature = method.signature,
+                                .method = method.name,
+                                .location = getLocationFromBase(expr.base),
+                                .guard = .{ .borrow = .{ .receiver = field_access.object, .source = borrow.source } },
+                            });
+                        }
+                    }
+                    if (!try validateFunctionCallArguments(self, expr, arguments, method.signature) or
+                        (!method.is_static and !try checkReceiverLoans(self, field_access.object, arguments)))
+                    {
                         type_info.base = .Nothing;
                         return type_info;
                     }
@@ -323,6 +345,8 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
         param_index += 1;
     }
 
+    try elements.hand(self, null, arguments);
+
     // A `^` loan is exclusive for the call (`docs/alias.md`): one storage lent
     // to two parameters would reach the callee under two names.
     for (arguments, 0..) |arg, i| {
@@ -348,12 +372,26 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
     return true;
 }
 
-/// A `^` argument lends its storage, so the storage's type — the binding
-/// beneath any narrowing view — must be exactly the parameter's: a callee may
-/// store any value of its parameter type, which a narrower or wider caller slot
-/// cannot hold. The one exception is a union parameter that preserves its
-/// member, which may be lent storage of any one member type; that is settled
-/// once every body is analyzed (`settleMemberLoans`).
+/// A method reaches its receiver in place, so what a `^` argument lends may
+/// not overlap it: the loan is exclusive for the call (`docs/alias.md`).
+fn checkReceiverLoans(self: *SemanticAnalyzer, receiver: *ast.Expr, arguments: []const ast.CallArgument) !bool {
+    try elements.hand(self, receiver, arguments);
+    for (arguments) |arg| {
+        // The parser admits only a name after `^`.
+        if (!arg.is_alias or arg.expr.data != .Variable) continue;
+        const path = try borrows.receiverLent(self, receiver, arg.expr) orelse continue;
+        self.reporter.reportCompileError(
+            getLocationFromBase(arg.expr.base),
+            ErrorCode.BORROW_CONFLICT,
+            "this lends '{s}' to a method called on '{s}', which would reach the same value through both `this` and the ^ parameter",
+            .{ arg.expr.data.Variable.lexeme, path },
+        );
+        self.fatal_error = true;
+        return false;
+    }
+    return true;
+}
+
 /// Whether the intrinsic changes its subject's length.
 pub fn resizes(method: TokenType) bool {
     return switch (method) {
@@ -362,9 +400,9 @@ pub fn resizes(method: TokenType) bool {
     };
 }
 
-/// Begin the borrow `each n in ^source` takes, once `source` is known to be
-/// a path (rule 1) overlapping no live borrow. False when it is not taken.
-pub fn borrowSource(self: *SemanticAnalyzer, source: *ast.Expr) !bool {
+/// Begin the borrow `each element in ^source` takes, once `source` is known to
+/// be a path (rule 1) overlapping no live borrow. False when it is not taken.
+pub fn borrowSource(self: *SemanticAnalyzer, source: *ast.Expr, element: []const u8) !bool {
     const path = try borrows.sourcePath(self.allocator, source) orelse {
         self.reporter.reportCompileError(
             getLocationFromBase(source.base),
@@ -376,10 +414,16 @@ pub fn borrowSource(self: *SemanticAnalyzer, source: *ast.Expr) !bool {
         return false;
     };
     try borrows.checkPath(self, path, source, .borrow);
-    try self.borrows.append(self.allocator, .{ .path = path, .source = source });
+    try self.borrows.append(self.allocator, .{ .path = path, .source = source, .element = element });
     return true;
 }
 
+/// A `^` argument lends its storage, so the storage's type — the binding
+/// beneath any narrowing view — must be exactly the parameter's: a callee may
+/// store any value of its parameter type, which a narrower or wider caller slot
+/// cannot hold. The one exception is a union parameter that preserves its
+/// member, which may be lent storage of any one member type; that is settled
+/// once every body is analyzed (`settleMemberLoans`).
 pub fn checkAliasArgument(self: *SemanticAnalyzer, arg: *ast.Expr, signature: *const ast.FunctionType, index: usize) !bool {
     const param = &signature.params[index];
     try borrows.check(self, arg, arg, .lend);

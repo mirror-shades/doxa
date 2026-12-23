@@ -825,8 +825,8 @@ public struct Response {
     raw_headers :: string,
     body_text :: string,
 
-    /* Perform one request. The error arm means no response arrived; a non-2xx
-       status is still a `Response`. */
+    ## Perform one request. The error arm means no response arrived; a non-2xx
+       status is still a `Response`. ##
     public function send(verb :: string, url :: string, req :: Request) returns Response | zerr.ZigError {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
@@ -1036,7 +1036,7 @@ public struct ServerRequest {
     public body_text :: string,
     raw_headers :: string,
 
-    /* The request `readRequest` reported. It stays available until `respond`. */
+    ## The request `readRequest` reported. It stays available until `respond`. ##
     public function take(connection :: int) returns ServerRequest {
         return $ServerRequest {
             verb is HTTP.requestMethod(connection),
@@ -1637,9 +1637,9 @@ public struct Route {
     param_names :: string[],
     param_values :: string[],
 
-    /* `pattern` matched against `path`, segment by segment: a `:name` segment
+    ## `pattern` matched against `path`, segment by segment: a `:name` segment
        captures the path's segment as `name`, any other must be equal, and the
-       two must have as many segments. `nothing` when they do not match. */
+       two must have as many segments. `nothing` when they do not match. ##
     public function matching(id :: int, pattern :: string, path :: string) returns Route | nothing {
         const wanted is segments(pattern)
         const given is segments(path)
@@ -1767,8 +1767,8 @@ public struct Router {
         @push(this.ids, id)
     }
 
-    /* The first route added for `verb` whose pattern matches `path`, or
-       `nothing`. A `:name` pattern segment captures that path segment. */
+    ## The first route added for `verb` whose pattern matches `path`, or
+       `nothing`. A `:name` pattern segment captures that path segment. ##
     public method find(verb :: string, path :: string) returns Route | nothing {
         for i while i < @length(this.patterns) do i += 1 {
             if this.verbs[i] == verb then {
@@ -3134,18 +3134,18 @@ public struct Rect {
     public width :: int,
     public height :: int,
 
-    /* The `w` × `h` rect whose top-left cell is column `x` of row `y`. */
+    ## The `w` × `h` rect whose top-left cell is column `x` of row `y`. ##
     public function new(x :: int, y :: int, w :: int, h :: int) returns Rect {
         return $Rect { x is x, y is y, width is w, height is h }
     }
 
-    /* Whether the cell at column `x` of row `y` is inside this rect: where
-       a `Mouse` report landed, say. */
+    ## Whether the cell at column `x` of row `y` is inside this rect: where
+       a `Mouse` report landed, say. ##
     public method contains(x :: int, y :: int) returns tetra {
         return x >= this.x and x < this.x + this.width and y >= this.y and y < this.y + this.height
     }
 
-    /* The top `n` rows, or as many as there are; this rect keeps the rest. */
+    ## The top `n` rows, or as many as there are; this rect keeps the rest. ##
     public method cutTop(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.height))
         const strip is $Rect { x is this.x, y is this.y, width is this.width, height is taken }
@@ -3154,14 +3154,14 @@ public struct Rect {
         return strip
     }
 
-    /* The bottom `n` rows, or as many as there are; this rect keeps the rest. */
+    ## The bottom `n` rows, or as many as there are; this rect keeps the rest. ##
     public method cutBottom(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.height))
         this.height is positive(this.height) - taken
         return $Rect { x is this.x, y is this.y + this.height, width is this.width, height is taken }
     }
 
-    /* The left `n` columns, or as many as there are; this rect keeps the rest. */
+    ## The left `n` columns, or as many as there are; this rect keeps the rest. ##
     public method cutLeft(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.width))
         const strip is $Rect { x is this.x, y is this.y, width is taken, height is this.height }
@@ -3170,16 +3170,16 @@ public struct Rect {
         return strip
     }
 
-    /* The right `n` columns, or as many as there are; this rect keeps the
-       rest. */
+    ## The right `n` columns, or as many as there are; this rect keeps the
+       rest. ##
     public method cutRight(n :: int) returns Rect {
         const taken is clamp(n, 0, positive(this.width))
         this.width is positive(this.width) - taken
         return $Rect { x is this.x + this.width, y is this.y, width is taken, height is this.height }
     }
 
-    /* This rect with `n` cells off every side, and nothing left once `n`
-       reaches its middle; a negative `n` grows it. */
+    ## This rect with `n` cells off every side, and nothing left once `n`
+       reaches its middle; a negative `n` grows it. ##
     public method inset(n :: int) returns Rect {
         const wide is positive(this.width)
         const tall is positive(this.height)
@@ -3191,7 +3191,7 @@ public struct Rect {
         }
     }
 
-    /* A `w` × `h` rect centered in this one, each at most this rect's own. */
+    ## A `w` × `h` rect centered in this one, each at most this rect's own. ##
     public method center(w :: int, h :: int) returns Rect {
         const wide is positive(this.width)
         const tall is positive(this.height)
@@ -3205,9 +3205,9 @@ public struct Rect {
         }
     }
 
-    /* `count` rows, top to bottom, row `i` starting `i × height / count`
+    ## `count` rows, top to bottom, row `i` starting `i × height / count`
        rows down, rounded down, so their heights differ by at most one; none
-       when `count` is not positive. */
+       when `count` is not positive. ##
     public method rows(count :: int) returns Rect[] {
         var parts :: Rect[]
         if count <= 0 then return parts
@@ -3224,9 +3224,9 @@ public struct Rect {
         return parts
     }
 
-    /* `count` columns, left to right, column `i` starting `i × width /
+    ## `count` columns, left to right, column `i` starting `i × width /
        count` columns across, rounded down, so their widths differ by at most
-       one; none when `count` is not positive. */
+       one; none when `count` is not positive. ##
     public method columns(count :: int) returns Rect[] {
         var parts :: Rect[]
         if count <= 0 then return parts
@@ -3537,7 +3537,7 @@ color shows the nearest palette entry.
 public struct Color {
     value :: int,
 
-    /* The terminal's own foreground or background. */
+    ## The terminal's own foreground or background. ##
     public function default() returns Color {
         return $Color { value is -1 }
     }
@@ -3574,7 +3574,7 @@ public struct Color {
         return $Color { value is 7 }
     }
 
-    /* Bright black. */
+    ## Bright black. ##
     public function gray() returns Color {
         return $Color { value is 8 }
     }
@@ -3607,20 +3607,20 @@ public struct Color {
         return $Color { value is 15 }
     }
 
-    /* Entry `n` of the 256-color palette, whose first sixteen are the named
-       colors. A number outside 0–255 is the nearer end. */
+    ## Entry `n` of the 256-color palette, whose first sixteen are the named
+       colors. A number outside 0–255 is the nearer end. ##
     public function index(n :: int) returns Color {
         return $Color { value is clamp(n, 0, 255) }
     }
 
-    /* 24-bit color, each channel 0–255; a channel outside it is the nearer
-       end. */
+    ## 24-bit color, each channel 0–255; a channel outside it is the nearer
+       end. ##
     public function rgb(r :: int, g :: int, b :: int) returns Color {
         return $Color { value is 16777216 + clamp(r, 0, 255) * 65536 + clamp(g, 0, 255) * 256 + clamp(b, 0, 255) }
     }
 
-    /* How the engine reads the color: -1 for the terminal's own, 0–255 for a
-       palette entry, and 2²⁴ + 0xRRGGBB for 24-bit color. */
+    ## How the engine reads the color: -1 for the terminal's own, 0–255 for a
+       palette entry, and 2²⁴ + 0xRRGGBB for 24-bit color. ##
     public method code() returns int {
         return this.value
     }
@@ -4001,7 +4001,7 @@ public struct Style {
     bg_code :: int,
     flags :: int,
 
-    /* The terminal's own colors and no attribute. */
+    ## The terminal's own colors and no attribute. ##
     public function plain() returns Style {
         return $Style { fg_code is -1, bg_code is -1, flags is 0 }
     }
@@ -4038,10 +4038,10 @@ public struct Style {
         return this.withFlag(32)
     }
 
-    /* How the engine reads the style, in one `int`: the attribute flags (1
+    ## How the engine reads the style, in one `int`: the attribute flags (1
        bold, 2 dim, 4 italic, 8 underline, 16 reverse, 32 strike), plus 2⁶ ×
        (background code + 1), plus 2³² × (foreground code + 1), each code a
-       `Color.code()`. */
+       `Color.code()`. ##
     public method code() returns int {
         return this.flags + 64 * (this.bg_code + 1) + 4294967296 * (this.fg_code + 1)
     }
