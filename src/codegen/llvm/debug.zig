@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const ir = @import("../hir/register/ir.zig");
+const alias = @import("alias.zig");
 const layout_mod = @import("layout.zig");
 const rt = @import("../../runtime/doxa_rt.zig");
 const escaped = @import("escape.zig").escaped;
@@ -37,7 +38,7 @@ pub const Debug = struct {
     layout: layout_mod.Layout,
     /// Numbered metadata nodes, written after the functions.
     nodes: std.Io.Writer.Allocating,
-    next: u32 = 0,
+    next: u32 = alias.node_count,
     unit: u32,
     /// The `!DIFile` of each module record, made on first use.
     files: std.AutoHashMapUnmanaged(ir.ModuleId, u32) = .empty,

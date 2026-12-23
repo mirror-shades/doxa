@@ -1,5 +1,6 @@
 const std = @import("std");
 const ir = @import("../../hir/register/ir.zig");
+const alias = @import("../alias.zig");
 const layout = @import("../layout.zig");
 const boxes = @import("boxes.zig");
 const structs = @import("structs.zig");
@@ -12,7 +13,7 @@ const ValueId = ir.ValueId;
 
 pub fn arrayLen(self: *FunctionEmitter, array: []const u8) Error![]const u8 {
     const slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 1", .{array});
-    return self.tmp("load i64, ptr {s}", .{slot});
+    return self.tmp("load i64, ptr {s}" ++ alias.header, .{slot});
 }
 
 pub fn arrayNew(self: *FunctionEmitter, inst: *const ir.Inst, arena: ValueId, length: ?ValueId, fill: ?ValueId) Error!void {
@@ -108,8 +109,11 @@ pub fn boundsCheck(self: *FunctionEmitter, index: ValueId, length: []const u8, f
     try self.enter(cont);
 }
 
-/// The bounds check of an element access to `array` at `index`.
+/// The bounds check of an element access to `array` at `index`, unless this
+/// block has made it already and nothing since could shorten the array: the
+/// write of `a[i] += v` relies on its read's.
 pub fn elementCheck(self: *FunctionEmitter, array: ValueId, index: ValueId) Error!void {
+    if ((try self.checked.getOrPut(self.e.alloc, .{ .array = array, .index = index })).found_existing) return;
     const t = self.doxaOf(array);
     if (t.Array.size) |n| {
         return boundsCheck(self, index, try std.fmt.allocPrint(self.e.alloc, "{d}", .{n}), n, .element);
@@ -123,7 +127,7 @@ pub fn elementPtr(self: *FunctionEmitter, array: ValueId, index: []const u8) Err
         return self.tmp("getelementptr inbounds {s}, ptr {s}, i64 0, i64 {s}", .{ try layout.fixedStorageType(self.e.alloc, &self.e.layout, t), self.name(array), index });
     }
     const data_slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 0", .{self.name(array)});
-    const data = try self.tmp("load ptr, ptr {s}", .{data_slot});
+    const data = try self.tmp("load ptr, ptr {s}" ++ alias.header, .{data_slot});
     return self.tmp("getelementptr inbounds {s}, ptr {s}, i64 {s}", .{ layout.elementStorageType(t.Array.element.*), data, index });
 }
 
@@ -143,35 +147,38 @@ pub fn arrayGet(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, in
     }
     switch (element) {
         .Tetra => {
-            const byte = try self.tmp("load i8, ptr {s}", .{at});
+            const byte = try self.tmp("load i8, ptr {s}" ++ alias.element, .{at});
             try self.def(inst, "trunc i8 {s} to i2", .{byte});
         },
         .Nothing => self.names[@intFromEnum(inst.result.?)] = "0",
-        else => try self.def(inst, "load {s}, ptr {s}", .{ layout.elementStorageType(element), at }),
+        else => try self.def(inst, "load {s}, ptr {s}" ++ alias.element, .{ layout.elementStorageType(element), at }),
     }
 }
 
-pub fn arraySet(self: *FunctionEmitter, array: ValueId, index: ValueId, value: ValueId) Error!void {
-    try elementCheck(self, array, index);
+/// Stored in the IR behind the same check as a read: the element exists, so
+/// the array need not grow, and a heap value is already in its arena. An
+/// `in_bounds` store needs no check.
+pub fn arraySet(self: *FunctionEmitter, array: ValueId, index: ValueId, value: ValueId, in_bounds: bool) Error!void {
+    if (!in_bounds) try elementCheck(self, array, index);
     const t = self.doxaOf(array);
-    if (t.Array.size == null) return arraySetDynamic(self, self.name(array), self.name(index), value);
+    const fixed = t.Array.size != null;
     const element = t.Array.element.*;
     const at = try elementPtr(self, array, self.name(index));
     const v = self.name(value);
-    if (element == .Array and element.Array.size != null) {
+    if (fixed and element == .Array and element.Array.size != null) {
         try self.line("call void @llvm.memcpy.p0.p0.i64(ptr {s}, ptr {s}, i64 {d}, i1 false)", .{ at, v, layout.fixedBytes(&self.e.layout, element) });
-    } else if (element == .Struct and self.e.layout.isFlat(element.Struct)) {
+    } else if (fixed and element == .Struct and self.e.layout.isFlat(element.Struct)) {
         try self.line("call void @llvm.memcpy.p0.p0.i64(ptr {s}, ptr {s}, i64 {d}, i1 false)", .{ at, v, @as(u64, self.e.layout.structWordsOf(element.Struct)) * 8 });
     } else switch (element) {
-        .Tetra => try self.line("store i8 {s}, ptr {s}", .{ try self.tmp("zext i2 {s} to i8", .{v}), at }),
+        .Tetra => try self.line("store i8 {s}, ptr {s}" ++ alias.element, .{ try self.tmp("zext i2 {s} to i8", .{v}), at }),
         .Nothing => {},
-        else => try self.line("store {s} {s}, ptr {s}", .{ layout.elementStorageType(element), v, at }),
+        else => try self.line("store {s} {s}, ptr {s}" ++ alias.element, .{ layout.elementStorageType(element), v, at }),
     }
 }
 
-/// An element store into a dynamic array goes through the runtime, which
-/// grows the array and re-homes a heap element into the array's arena.
-pub fn arraySetDynamic(self: *FunctionEmitter, array: []const u8, index: []const u8, value: ValueId) Error!void {
+/// Append `value` at `index`, the array's length, through the runtime, which
+/// grows the array. A heap value is already in the array's arena.
+pub fn arrayAppend(self: *FunctionEmitter, array: []const u8, index: []const u8, value: ValueId) Error!void {
     const element = self.doxaOf(value);
     const v = self.name(value);
     switch (element) {

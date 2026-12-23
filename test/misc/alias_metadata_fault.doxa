@@ -1,0 +1,12 @@
+# At -O2 a length read before the array is emptied is not reused after it.
+function store(^xs :: int[], i :: int) {
+    xs[i] is 1
+    @clear(xs)
+    xs[i] is 2
+}
+
+entry function main() {
+    var a is [1, 2, 3]
+    store(^a, 1)
+    @print("unreachable {a}\n")
+}

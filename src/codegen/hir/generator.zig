@@ -1021,8 +1021,8 @@ pub const Lowering = struct {
                 try self.writeRef(ref, ty, try self.place(home, value, ty, copy));
             },
             .alias => |a| try self.writeRef(a.ref, ty, try self.place(a.arena, value, ty, copy)),
-            // An element store, as `a[i] is v`: the runtime re-homes the
-            // value into the array's arena.
+            // An element store, as `a[i] is v`: the value is placed in the
+            // array's arena first.
             .element => |el| {
                 const array = (try self.expr(el.at.data.Index.array)).?;
                 const i = (try self.exprAs(el.at.data.Index.index, .Int)).?;

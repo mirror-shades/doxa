@@ -1,4 +1,5 @@
 const ir = @import("../../hir/register/ir.zig");
+const alias = @import("../alias.zig");
 const layout = @import("../layout.zig");
 const FunctionEmitter = @import("../function.zig").FunctionEmitter;
 const Error = @import("../function.zig").Error;
@@ -121,15 +122,18 @@ pub fn deepenPointer(self: *FunctionEmitter, at: []const u8, comptime copy_fn: [
 /// fixed array's the arena pass names statically, so none reaches here.
 pub fn arenaOf(self: *FunctionEmitter, inst: *const ir.Inst, container: ValueId) Error!void {
     const c = self.name(container);
-    const at = switch (self.doxaOf(container)) {
-        .Array => |a| if (a.size != null)
-            return self.e.faultf("names the arena of a fixed array the arena pass did not settle", .{})
-        else
-            try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 5", .{c}),
-        .Struct => try self.tmp("getelementptr inbounds i8, ptr {s}, i64 -8", .{c}),
+    switch (self.doxaOf(container)) {
+        .Array => |a| {
+            if (a.size != null) return self.e.faultf("names the arena of a fixed array the arena pass did not settle", .{});
+            const at = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 5", .{c});
+            try self.def(inst, "load ptr, ptr {s}, align 8" ++ alias.header, .{at});
+        },
+        .Struct => {
+            const at = try self.tmp("getelementptr inbounds i8, ptr {s}, i64 -8", .{c});
+            try self.def(inst, "load ptr, ptr {s}, align 8", .{at});
+        },
         else => unreachable, // the verifier admits only these
-    };
-    try self.def(inst, "load ptr, ptr {s}, align 8", .{at});
+    }
 }
 
 // ── Copies ──
