@@ -4471,6 +4471,9 @@ public struct Executable {
     public libdirs :: string[],
     public links :: string[],
     public frameworks :: string[],
+    # The size in KiB at which an array gets pages of its own, the compiler's
+    # `--large-array-kib` flag; `nothing` keeps the compiler's default.
+    public large_array_kib :: int | nothing,
 
     public function new(name :: string, entry_point :: string, output :: string) returns Executable {
         return $Executable {
@@ -4481,6 +4484,7 @@ public struct Executable {
             libdirs is [],
             links is [],
             frameworks is [],
+            large_array_kib is nothing,
         }
     }
 
@@ -4547,6 +4551,7 @@ public function new(name :: string, entry_point :: string, output :: string) ret
             libdirs is [],
             links is [],
             frameworks is [],
+            large_array_kib is nothing,
         }
     }
 ```

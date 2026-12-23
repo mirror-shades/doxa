@@ -6,6 +6,7 @@ const std = @import("std");
 const Build = @import("context.zig").Build;
 const install = @import("../install.zig");
 const instrument = @import("../runtime/instrument.zig");
+const scope_arena = @import("../runtime/scope_arena.zig");
 const hashing = @import("../utils/hashing.zig");
 const shared_file = @import("../utils/shared_file.zig");
 const paths = @import("paths.zig");
@@ -23,7 +24,7 @@ pub fn compile(build: *const Build) ![]u8 {
     defer allocator.free(runtime_src_dir);
     const runtime_sources = try readRuntimeSources(io, allocator, runtime_src_dir);
     defer freeRuntimeSources(allocator, runtime_sources);
-    const root_source = try buildRootSource(allocator, build.config.instrument);
+    const root_source = try buildRootSource(allocator, build.config.instrument, build.config.large_array_kib);
     defer allocator.free(root_source);
 
     const key = runtimeObjectKey(
@@ -161,12 +162,13 @@ fn stageSources(io: std.Io, allocator: std.mem.Allocator, sources: []const Runti
 // the Doxa program. Its content is constant for a given compiler build; hashing
 // it into the object key keeps entry-glue changes from reusing stale objects.
 // An instrumented build declares its members here, which makes each set its
-// own runtime object; an uninstrumented root is unchanged.
+// own runtime object; an uninstrumented root is unchanged. So does a build with
+// its own `--large-array-kib=`.
 //
 // Two of a program's endings are the root's: the entry's return, and a Zig
 // panic in the runtime. Each runs the exit hooks before anything else
 // (`exit_hooks.zig`), and the counters are written last.
-fn buildRootSource(allocator: std.mem.Allocator, members: instrument.Members) ![]u8 {
+fn buildRootSource(allocator: std.mem.Allocator, members: instrument.Members, large_array_kib: u32) ![]u8 {
     var content = std.array_list.Managed(u8).init(allocator);
     errdefer content.deinit();
     try content.appendSlice("const std = @import(\"std\");\n");
@@ -182,6 +184,9 @@ fn buildRootSource(allocator: std.mem.Allocator, members: instrument.Members) ![
     try content.appendSlice("\nextern fn doxa_program_main() callconv(.c) void;\n");
     if (members.any()) {
         try content.print("\npub const doxa_instrument: doxa_rt.instrument.Members = .{{ .calls = {}, .lines = {}, .memtrace = {}, .memcheck = {} }};\n", .{ members.calls, members.lines, members.memtrace, members.memcheck });
+    }
+    if (large_array_kib != scope_arena.default_large_array_kib) {
+        try content.print("\npub const doxa_large_array_kib = {d};\n", .{large_array_kib});
     }
     try content.appendSlice("\npub fn main(init: std.process.Init) void {\n");
     try content.appendSlice("    doxa_rt.installFaultHandlers();\n");

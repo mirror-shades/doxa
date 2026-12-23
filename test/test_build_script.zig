@@ -66,6 +66,35 @@ test "build script: an imported module change is not silently skipped" {
     }});
 }
 
+test "build script: an artifact's large_array_kib reaches the compiler" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const doxa: harness.Doxa = try .init(gpa, io);
+    defer doxa.deinit(gpa);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+    // The compiler refuses 0 before it reads any source, and names the value.
+    try tmp.dir.writeFile(io, .{ .sub_path = "build.doxa", .data =
+        \\import build from @std()
+        \\
+        \\entry function main() {
+        \\    var app is build.Executable.new("app", "app.doxa", "app")
+        \\    app.large_array_kib is 0
+        \\    var c is build.Context.host()
+        \\    c.addArtifact(app)
+        \\    build.execute(c)
+        \\}
+        \\
+    });
+    const capture = try doxa.run(gpa, io, .{ .args = &.{ "run", "build.doxa" }, .cwd = cwd });
+    defer capture.deinit(gpa);
+    errdefer std.debug.print("stderr:\n{s}\n", .{capture.stderr});
+    try testing.expect(!capture.succeeded());
+    try testing.expect(std.mem.indexOf(u8, capture.stderr, "invalid --large-array-kib (expected 1 to 1048576): 0") != null);
+}
+
 /// The fixture's three builds: clean, with `src/lib.doxa` broken, and with it
 /// restored. Stops at the first build that misbehaves, whose capture explains
 /// the failure.

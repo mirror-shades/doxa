@@ -4,6 +4,7 @@
 const std = @import("std");
 const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
+const scope_arena = @import("../runtime/scope_arena.zig");
 
 /// Backend for every Zig object whose exports the program's LLVM-emitted code
 /// calls through the C ABI: the runtime and inline-Zig shims. Zig 0.16's
@@ -139,6 +140,9 @@ pub const Config = struct {
     debug_info: bool = true,
     /// `--instrument=`: counters the program keeps and writes at exit.
     instrument: instrument.Members = .{},
+    /// `--large-array-kib=`: the size at which an array's buffer leaves its
+    /// arena for pages of its own (`docs/memory.md`).
+    large_array_kib: u32 = scope_arena.default_large_array_kib,
     /// `--emit-complexity`: write `<binary>.complexity`, the static findings
     /// `doxa report` renders.
     emit_complexity: bool = false,
