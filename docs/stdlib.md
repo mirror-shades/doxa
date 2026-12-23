@@ -51,6 +51,16 @@ work and returns the result instead, as `process.Term | zerr.ZigError`: how
 the first failing compile ended, or the last one. A cross target with no OS is
 `ZigError.MissingOperatingSystem`.
 
+An `Executable` tunes when its arrays get memory pages of their own with
+`large_array_kib`, the compiler's `--large-array-kib` flag
+([memory](memory.md#tuning-large-arrays)). Left unset, the compiler's default
+applies:
+
+```doxa
+var exe is build.Executable.new("app", "src/app.doxa", "bin/app")
+exe.large_array_kib is 128
+```
+
 ## File
 
 `std.file` reads, writes and lists files and directories relative to the

@@ -58,6 +58,7 @@ Build options (run and compile):
   --framework=<name>                # Link a macOS framework; repeatable
   --instrument=calls,lines,memtrace # Count calls / statements / memory by site; read with doxa report
   --instrument=memcheck             # Fault on a read of memory an arena reclaimed
+  --large-array-kib=<n>             # Size in KiB at which an array gets its own pages (default: 1024)
   --emit-complexity                 # Write static loop findings; read with doxa report
   --emit-memory                     # Write where allocations live and every copy; read with doxa report
   --emit-hir                        # Also write the register HIR (<stem>.hir) to cache

@@ -116,6 +116,9 @@ public struct Executable {
     public libdirs :: string[],
     public links :: string[],
     public frameworks :: string[],
+    # The size in KiB at which an array gets pages of its own, the compiler's
+    # `--large-array-kib` flag; `nothing` keeps the compiler's default.
+    public large_array_kib :: int | nothing,
 
     public function new(name :: string, entry_point :: string, output :: string) returns Executable {
         return $Executable {
@@ -126,6 +129,7 @@ public struct Executable {
             libdirs is [],
             links is [],
             frameworks is [],
+            large_array_kib is nothing,
         }
     }
 
@@ -200,6 +204,8 @@ function compileArtifact(compiler :: string, c :: Context, art :: Executable) re
     var arguments :: string[] is ["compile", art.entry_point, "-o", art.output]
     const opt is if c.debug then "debug" else optModeName(c.optimization)
     @push(arguments, "--opt-mode={opt}")
+    const large_array_kib is art.large_array_kib
+    large_array_kib as int then @push(arguments, "--large-array-kib={large_array_kib}") else {}
     # A native build names no target: the compiler's host build is the one
     # that targets this machine's CPU.
     if not c.target.native then {
