@@ -9,6 +9,7 @@ const ir = @import("../src/codegen/hir/register/ir.zig");
 const builder_mod = @import("../src/codegen/hir/register/builder.zig");
 const print = @import("../src/codegen/hir/register/print.zig");
 const verify = @import("../src/codegen/hir/register/verify.zig");
+const frame = @import("../src/codegen/hir/register/frame.zig");
 
 const FunctionBuilder = builder_mod.FunctionBuilder;
 const Type = ir.Type;
@@ -512,6 +513,175 @@ test "register hir verifier: a loop arena's values do not survive its reset" {
             try expectValid(a, &no_program, &f);
         }
     }
+}
+
+// ── Structs in the frame (`frame.zig`) ──
+
+const pair: ir.HIRType = .{ .Struct = 0 };
+
+/// `struct Pair { x :: int, y :: int }`, and the functions `make`, which returns
+/// one, and `read`, which is given one.
+fn pairProgram(signatures: []const ir.Signature) ir.Program {
+    var program = no_program;
+    program.struct_fields = &.{&.{ .Int, .Int }};
+    program.struct_names = &.{"Pair"};
+    program.functions = signatures;
+    program.function_names = &.{ "make", "read" };
+    return program;
+}
+
+fn expectFrameFault(alloc: std.mem.Allocator, program: *const ir.Program, sig: ir.Signature, f: *const ir.Function, needle: []const u8) !void {
+    // The arenas are in order: only `frame.check` sees these faults.
+    try expectValid(alloc, program, f);
+    const fault = (try frame.check(alloc, program, sig, f)) orelse return error.ExpectedFault;
+    if (std.mem.indexOf(u8, fault.message, needle) == null) {
+        std.debug.print("fault: {s}\nexpected it to contain: {s}\n", .{ fault.message, needle });
+        return error.WrongFault;
+    }
+}
+
+const nothing_sig: ir.Signature = .{ .params = &.{.arena}, .roles = &.{.caller_arena}, .ret = .Nothing };
+
+/// A loop that makes a pair each iteration and carries it to the next as
+/// `current`. With `previous`, the pair before that is carried too, and read
+/// after the next one is made.
+fn pairLoop(a: std.mem.Allocator, previous: bool, in_frame: bool) !ir.Function {
+    var fx = try ArenaFixture.init(a, "loop", .Nothing);
+    const b = &fx.b;
+    const header = try b.createBlock();
+    const body = try b.createBlock();
+    const done = try b.createBlock();
+    const before = if (previous) try b.blockParam(header, .of(pair)) else null;
+    const current = try b.blockParam(header, .of(pair));
+    const n = try b.define(.{ .constant = .{ .int = 1 } }, int);
+    const first = try b.define(.{ .struct_new = .{ .arena = fx.body, .fields = &.{ n, n } } }, .of(pair));
+    try b.jump(.{ .block = header, .args = if (previous) &.{ first, first } else &.{first} });
+
+    b.switchTo(header);
+    const go = try b.define(.{ .constant = .{ .tetra = .true } }, .of(.Tetra));
+    try b.branch(try b.define(.{ .tetra_holds = .{ .operand = go } }, .cond), .{ .block = body }, .{ .block = done });
+    try b.seal(body);
+    try b.seal(done);
+
+    b.switchTo(body);
+    const x = try b.define(.{ .field_get = .{ .object = current, .index = 0 } }, int);
+    const next = try b.define(if (in_frame)
+        .{ .frame_new = .{ .fields = &.{ x, x } } }
+    else
+        .{ .struct_new = .{ .arena = fx.body, .fields = &.{ x, x } } }, .of(pair));
+    if (before) |p| {
+        const y = try b.define(.{ .field_get = .{ .object = p, .index = 1 } }, int);
+        try b.effect(.{ .print = .{ .operand = try b.define(.{ .to_string = .{ .arena = fx.body, .operand = y } }, string) } });
+    }
+    try b.jump(.{ .block = header, .args = if (previous) &.{ current, next } else &.{next} });
+    try b.seal(header);
+
+    b.switchTo(done);
+    try b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+    try b.ret(null);
+    return b.finish();
+}
+
+test "register hir: a struct a loop replaces moves to the frame unless the one before is still read" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_]bool{ false, true }) |previous| {
+        var functions = [_]ir.Function{try pairLoop(a, previous, false)};
+        var signatures = [_]ir.Signature{nothing_sig};
+        const program = pairProgram(&signatures);
+        try frame.place(a, &program, &functions, &signatures);
+        const placed = try text(a, &program, &functions[0]);
+        try expectValid(a, &program, &functions[0]);
+        try testing.expectEqual(null, try frame.check(a, &program, signatures[0], &functions[0]));
+        // The first is made once, so it can go there either way.
+        try testing.expectEqual(@as(usize, if (previous) 1 else 2), std.mem.count(u8, placed, "frame.new Pair"));
+        try testing.expectEqual(@as(usize, if (previous) 1 else 0), std.mem.count(u8, placed, "struct.new Pair"));
+    }
+}
+
+test "register hir: a small struct is returned by value and copied to an arena only where it is kept" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var make = try FunctionBuilder.init(a, "make", pair, here);
+    const make_caller = try make.addParam(.arena, .caller_arena);
+    const n = try make.define(.{ .constant = .{ .int = 1 } }, int);
+    try make.ret(try make.define(.{ .struct_new = .{ .arena = make_caller, .fields = &.{ n, n } } }, .of(pair)));
+
+    // `read(p)` prints a field; `main` reads one result and pushes another.
+    var read = try FunctionBuilder.init(a, "read", .Nothing, here);
+    const read_caller = try read.addParam(.arena, .caller_arena);
+    const p = try read.addParam(.of(pair), .value);
+    const x = try read.define(.{ .field_get = .{ .object = p, .index = 0 } }, int);
+    try read.effect(.{ .print = .{ .operand = try read.define(.{ .to_string = .{ .arena = read_caller, .operand = x } }, string) } });
+    try read.ret(null);
+
+    var fx = try ArenaFixture.init(a, "main", .Nothing);
+    const make_op: ir.Op = .{ .call = .{ .callee = @enumFromInt(0), .args = &.{fx.body} } };
+    const passed = try fx.b.define(make_op, .of(pair));
+    try fx.b.effect(.{ .call = .{ .callee = @enumFromInt(1), .args = &.{ fx.body, passed } } });
+    const pairs = try fx.b.define(.{ .array_new = .{ .arena = fx.body, .length = null } }, .of(.{ .Array = .{ .element = &pair } }));
+    const pushed = try fx.b.define(make_op, .of(pair));
+    try fx.b.effect(.{ .array_push = .{ .array = pairs, .value = pushed } });
+    try fx.b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+    try fx.b.ret(null);
+
+    var functions = [_]ir.Function{ try make.finish(), try read.finish(), try fx.b.finish() };
+    var signatures = [_]ir.Signature{
+        .{ .params = &.{.arena}, .roles = &.{.caller_arena}, .ret = pair },
+        .{ .params = &.{ .arena, .of(pair) }, .roles = &.{ .caller_arena, .value }, .ret = .Nothing },
+        nothing_sig,
+    };
+    var program = pairProgram(&signatures);
+    program.function_names = &.{ "make", "read", "main" };
+    for (&functions) |*f| try expectValid(a, &program, f);
+    try frame.place(a, &program, &functions, &signatures);
+    for (&functions, signatures) |*f, sig| {
+        try expectValid(a, &program, f);
+        try testing.expectEqual(null, try frame.check(a, &program, sig, f));
+    }
+    try testing.expect(signatures[0].by_value);
+    try testing.expect(signatures[1].borrows[1]);
+    try testing.expect(std.mem.indexOf(u8, try text(a, &program, &functions[0]), "frame.new Pair %1, %1") != null);
+    const main = try text(a, &program, &functions[2]);
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, main, "clone %1, "));
+    try testing.expect(std.mem.indexOf(u8, main, "call read %1, %2") != null);
+}
+
+test "register hir: structs in the frame are checked" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const borrowing = ir.Signature{ .params = &.{ .arena, .of(pair) }, .roles = &.{ .caller_arena, .value }, .ret = .Nothing, .borrows = &.{ false, true } };
+    const program = pairProgram(&.{ .{ .params = &.{}, .roles = &.{}, .ret = pair, .by_value = true }, borrowing });
+
+    // Made again while the one before is read.
+    const loop = try pairLoop(a, true, true);
+    try expectFrameFault(a, &program, nothing_sig, &loop, "over an earlier one still to be read");
+    try testing.expectEqual(null, try frame.check(a, &program, nothing_sig, &(try pairLoop(a, false, true))));
+
+    // Kept by an array, and re-homed: a frame is no arena.
+    for ([_]bool{ false, true }) |rehomed| {
+        var fx = try ArenaFixture.init(a, "keeps", .Nothing);
+        const pairs = try fx.b.define(.{ .array_new = .{ .arena = fx.body, .length = null } }, .of(.{ .Array = .{ .element = &pair } }));
+        const made = try fx.b.define(.{ .call = .{ .callee = @enumFromInt(0), .args = &.{} } }, .of(pair));
+        const stored = if (rehomed) try fx.b.define(.{ .rehome = .{ .arena = fx.body, .operand = made } }, .of(pair)) else made;
+        try fx.b.effect(.{ .array_push = .{ .array = pairs, .value = stored } });
+        try fx.b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+        try fx.b.ret(null);
+        try expectFrameFault(a, &program, nothing_sig, &(try fx.b.finish()), if (rehomed) "no arena owns it" else "something keeps");
+    }
+
+    // A parameter lent by the caller, stored into a global-like container.
+    var b = try FunctionBuilder.init(a, "read", .Nothing, here);
+    const caller = try b.addParam(.arena, .caller_arena);
+    const p = try b.addParam(.of(pair), .value);
+    const pairs = try b.define(.{ .array_new = .{ .arena = caller, .length = null } }, .of(.{ .Array = .{ .element = &pair } }));
+    try b.effect(.{ .array_push = .{ .array = pairs, .value = p } });
+    try b.ret(null);
+    try expectFrameFault(a, &program, borrowing, &(try b.finish()), "which it only borrows");
 }
 
 test "register hir verifier: one slot is never lent twice to one call" {

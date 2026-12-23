@@ -1,0 +1,117 @@
+# Small structs in the frame of the function that makes them, and the ones
+# something keeps, which go to an arena (`src/codegen/hir/register/frame.zig`).
+struct P { public x :: int, public y :: int }
+struct Q { public x :: int, public y :: int }
+struct Mix { public i :: int, public b :: byte, public f :: float, public t :: tetra, public k :: Kind }
+struct Big { public a :: int, public b :: int, public c :: int, public d :: int, public e :: int, public f :: int, public g :: int, public h :: int, public i :: int }
+struct Holder { public name :: string, public p :: P }
+enum Kind { Low, High }
+
+function make(x :: int, y :: int) returns P { return $P { x is x, y is y } }
+function same(p :: P) returns P { return p }
+function pick(a :: P, b :: P, first :: tetra) returns P { if first { return a } return b }
+function moved(p :: P, by :: int) returns P {
+    var q is p
+    q.x += by
+    return q
+}
+function depth(n :: int) returns P {
+    if n == 0 { return make(0, 1) }
+    const below is depth(n - 1)
+    return $P { x is below.x + n, y is below.y + 1 }
+}
+function wrap(p :: P) returns Holder { return $Holder { name is "h", p is p } }
+function boxed(q :: Q) returns Q | nothing { if q.x < 0 { return nothing } return q }
+function makeQ(x :: int) returns Q { return $Q { x is x, y is x + 1 } }
+function lastQ(n :: int) returns Q {
+    var last is makeQ(0)
+    each i in 1 to n {
+        const now is makeQ(i)
+        if i % 2 == 0 { last is now }
+    }
+    return last
+}
+function keepIn(^out :: P[], p :: P) { @push(out, p) }
+function bump(^p :: P) { p.x += 100 }
+function mix(i :: int) returns Mix { return $Mix { i is i, b is 0x41, f is 1.5, t is both, k is .High } }
+function big(n :: int) returns Big { return $Big { a is n, b is 2, c is 3, d is 4, e is 5, f is 6, g is 7, h is 8, i is n * 9 } }
+
+var kept :: P is $P { x is 0, y is 0 }
+
+entry function main() {
+    # The previous struct is read after the next is made.
+    var previous is make(0, 0)
+    var sum is 0
+    each i in 1 to 5 {
+        const current is make(i, i * 10)
+        sum += current.x * 100 + previous.x
+        previous is current
+    }
+    @print("{sum} {previous.y}\n")
+
+    # The same, carried by hand through two variables that swap.
+    var a is make(1, 2)
+    var b is make(3, 4)
+    each i in 1 to 3 {
+        const t is a
+        a is b
+        b is t
+        a.x += i
+    }
+    @print("{a.x},{a.y} {b.x},{b.y}\n")
+
+    # Only some iterations keep what they made.
+    var best is make(0, 0)
+    each i in 1 to 9 {
+        const c is make(i * 7 % 10, i)
+        if c.x > best.x { best is c }
+    }
+    @print("{best.x},{best.y}\n")
+
+    # A result is its own value, whatever was passed.
+    var p is make(5, 6)
+    var q is same(p)
+    q.x is 50
+    const r is pick(p, q, true)
+    const s is pick(p, q, false)
+    const m is moved(p, 1)
+    @print("{p.x} {q.x} {r.x} {s.x} {m.x}\n")
+
+    # Kept by an array, a field, a box, a global and a ^ target.
+    var list :: P[] is []
+    each i in 1 to 4 {
+        @push(list, make(i, 0))
+        keepIn(^list, make(i, 1))
+        const local is make(i, 2)
+        keepIn(^list, local)
+    }
+    each e in list { @print("{e.x}{e.y} ") }
+    @print("\n")
+    const h1 is wrap(make(7, 8))
+    const h2 is wrap(make(9, 10))
+    @print("{h1.p.x} {h2.p.x}\n")
+    const u1 is boxed(makeQ(11))
+    const u2 is boxed(makeQ(-1))
+    const u3 is boxed(makeQ(12))
+    @print("{u1} {u2} {u3}\n")
+    kept is make(13, 14)
+    const other is make(15, 16)
+    @print("{kept.x} {other.x}\n")
+    var lent is make(1, 1)
+    each i in 1 to 3 { bump(^lent) }
+    @print("{lent.x}\n")
+
+    # A fixed array stores its elements inline.
+    var grid :: P[3]
+    each i in 0 to 2 { grid[i] is make(i, i + 1) }
+    @print("{grid[0].y} {grid[1].y} {grid[2].y}\n")
+
+    # Recursion: one frame each.
+    const d is depth(100)
+    @print("{d.x} {d.y}\n")
+    const x is mix(3)
+    @print("{x.i} {x.b} {x.f} {x.t} {x.k}\n")
+    @print("{big(2).i}\n")
+    # A printed struct has a descriptor.
+    @print("{makeQ(1)} {lastQ(5)}\n")
+}

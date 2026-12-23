@@ -1,6 +1,7 @@
 const std = @import("std");
 const ir = @import("../../hir/register/ir.zig");
 const layout = @import("../layout.zig");
+const structs = @import("structs.zig");
 const FunctionEmitter = @import("../function.zig").FunctionEmitter;
 const Error = @import("../function.zig").Error;
 
@@ -22,7 +23,9 @@ pub fn terminator(self: *FunctionEmitter, term: *const ir.Terminator) Error!void
             try self.eol();
         },
         .@"return" => |v| if (v) |value| {
-            try self.line("ret {s} {s}", .{ layout.doxaType(self.f.ret), self.name(value) });
+            const by_value = self.e.module.program.functions[@intFromEnum(self.id)].by_value;
+            const result = if (by_value) try structs.structWords(self, value) else self.name(value);
+            try self.line("ret {s} {s}", .{ try self.e.returnType(self.id), result });
         } else {
             try self.line("ret void", .{});
         },

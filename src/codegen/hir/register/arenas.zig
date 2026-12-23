@@ -21,6 +21,8 @@
 //!   call, which can leave a caller's own arena dead, so the pass runs to a
 //!   fixpoint over the call graph. This replaces the stack HIR's scope-elision
 //!   walk.
+//! - **Frames.** Small structs that nothing keeps then move out of their
+//!   arenas into the frame (`frame.zig`), which leaves more arenas dead.
 //! - **Values.** An instruction whose value nothing uses and that has no
 //!   effect is removed.
 //!
@@ -31,6 +33,7 @@
 const std = @import("std");
 const ir = @import("ir.zig");
 const verify = @import("verify.zig");
+const frame = @import("frame.zig");
 
 const ValueId = ir.ValueId;
 const BlockId = ir.BlockId;
@@ -52,6 +55,22 @@ pub fn run(alloc: Alloc, module: *ir.Module) Alloc.Error!void {
                 f.* = next;
                 changed = true;
             }
+            if (try removeDeadValues(alloc, f, &record)) |next| {
+                f.* = next;
+                changed = true;
+            }
+        }
+        if (try dropDeadArenas(alloc, functions, signatures, &record)) changed = true;
+    }
+
+    // Copies are refined before this only: a struct in a frame lives in no
+    // arena, so its region says nothing of how long it lasts.
+    try frame.place(alloc, &module.program, functions, signatures);
+    changed = true;
+    while (changed) {
+        changed = false;
+        for (functions, 0..) |*f, i| {
+            record.function = @enumFromInt(i);
             if (try removeDeadValues(alloc, f, &record)) |next| {
                 f.* = next;
                 changed = true;
@@ -363,6 +382,8 @@ fn isRemovable(op: ir.Op) bool {
         .array_concat,
         .array_find,
         .struct_new,
+        .frame_new,
+        .frame_copy,
         .field_get,
         .load,
         .global_load,
@@ -453,8 +474,8 @@ fn dropDeadArenas(alloc: Alloc, functions: []ir.Function, signatures: []ir.Signa
     // nothing — each member lending its arena only to the next — loses its
     // arenas together.
     const dead_caller = try alloc.alloc(bool, functions.len);
-    for (functions, dead_caller) |*f, *dead| {
-        dead.* = f.callerArena() != null and !ir.isHeapType(f.ret);
+    for (functions, signatures, dead_caller) |*f, sig, *dead| {
+        dead.* = f.callerArena() != null and (sig.by_value or !ir.isHeapType(f.ret));
     }
     const families = try alloc.alloc(Families, functions.len);
     for (functions, families) |*f, *fam| fam.* = try Families.init(alloc, f);
@@ -540,11 +561,9 @@ fn dropDeadArenas(alloc: Alloc, functions: []ir.Function, signatures: []ir.Signa
             },
             else => {},
         };
-        sig.* = .{
-            .params = try without(alloc, ir.Type, sig.params, index),
-            .roles = roles,
-            .ret = sig.ret,
-        };
+        sig.params = try without(alloc, ir.Type, sig.params, index);
+        sig.roles = roles;
+        if (sig.borrows.len != 0) sig.borrows = try without(alloc, bool, sig.borrows, index);
     }
     return any;
 }
@@ -676,13 +695,13 @@ pub const Families = struct {
 
 /// Edits to one function, applied all at once: instructions dropped or
 /// replaced, block parameters dropped, and results aliased to another value.
-const Edit = struct {
+pub const Edit = struct {
     alias: []ValueId,
     drop_inst: [][]bool,
     replace: [][]?ir.Op,
     drop_param: [][]bool,
 
-    fn init(alloc: Alloc, f: *const ir.Function) Alloc.Error!Edit {
+    pub fn init(alloc: Alloc, f: *const ir.Function) Alloc.Error!Edit {
         const alias = try alloc.alloc(ValueId, f.values.len);
         for (alias, 0..) |*a, i| a.* = @enumFromInt(i);
         const drop_inst = try alloc.alloc([]bool, f.blocks.len);
@@ -707,7 +726,7 @@ const Edit = struct {
 
     /// The function with the edits made, its values numbered densely in
     /// block order.
-    fn apply(self: *const Edit, alloc: Alloc, f: *const ir.Function) Alloc.Error!ir.Function {
+    pub fn apply(self: *const Edit, alloc: Alloc, f: *const ir.Function) Alloc.Error!ir.Function {
         const none = std.math.maxInt(u32);
         const renumber = try alloc.alloc(u32, f.values.len);
         @memset(renumber, none);

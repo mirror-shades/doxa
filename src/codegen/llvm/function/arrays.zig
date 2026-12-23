@@ -160,10 +160,15 @@ pub fn arrayGet(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, in
 /// `in_bounds` store needs no check.
 pub fn arraySet(self: *FunctionEmitter, array: ValueId, index: ValueId, value: ValueId, in_bounds: bool) Error!void {
     if (!in_bounds) try elementCheck(self, array, index);
+    try storeElement(self, array, self.name(index), value);
+}
+
+/// Store `value` as element `index` of `array`, whose buffer holds it.
+fn storeElement(self: *FunctionEmitter, array: ValueId, index: []const u8, value: ValueId) Error!void {
     const t = self.doxaOf(array);
     const fixed = t.Array.size != null;
     const element = t.Array.element.*;
-    const at = try elementPtr(self, array, self.name(index));
+    const at = try elementPtr(self, array, index);
     const v = self.name(value);
     if (fixed and element == .Array and element.Array.size != null) {
         try self.line("call void @llvm.memcpy.p0.p0.i64(ptr {s}, ptr {s}, i64 {d}, i1 false)", .{ at, v, layout.fixedBytes(&self.e.layout, element) });
@@ -176,9 +181,32 @@ pub fn arraySet(self: *FunctionEmitter, array: ValueId, index: ValueId, value: V
     }
 }
 
+/// `@push`: stored in the IR while the array's buffer has room for one more,
+/// and through the runtime when it must grow.
+pub fn arrayPush(self: *FunctionEmitter, array: ValueId, value: ValueId) Error!void {
+    const a = self.name(array);
+    const len = try arrayLen(self, a);
+    const cap_slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 2", .{a});
+    const cap = try self.tmp("load i64, ptr {s}" ++ alias.header, .{cap_slot});
+    const room = try self.tmp("icmp ult i64 {s}, {s}", .{ len, cap });
+    const store = try self.split("push.store");
+    const grow = try self.split("push.grow");
+    const done = try self.split("push.done");
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ room, store, grow });
+    try self.enter(store);
+    try storeElement(self, array, len, value);
+    const len_slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 1", .{a});
+    try self.line("store i64 {s}, ptr {s}" ++ alias.header, .{ try self.tmp("add i64 {s}, 1", .{len}), len_slot });
+    try self.line("br label %{s}", .{done});
+    try self.enter(grow);
+    try arrayGrow(self, a, len, value);
+    try self.line("br label %{s}", .{done});
+    try self.enter(done);
+}
+
 /// Append `value` at `index`, the array's length, through the runtime, which
 /// grows the array. A heap value is already in the array's arena.
-pub fn arrayAppend(self: *FunctionEmitter, array: []const u8, index: []const u8, value: ValueId) Error!void {
+fn arrayGrow(self: *FunctionEmitter, array: []const u8, index: []const u8, value: ValueId) Error!void {
     const element = self.doxaOf(value);
     const v = self.name(value);
     switch (element) {
