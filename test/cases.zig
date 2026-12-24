@@ -852,6 +852,15 @@ const shared_cases = [_]Case{
         .max_bytes_asked = 1_000_000,
     },
     .{
+        // Copied out of each of its 200 calls, the 10 KB string alone would
+        // ask for 40 MB.
+        .name = "memory: a call's result that is only returned is made once, in the caller's arena",
+        .path = "./test/misc/memory/returned_calls.doxa",
+        .expected_print = answers.expected_returned_calls_results[0..],
+        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .max_bytes_asked = 1_000_000,
+    },
+    .{
         .name = "memory: opt=0 short searches and returned string arrays survive arena reuse",
         .path = "./test/misc/memory/string_search_and_return.doxa",
         .expected_print = answers.expected_string_search_and_return_results[0..],

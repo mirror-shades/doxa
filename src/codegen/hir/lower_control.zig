@@ -222,7 +222,8 @@ pub fn returnFrom(l: *Lowering, value: ?*ast.Expr) Error!?ValueId {
         if (l.ret == .Nothing) {
             if (try l.expr(e) == null) return null;
         } else if (l.caller != null and try l.builtInPlace(e, l.ret)) {
-            // A literal is built where it is returned to: the caller's arena.
+            // A literal is built where it is returned to, the caller's arena,
+            // also as a member of the union returned.
             v = try l.placedAs(e, l.ret, l.caller.?) orelse return null;
         } else {
             v = try l.exprAs(e, l.ret) orelse return null;

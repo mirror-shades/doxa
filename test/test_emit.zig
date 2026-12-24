@@ -1056,6 +1056,58 @@ test "scope elision: a method and every caller lending it a receiver drop their 
     try testing.expect(std.mem.indexOf(u8, builder, "@doxa_scope_enter") != null);
 }
 
+// `return g(x)` makes the result in the caller's arena, and so does a literal
+// returned as a member of a union: a function that does only that opens no
+// scope, and copies nothing but the text it was lent. One that makes something
+// else as well keeps its scope and copies the result out of it.
+const returnedCallSource =
+    \\enum Kind { Other }
+    \\struct Err { public kind :: Kind, public res :: string }
+    \\zig Z {
+    \\    pub fn name(n: i64) DoxaError_Err![]const u8 {
+    \\        return if (n < 0) error.Negative else "zig";
+    \\    }
+    \\}
+    \\function text(n :: int) returns string { return "text {n}" }
+    \\function passes(n :: int) returns string { return text(n) }
+    \\function widens(n :: int) returns string | Err { return passes(n) }
+    \\function calls(n :: int) returns string | Err { return Z.name(n) }
+    \\function fails(name :: string) returns int | Err {
+    \\    if name == "" then { return 0 }
+    \\    return $Err { kind is Kind.Other, res is "{name}" }
+    \\}
+    \\function seeks(n :: int) returns string | Err {
+    \\    for i while i < 9 do i += 1 {
+    \\        if i == n then return passes(i)
+    \\    }
+    \\    return calls(n)
+    \\}
+    \\function echo(s :: string) returns string { return s }
+    \\function lends(n :: int) returns string { return echo("made {n}") }
+    \\public entry function main() {
+    \\    @print("{widens(1)} {calls(-1)} {fails("no")} {seeks(3)} {lends(2)}\\n")
+    \\}
+;
+
+test "scope elision: a function that only returns a call's result or a literal drops its scope" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, returnedCallSource, "--opt=0");
+    defer allocator.free(ir_text);
+
+    for ([_][]const u8{ "passes", "widens", "calls", "fails", "seeks" }) |name| {
+        const body = functionBody(ir_text, name) orelse return error.FunctionNotEmitted;
+        try testing.expect(std.mem.indexOf(u8, body, "@doxa_scope_enter") == null);
+        try testing.expect(std.mem.indexOf(u8, body, "@doxa_clone_doxa_value") == null);
+        const copies: usize = if (std.mem.eql(u8, name, "fails")) 1 else 0;
+        try testing.expectEqual(copies, std.mem.count(u8, body, "call void @doxa_str_clone("));
+    }
+    const lends = functionBody(ir_text, "lends") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, lends, "@doxa_scope_enter") != null);
+}
+
 // A by-value heap parameter is copied on entry only when analysis records a
 // write through it (`analysis/semantic/effects.zig`): a read-only body binds
 // the caller's value, one that writes through it, directly or by calling a
