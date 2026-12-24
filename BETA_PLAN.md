@@ -9,15 +9,23 @@ New language features go to the post-beta list. Anything unfinished must be
 finished or explicitly marked experimental/deferred and removed from beta
 promises.
 
-**Phases 0 and 2 complete, Phase 1 in progress** · Last updated 2026-12-23
+**Phase 0 complete, Phase 2 complete but for one diagnostic, Phases 1 and 3 in
+progress** · Last updated 2026-12-24
 
-- Verified cutoff: [`73956cf7c5569991f6d2458cb6493cc00fac8f94`](https://github.com/mirror-shades/doxa/commit/73956cf7c5569991f6d2458cb6493cc00fac8f94) (master, Zig 0.16.0).
+- Verified cutoff: [`d67ef634a4de7e76d6e58553ab14f2dadd98f5bb`](https://github.com/mirror-shades/doxa/commit/d67ef634a4de7e76d6e58553ab14f2dadd98f5bb) (master, Zig 0.16.0).
+- History after `39a577b0` was rewritten by 2026-12-24 to change commit emails.
+  The contents did not change. Hashes here are the new ones. CI runs from before
+  the rewrite show the old ones: the cutoff was `73956cf7`.
 - [Beta support](docs/supported-surface.md) records the frozen scope. One change
-  is approved but not started: `std.zerr` is replaced before the stdlib freeze
-  (Phase 3), which will need a new cutoff.
+  is approved and under way: `std.zerr` is replaced before the stdlib freeze
+  (Phase 3), which will need a new cutoff. The replacement is written on the
+  `error-err-bridge` branch and not merged.
 - PR #31 covered defaults, function values, shared-cache races and inline
   Zig diagnostics. PR #32 added string search and returned-array lifetime
   regressions in `test/misc/memory/`.
+- PRs #33 to #35 added `--large-array-kib` and made array and struct storage
+  faster. PR #36, still open, batches stdlib Zig builds and reuses links. All of
+  it is after the cutoff, so the next cutoff has to cover it.
 - The release rehearsal, archive checksums and installed-project smoke
   tests remain Phase 1 work.
 
@@ -202,12 +210,18 @@ Mostly verification of existing code; close gaps found in Phase 0.
       path covered). `test/test_cli.zig` now does all of this in `zig build test`,
       which CI runs on every target. Passed on all five
       in [run 50969407567](https://github.com/mirror-shades/doxa/actions/runs/50969407567).
-- [x] CI green on all five targets at `04f787fe`
+- [x] CI green on all five targets at `db81fa6b`
       ([run 50969407567](https://github.com/mirror-shades/doxa/actions/runs/50969407567)).
-      Green again with the Phase 2 changes at `3bc86bdc`
+      Green again with the Phase 2 changes at `d63cd21f`
       ([run 51252568068](https://github.com/mirror-shades/doxa/actions/runs/51252568068)).
-      The red `master` runs on 2026-12-23 are macOS arm64 jobs that never got a
+      The red `master` run on 2026-12-23 was a macOS arm64 job that never got a
       runner; every job that started passed.
+- [ ] Get `master` green again. Both runs on 2026-12-24, the latest at `7a1cb606`
+      ([run 51521930034](https://github.com/mirror-shades/doxa/actions/runs/51521930034)),
+      failed on the four targets that got a runner; macOS arm64 never did. The one
+      failing case is `nothing_array_index_fault.doxa`, which did not compile
+      because it passed `nothing` to `@print`. Fixed in `ca61fc5d` on PR #36,
+      which has yet to pass CI and merge.
 - [ ] Explain the `http_server` hang. Its compiled program timed out after 900s
       on Linux arm64 in [run 50894789475](https://github.com/mirror-shades/doxa/actions/runs/50894789475),
       in the 70-connection phase. The test's own 15s stall check never fired, so
@@ -216,7 +230,7 @@ Mostly verification of existing code; close gaps found in Phase 0.
 - [ ] Release rehearsal. The release workflow automates it, but its latest runs
       (three on 2026-12-17, before the cutoff) failed in the test jobs, so its
       archive smoke tests have never run. Rehearsed locally on Linux x64,
-      2026-12-21, as `0.5.0-beta.1` from the uncommitted tree on `07035988`.
+      2026-12-21, as `0.5.0-beta.1` from the uncommitted tree on `a31d1d52`.
       Rerun the workflow on the new cutoff:
   - [x] all five archives produced with deterministic names, each holding
         binaries for its own target
@@ -331,10 +345,10 @@ Split into three independently verifiable tracks.
     for one of another type, so they reach the checker and lowering instead
     of stopping at a syntax error. Names `std/` declares (`ZigError`) are
     public, not internals.
-  - Seeds 1 to 7 pass (2026-12-23, on `62484cdc`; 2 to 7 locally with the
+  - Seeds 1 to 7 pass (2026-12-23, on `96387c9d`; 2 to 7 locally with the
     uncommitted `nothing[]` fixes, 1 in CI), at one to two and a half minutes
     each on 4 cores. Adding a fixture reshuffles every seed. Any new hit is a
-    beta blocker.
+    beta blocker. Seed 1 passes again on `18a355b7` (2026-12-24, locally).
   - Seed 3 first reported a timeout that was no hang: the two swaps undid each
     other, and `http_server.doxa` itself takes 33 seconds to build cold, more
     beside three other jobs. The limit for one compile is now 240 seconds.
@@ -391,6 +405,8 @@ Split into three independently verifiable tracks.
       unreferenced/dead fixtures. Every fixture is now named by a test, imported
       by one, or part of the benchmark, build-script or negative corpus.
 - [x] Remaining unused/discarded warnings: explicitly deferred (see Deferred list).
+- [ ] Locate the `E1002` for a function declared twice in an imported `.zig` file.
+      It names no file or line. Found 2026-12-24; add a regression case.
 - [x] Unused warnings name an unused struct, enum or group a "type" and come
       out in source order within each scope (`test/test_cli.zig`).
 
@@ -440,6 +456,13 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [x] Check generated `docs/stdlib-api.md` against exports via `zig build test` in CI.
 - [ ] Add `error.Kind`, `error.Err` and `error.StdError`, then migrate every
       module that returns `zerr.ZigError`, with its consumers and tests.
+      Written on `error-err-bridge` (`fc900153`, `d25e1273`, `ba1ff992`), with the
+      kind table in `std/error.zig` and a JSON benchmark. No library function
+      returns `ZigError` there. `zig build test` passed on Linux x64 at `fe90f9b1`,
+      2026-12-24. Left to do:
+  - [ ] merge PR #36, then rebase; the two conflict in `src/inline_zig/compiler.zig`
+  - [ ] check each module against the acceptance checks in the migration plan
+  - [ ] pass CI on all five targets and merge
 - [ ] Remove `std.zerr`, its generator and its build steps. Update README,
       [beta support](docs/supported-surface.md) and the stdlib docs.
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
