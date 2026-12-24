@@ -18,14 +18,14 @@ progress** · Last updated 2026-12-24
   the rewrite show the old ones: the cutoff was `73956cf7`.
 - [Beta support](docs/supported-surface.md) records the frozen scope. One change
   is approved and under way: `std.zerr` is replaced before the stdlib freeze
-  (Phase 3), which will need a new cutoff. The replacement is written on the
-  `error-err-bridge` branch and not merged.
+  (Phase 3), which will need a new cutoff. PR #37 merged the replacement on
+  2026-12-24. Removing `std.zerr` itself has not started.
 - PR #31 covered defaults, function values, shared-cache races and inline
   Zig diagnostics. PR #32 added string search and returned-array lifetime
   regressions in `test/misc/memory/`.
 - PRs #33 to #35 added `--large-array-kib` and made array and struct storage
   faster. PR #36, still open, batches stdlib Zig builds and reuses links. All of
-  it is after the cutoff, so the next cutoff has to cover it.
+  it, and PR #37, is after the cutoff, so the next cutoff has to cover it.
 - The release rehearsal, archive checksums and installed-project smoke
   tests remain Phase 1 work.
 
@@ -36,7 +36,7 @@ progress** · Last updated 2026-12-24
 | Surface | Beta decision |
 | --- | --- |
 | Language | Freeze current scalar/composite types, arrays/storage kinds, structs/methods, unions, groups, alias parameters, loops/control flow, modules, inline Zig, stdlib (after the error migration below), LSP subset. No new features. |
-| `std.tui` | **Experimental/deferred**: headless sessions under pipes only. A real terminal returns `ZigError.Unsupported`, becoming `error.Err` with `Kind.Unsupported` in the Phase 3 error migration; POSIX/Windows terminal backends are post-beta. Do not advertise terminal UI as supported. |
+| `std.tui` | **Experimental/deferred**: headless sessions under pipes only. A real terminal returns `error.Err` with `Kind.Unsupported`; POSIX/Windows terminal backends are post-beta. Do not advertise terminal UI as supported. |
 | Uninitialized struct/group declarations | A struct defaults to its fields' defaults; a fixed array, or an array field written with a length, to that many defaulted elements; a union to its first type. Enums and groups, and anything whose default would hold one, are **rejected** with `E1030`. A struct whose default would hold itself is rejected with `E2034`. An array field written with a length is a fixed array, as a variable is: its elements may change, its length may not (`E6018`). (Changed 2026-12-18; was: reject every uninitialized struct.) |
 | Discarded-value / unused-variable warnings | Unused variables, functions and parameters warn (`W2006`–`W2008`). Warnings for a value discarded in an `if`/`as` block, and for an `as` binding unused because both branches return, are **deferred** to post-beta. (Corrected 2026-12-21; the general unused warnings already existed.) |
 | Inline Zig | Freeze the matrix documented in `docs/zig.md`; unsupported signatures/forms must produce located compile errors, never `NotImplemented`. |
@@ -220,8 +220,8 @@ Mostly verification of existing code; close gaps found in Phase 0.
       ([run 51521930034](https://github.com/mirror-shades/doxa/actions/runs/51521930034)),
       failed on the four targets that got a runner; macOS arm64 never did. The one
       failing case is `nothing_array_index_fault.doxa`, which did not compile
-      because it passed `nothing` to `@print`. Fixed in `ca61fc5d` on PR #36,
-      which has yet to pass CI and merge.
+      because it passed `nothing` to `@print`. PR #37 merged the fix
+      (`fe90f9b1`); `master` has yet to pass CI with it.
 - [ ] Explain the `http_server` hang. Its compiled program timed out after 900s
       on Linux arm64 in [run 50894789475](https://github.com/mirror-shades/doxa/actions/runs/50894789475),
       in the 70-connection phase. The test's own 15s stall check never fired, so
@@ -456,13 +456,14 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [x] Check generated `docs/stdlib-api.md` against exports via `zig build test` in CI.
 - [ ] Add `error.Kind`, `error.Err` and `error.StdError`, then migrate every
       module that returns `zerr.ZigError`, with its consumers and tests.
-      Written on `error-err-bridge` (`fc900153`, `d25e1273`, `ba1ff992`), with the
-      kind table in `std/error.zig` and a JSON benchmark. No library function
-      returns `ZigError` there. `zig build test` passed on Linux x64 at `fe90f9b1`,
+      Merged in PR #37 (`fc900153`, `d25e1273`, `ba1ff992`), with the kind table
+      in `std/error.zig` and a JSON benchmark. No library function returns
+      `ZigError` any more. `zig build test` passed on Linux x64 at `fe90f9b1`,
       2026-12-24. Left to do:
-  - [ ] merge PR #36, then rebase; the two conflict in `src/inline_zig/compiler.zig`
   - [ ] check each module against the acceptance checks in the migration plan
-  - [ ] pass CI on all five targets and merge
+  - [ ] pass CI on all five targets
+  - [ ] merge PR #36 with its fix for batches: library wrappers now share
+        `std/error.zig`, which Zig refused as the root of two modules (`08b70280`)
 - [ ] Remove `std.zerr`, its generator and its build steps. Update README,
       [beta support](docs/supported-surface.md) and the stdlib docs.
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
