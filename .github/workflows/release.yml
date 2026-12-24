@@ -112,5 +112,5 @@ jobs:
           fi
           gh release create "$tag" --verify-tag --title "Doxa $tag" \
             --generate-notes "${flags[@]}" \
-            --notes 'Extract the entire archive and add its bin directory to PATH. Zig is included. Verify downloads with SHA256SUMS.' \
+            --notes 'Extract the entire archive into a new directory, not over an older version, and add its bin directory to PATH. Zig is included. Verify downloads with SHA256SUMS.' \
             SHA256SUMS doxa-*.tar.gz doxa-*.zip

@@ -25,15 +25,14 @@ const platforms = [_]Platform{
     .{ .name = "windows-x64", .query = .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu } },
 };
 
-/// Both local installs and release trees must match src/install.zig. Return
-/// the extraction step so the zerr tools can depend on just the bundled Zig.
+/// Both local installs and release trees must match src/install.zig.
 fn installDoxa(
     b: *std.Build,
     step: *std.Build.Step,
     exe: *std.Build.Step.Compile,
     archive_tool: *std.Build.Step.Compile,
     subdir: []const u8,
-) ?*std.Build.Step {
+) void {
     const prefix: std.Build.InstallDir = if (subdir.len == 0) .prefix else .{ .custom = subdir };
     const bin: std.Build.InstallDir = if (subdir.len == 0) .bin else .{ .custom = b.pathJoin(&.{ subdir, "bin" }) };
     const binary = b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = bin } });
@@ -44,6 +43,7 @@ fn installDoxa(
         .install_subdir = "lib/std",
     });
     step.dependOn(&lib.step);
+    step.dependOn(&Prune.create(b, "std", b.getInstallPath(prefix, "lib/std")).step);
     const runtime = b.addInstallDirectory(.{
         .source_dir = b.path("src/runtime"),
         .install_dir = prefix,
@@ -61,10 +61,55 @@ fn installDoxa(
         unpack.addFileArg(platform.zigArchive(b));
         unpack.addArg(b.getInstallPath(prefix, "lib"));
         step.dependOn(&unpack.step);
-        return &unpack.step;
     }
-    return null;
 }
+
+/// Deletes what an earlier install left in `installed` and `source` no longer
+/// has. Zig's install step only adds and overwrites, and a module left behind
+/// could still be imported. What `source` still has is not touched, so a
+/// compile running meanwhile never finds the library missing.
+const Prune = struct {
+    step: std.Build.Step,
+    source: []const u8,
+    installed: []const u8,
+
+    fn create(b: *std.Build, source: []const u8, installed: []const u8) *Prune {
+        const prune = b.allocator.create(Prune) catch @panic("OOM");
+        prune.* = .{
+            .step = .init(.{ .id = .custom, .name = b.fmt("prune {s}", .{installed}), .owner = b, .makeFn = make }),
+            .source = source,
+            .installed = installed,
+        };
+        return prune;
+    }
+
+    fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
+        const prune: *Prune = @fieldParentPtr("step", step);
+        const b = step.owner;
+        const io = b.graph.io;
+        var arena_state: std.heap.ArenaAllocator = .init(options.gpa);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+
+        var source = try b.build_root.handle.openDir(io, prune.source, .{});
+        defer source.close(io);
+        var installed = std.Io.Dir.cwd().openDir(io, prune.installed, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        };
+        defer installed.close(io);
+
+        var stale: std.ArrayList([]const u8) = .empty;
+        var walker = try installed.walk(arena);
+        while (try walker.next(io)) |entry| {
+            source.access(io, entry.path, .{}) catch |err| switch (err) {
+                error.FileNotFound => try stale.append(arena, try arena.dupe(u8, entry.path)),
+                else => return err,
+            };
+        }
+        for (stale.items) |path| try installed.deleteTree(io, path);
+    }
+};
 
 /// Runs a test executable directly in terminal mode rather than through Zig's
 /// test-server protocol. Zig 0.16.0's build runner leaves the failed command
@@ -135,8 +180,7 @@ pub fn build(b: *std.Build) void {
     });
 
     exe.root_module.addOptions("build_options", options);
-    const host_unpack = installDoxa(b, b.getInstallStep(), exe, archive_tool, "");
-    var check_zerr_step: ?*std.Build.Step = null;
+    installDoxa(b, b.getInstallStep(), exe, archive_tool, "");
 
     const run_exe_name = if (target.result.os.tag == .windows) "doxa.exe" else "doxa";
     const run_doxa_path = b.getInstallPath(.bin, run_exe_name);
@@ -184,7 +228,7 @@ pub fn build(b: *std.Build) void {
         });
         release_exe.root_module.addOptions("build_options", options);
         const name = b.fmt("doxa-{s}-{s}", .{ version, platform.name });
-        _ = installDoxa(b, release_step, release_exe, archive_tool, name) orelse unreachable;
+        installDoxa(b, release_step, release_exe, archive_tool, name);
         compress_cmd.addArg(name);
     }
 
@@ -214,41 +258,6 @@ pub fn build(b: *std.Build) void {
     check_docs.has_side_effects = true;
     const check_docs_step = b.step("check docs", "Verify docs/stdlib-api.md matches std/");
     check_docs_step.dependOn(&check_docs.step);
-
-    // Regenerate `std/zerr/zerr.doxa` from the bundled Zig's error names. The
-    // names can only come from a source scan (`@typeInfo(anyerror).error_set`
-    // is null), so this is a build tool, not compiler knowledge. The generated
-    // enum is committed; `check zerr` runs on every test.
-    if (host_unpack) |unpack| {
-        const zerr_tool = b.addExecutable(.{
-            .name = "gen_zerr",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("scripts/gen_zerr.zig"),
-                .target = host_target,
-                .optimize = .ReleaseSafe,
-            }),
-        });
-        const zerr_std_dir = b.getInstallPath(.prefix, "lib/zig/lib/std");
-
-        const gen_zerr = b.addRunArtifact(zerr_tool);
-        gen_zerr.setCwd(b.path("."));
-        gen_zerr.addArg(zerr_std_dir);
-        gen_zerr.addArg("std/zerr/zerr.doxa");
-        gen_zerr.has_side_effects = true;
-        gen_zerr.step.dependOn(unpack);
-        const zerr_step = b.step("zerr", "Regenerate std/zerr/zerr.doxa from the bundled Zig");
-        zerr_step.dependOn(&gen_zerr.step);
-
-        const check_zerr = b.addRunArtifact(zerr_tool);
-        check_zerr.setCwd(b.path("."));
-        check_zerr.addArg(zerr_std_dir);
-        check_zerr.addArg("std/zerr/zerr.doxa");
-        check_zerr.addArg("--check");
-        check_zerr.has_side_effects = true;
-        check_zerr.step.dependOn(unpack);
-        check_zerr_step = b.step("check zerr", "Verify std/zerr/zerr.doxa matches the bundled Zig");
-        check_zerr_step.?.dependOn(&check_zerr.step);
-    }
 
     const answers_module = b.createModule(.{
         .root_source_file = b.path("test/answers.zig"),
@@ -372,7 +381,6 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&TypeAuthority.create(b).step);
     test_step.dependOn(&ArenaBytes.create(b).step);
     test_step.dependOn(&StdResults.create(b).step);
-    if (check_zerr_step) |step| test_step.dependOn(step);
     test_step.dependOn(check_docs_step);
     if (can_run_target) {
         test_step.dependOn(&run_unit_tests.step);

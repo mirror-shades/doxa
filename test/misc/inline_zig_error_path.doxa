@@ -1,0 +1,38 @@
+# A fallible Zig block can name another module's enum by its path. The enum it
+# returns matches by variant, and widens into a group that holds it.
+import error from @std()
+
+zig Fail {
+    pub fn f(x: i64) @"DoxaError_error.Method"!i64 {
+        if (x == 0) return error.OutOfBounds;
+        return x;
+    }
+}
+
+function g(x :: int) returns int | error.StdError {
+    if x < 0 then return error.Err.new(error.Kind.InvalidInput, "negative")
+    const r is Fail.f(x)
+    return r
+}
+
+function show(v :: int | error.StdError) {
+    v as int then @print("ok {v}\n") else {
+        match v {
+            error.Method then @print("method {v}\n"),
+            error.Err then @print("library {v.res}\n"),
+        }
+    }
+}
+
+entry function main() {
+    const bad is Fail.f(0)
+    bad as int then @print("unexpected\n") else {
+        match bad {
+            error.Method.OutOfBounds then @print("out of bounds\n"),
+            else @print("other\n"),
+        }
+    }
+    show(g(3))
+    show(g(0))
+    show(g(-1))
+}

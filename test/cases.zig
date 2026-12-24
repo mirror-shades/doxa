@@ -1213,21 +1213,6 @@ const shared_cases = [_]Case{
         },
     },
     .{
-        .name = "the generated ZigError enum is an ordinary std enum",
-        .path = "./test/misc/zerr_enum.doxa",
-        .expected_print = &[_]print_result{
-            .{ .value = ".AccessDenied" },
-        },
-    },
-    .{
-        .name = "a fallible Zig block returns the generated ZigError enum",
-        .path = "./test/misc/zerr_bridge.doxa",
-        .expected_print = &[_]print_result{
-            .{ .value = "ok 7" },
-            .{ .value = "denied" },
-        },
-    },
-    .{
         .name = "std.process returns the exit status and the captured output",
         .path = "./test/misc/process_results.doxa",
         .expected_print = &[_]print_result{
@@ -1312,12 +1297,13 @@ const shared_cases = [_]Case{
         },
     },
     .{
-        .name = "StdError groups ZigError and Method",
-        .path = "./test/misc/zerr_std_error.doxa",
+        .name = "a fallible Zig block returns another module's enum, which widens into a group",
+        .path = "./test/misc/inline_zig_error_path.doxa",
         .expected_print = &[_]print_result{
+            .{ .value = "out of bounds" },
             .{ .value = "ok 3" },
-            .{ .value = "zig .AccessDenied" },
-            .{ .value = "method .Overflow" },
+            .{ .value = "method .OutOfBounds" },
+            .{ .value = "library negative" },
         },
     },
     .{
@@ -3992,6 +3978,13 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E2031",
         .expect_stderr = "nesting_too_deep_error.doxa:3:268: Nesting depth exceeds 256",
+    },
+    .{
+        .name = "importing a module std does not have is rejected",
+        .path = "./test/syntax/std_module_removed_error.doxa",
+        .mode = .reject,
+        .expect_error = "E7005",
+        .expect_stderr = "std_module_removed_error.doxa:1:8: Module 'std//std.doxa' has no public declaration 'zerr'",
     },
     .{
         .name = "a chain of operations past the limit is rejected",

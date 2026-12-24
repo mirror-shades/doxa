@@ -1,0 +1,3 @@
+import zerr from @std()
+
+@print("{zerr.ZigError.AccessDenied}\n")

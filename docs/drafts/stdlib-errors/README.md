@@ -5,9 +5,9 @@ and leaves recovery to the Zig author. The enums below are an earlier
 alternative, kept here for comparison.
 
 [errors.doxa](errors.doxa) proposes eight enums for the eight modules that
-currently expose `zerr.ZigError`. The proposed `error.StdError` group also
-accepts the existing `error.Method` intrinsic failures. The [current standard
-library](../../stdlib.md) still uses `zerr.ZigError`.
+exposed `zerr.ZigError` when this was written. The proposed `error.StdError`
+group also accepts the existing `error.Method` intrinsic failures. The [current
+standard library](../../stdlib.md) returns `error.Err` instead.
 
 A caller should be able to decide what to do from the Doxa error alone.
 For example, a missing configuration file might justify creating defaults.
