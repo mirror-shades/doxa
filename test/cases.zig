@@ -2717,6 +2717,20 @@ const rejected_cases = [_]Case{
         .expect_stderr = "has no public declaration 'pointer'",
     },
     .{
+        .name = "a function declared twice in an imported Zig file is reported at the second",
+        .path = "./test/syntax/zig_file_duplicate_function_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1002",
+        .expect_stderr = "zig_file_duplicate_function.zig:6:8: Duplicate zig function 'half' in 'zig_file_duplicate_function'",
+    },
+    .{
+        .name = "a function declared twice in a zig block is reported at the second",
+        .path = "./test/syntax/zig_duplicate_function_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1002",
+        .expect_stderr = "zig_duplicate_function_error.doxa:6:12: Duplicate zig function 'half' in 'Halves'",
+    },
+    .{
         .name = "an imported Zig file cannot name a Doxa error set",
         .path = "./test/syntax/zig_file_error_set_error.doxa",
         .mode = .reject,

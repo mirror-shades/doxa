@@ -386,13 +386,22 @@ pub const ModuleLoader = struct {
     }
 
     fn collectZigFunctions(self: *ModuleLoader, record: *ModuleRecord, sigs: []ast.ZigFnSig, span: ?ast.SourceSpan) ErrorList!void {
-        for (sigs) |*sig| {
-            if (record.bindings.contains(sig.name)) {
-                self.reporter.reportCompileError(
-                    if (span) |s| s.location else null,
+        const zig = &record.zig.?;
+        for (sigs, 0..) |*sig, i| {
+            for (sigs[0..i]) |*previous| {
+                if (!std.mem.eql(u8, previous.name, sig.name)) continue;
+                const related = [_]reporting.RelatedInformation{.{
+                    .message = "previous declaration here",
+                    .location = inline_zig.locate(zig.origin, zig.source, previous.name_at, previous.name.len),
+                }};
+                self.reporter.reportWithRelated(
+                    .CompileTime,
+                    .Error,
+                    inline_zig.locate(zig.origin, zig.source, sig.name_at, sig.name.len),
                     ErrorCode.DUPLICATE_VARIABLE,
+                    &related,
                     "Duplicate zig function '{s}' in '{s}'",
-                    .{ sig.name, record.zig.?.name },
+                    .{ sig.name, zig.name },
                 );
                 return error.DuplicateVariableName;
             }

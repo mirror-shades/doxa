@@ -1022,6 +1022,8 @@ pub const TypeInfo = struct {
 
 pub const ZigFnSig = struct {
     name: []const u8,
+    /// Where `name` begins in the Zig source.
+    name_at: usize,
     param_types: []TypeInfo,
     return_type: TypeInfo,
 };
