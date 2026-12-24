@@ -12,7 +12,7 @@ const server_mod = @import("server.zig");
 const transport = @import("transport.zig");
 
 const JsonValue = std.json.Value;
-const HARNESS_MAX_FILE_BYTES: usize = constants.MAX_LSP_FILE_BYTES;
+const harness_max_file_bytes: usize = constants.MAX_LSP_FILE_BYTES;
 
 pub const DebugHarnessOptions = struct {
     reporter_options: ReporterOptions,
@@ -29,7 +29,7 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, options: DebugHarnessOption
     defer reporter.deinit();
 
     const file_uri = try reporter.ensureFileUri(io, options.script_path);
-    const document_text = try readFileAlloc(io, allocator, options.script_path, HARNESS_MAX_FILE_BYTES);
+    const document_text = try readFileAlloc(io, allocator, options.script_path, harness_max_file_bytes);
     defer allocator.free(document_text);
 
     var sink = transport.CaptureSink.init(allocator);

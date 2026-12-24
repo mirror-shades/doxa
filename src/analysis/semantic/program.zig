@@ -2,20 +2,22 @@
 
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
-const Memory = @import("../../utils/memory.zig");
-const Scope = Memory.Scope;
-const Variable = Memory.Variable;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
-const helpers = @import("helpers.zig");
+const memory = @import("../../utils/memory.zig");
+const Scope = memory.Scope;
+const Variable = memory.Variable;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
+const completeness = @import("types/completeness.zig");
+const enum_context = @import("types/enum_context.zig");
+const registration = @import("types/registration.zig");
 const names = @import("names.zig");
 const graph_mod = @import("../../module/graph.zig");
 const ModuleRecord = graph_mod.ModuleRecord;
 const ModuleId = graph_mod.ModuleId;
 const effects = @import("effects.zig");
 const borrows = @import("borrows.zig");
-const Types = @import("../../types/types.zig");
+const types = @import("../../types/types.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const Enclosing = SemanticAnalyzer.Enclosing;
 const Returning = SemanticAnalyzer.Returning;
@@ -138,7 +140,7 @@ pub fn finalizeLinkIdentities(self: *SemanticAnalyzer) !void {
     try self.struct_table.assignKeys(self.graph);
     try self.enum_table.assignKeys(self.graph);
     try self.group_table.assignKeys(self.graph);
-    try helpers.lowerStructFieldTypes(self);
+    try registration.lowerStructFieldTypes(self);
 }
 
 /// Register `id`'s declarations in its module scope (collecting its
@@ -203,8 +205,8 @@ pub fn reportIncompleteTypes(self: *SemanticAnalyzer, start: usize) void {
     defer self.incomplete.clearRetainingCapacity();
     if (self.reporter.firstErrorSince(start) != null) return;
     for (self.incomplete.items) |expr| {
-        const location = helpers.getLocationFromBase(expr.base);
-        const issue = helpers.incompleteness(self.type_cache.get(expr.base.id).?);
+        const location = expr.base.location();
+        const issue = completeness.incompleteness(self.type_cache.get(expr.base.id).?);
         switch (issue) {
             .complete => continue,
             .fixed_row, .fixed_member => self.reporter.reportCompileError(location, ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{issue.storageError().?}),
@@ -229,7 +231,7 @@ pub fn reportIncompleteTypes(self: *SemanticAnalyzer, start: usize) void {
 pub fn reportUntypedVariants(self: *SemanticAnalyzer) void {
     defer self.bare_variants.clearRetainingCapacity();
     for (self.bare_variants.items) |expr| {
-        if (!helpers.isUntypedVariant(self.type_cache.get(expr.base.id).?)) continue;
+        if (!enum_context.isUntypedVariant(self.type_cache.get(expr.base.id).?)) continue;
         const variant = expr.data.EnumMember;
         self.reporter.reportCompileError(
             ast.SourceSpan.fromToken(variant).location,

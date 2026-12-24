@@ -2,7 +2,7 @@
 
 const std = @import("std");
 const stdlib = @import("../stdlib/catalog.zig");
-const InternalMethods = @import("internal_methods.zig");
+const internal_methods = @import("internal_methods.zig");
 const model = @import("model.zig");
 const render = @import("render.zig");
 const text = @import("text.zig");
@@ -20,19 +20,19 @@ pub fn buildHoverPayload(env: model.FeatureContext, id: model.JsonValue, params:
     if (text.extractDocumentContext(env, params)) |ctx| {
         if (text.findMethodRange(ctx.text, ctx.offset)) |method_range| {
             const name = ctx.text[method_range.start..method_range.end];
-            if (InternalMethods.find(name)) |info| {
+            if (internal_methods.find(name)) |info| {
                 const start_pos = text.offsetToPosition(ctx.text, method_range.start);
                 const end_pos = text.offsetToPosition(ctx.text, method_range.end);
 
                 var markdown = std.Io.Writer.Allocating.init(env.allocator);
                 defer markdown.deinit();
                 const md = &markdown.writer;
-                const sig = try InternalMethods.signature(env.allocator, info);
+                const sig = try internal_methods.signature(env.allocator, info);
                 defer env.allocator.free(sig);
                 try md.writeAll("```doxa\n");
                 try md.writeAll(sig);
                 try md.writeAll("\n```");
-                const prose = InternalMethods.documentation(info);
+                const prose = internal_methods.documentation(info);
                 if (prose.len > 0) {
                     try md.writeAll("\n\n");
                     try md.writeAll(prose);

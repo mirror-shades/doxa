@@ -1,5 +1,5 @@
 //! Arena refinement over the register HIR, run between generation and
-//! verification (`plan/register-hir.md`, "Arenas"). The generator places
+//! verification (`docs/architecture.md`, "Arenas"). The generator places
 //! every heap value that may cross into a longer-lived home with a `rehome`;
 //! this pass decides what a static region already settles, and drops the
 //! arenas nothing allocates in:
@@ -41,7 +41,12 @@ const ValueId = ir.ValueId;
 const BlockId = ir.BlockId;
 const Alloc = std.mem.Allocator;
 
-pub fn run(alloc: Alloc, module: *ir.Module) Alloc.Error!void {
+/// Rebuilt functions and recorded decisions live in `alloc`. Analysis facts
+/// and edit plans can be discarded after each function or whole-module pass.
+pub fn run(alloc: Alloc, backing: Alloc, module: *ir.Module) Alloc.Error!void {
+    var arena = std.heap.ArenaAllocator.init(backing);
+    defer arena.deinit();
+    const scratch = arena.allocator();
     const functions = try alloc.dupe(ir.Function, module.functions);
     const signatures = try alloc.dupe(ir.Signature, module.program.functions);
     module.functions = functions;
@@ -52,17 +57,19 @@ pub fn run(alloc: Alloc, module: *ir.Module) Alloc.Error!void {
     while (changed) {
         changed = false;
         for (functions, 0..) |*f, i| {
+            defer _ = arena.reset(.retain_capacity);
             record.function = @enumFromInt(i);
-            if (try refineCopies(alloc, &module.program, f, &record)) |next| {
+            if (try refineCopies(alloc, scratch, &module.program, f, &record)) |next| {
                 f.* = next;
                 changed = true;
             }
-            if (try removeDeadValues(alloc, f, &record)) |next| {
+            if (try removeDeadValues(alloc, scratch, f, &record)) |next| {
                 f.* = next;
                 changed = true;
             }
         }
-        if (try dropDeadArenas(alloc, functions, signatures, &record)) changed = true;
+        if (try dropDeadArenas(alloc, scratch, functions, signatures, &record)) changed = true;
+        _ = arena.reset(.retain_capacity);
     }
 
     // Copies are refined before this only: a struct in a frame lives in no
@@ -72,13 +79,15 @@ pub fn run(alloc: Alloc, module: *ir.Module) Alloc.Error!void {
     while (changed) {
         changed = false;
         for (functions, 0..) |*f, i| {
+            defer _ = arena.reset(.retain_capacity);
             record.function = @enumFromInt(i);
-            if (try removeDeadValues(alloc, f, &record)) |next| {
+            if (try removeDeadValues(alloc, scratch, f, &record)) |next| {
                 f.* = next;
                 changed = true;
             }
         }
-        if (try dropDeadArenas(alloc, functions, signatures, &record)) changed = true;
+        if (try dropDeadArenas(alloc, scratch, functions, signatures, &record)) changed = true;
+        _ = arena.reset(.retain_capacity);
     }
     module.arena_decisions = .{
         .removed_copies = record.copies.items,
@@ -174,10 +183,10 @@ fn opening(f: *const ir.Function, arena: ValueId) ?@FieldType(ir.Op, "scope_ente
 
 // ── Copies ──
 
-fn refineCopies(alloc: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record) Alloc.Error!?ir.Function {
+fn refineCopies(alloc: Alloc, scratch: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record) Alloc.Error!?ir.Function {
     // A function that does not verify is left for the verifier to report.
-    const facts = try verify.facts(alloc, program, f) orelse return null;
-    var edit = try Edit.init(alloc, f);
+    const facts = try verify.facts(scratch, program, f) orelse return null;
+    var edit = try Edit.init(scratch, f);
     var any = false;
     for (f.blocks, 0..) |block, b| {
         for (block.insts, 0..) |inst, i| {
@@ -224,8 +233,8 @@ fn refineCopies(alloc: Alloc, program: *const ir.Program, f: *const ir.Function,
             }
         }
     }
-    if (!any) return try placeReturnedStrings(alloc, program, f, record, &edit) orelse
-        try placeReturnedCalls(alloc, program, f, record);
+    if (!any) return try placeReturnedStrings(alloc, scratch, program, f, record, &edit) orelse
+        try placeReturnedCalls(alloc, scratch, program, f, record);
     return try edit.apply(alloc, f);
 }
 
@@ -233,7 +242,7 @@ fn refineCopies(alloc: Alloc, program: *const ir.Program, f: *const ir.Function,
 /// fresh array in the entry block, built in place and returned on every normal
 /// exit. In particular, moving allocations out of a loop could keep every
 /// discarded iteration alive in the caller.
-fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record, edit: *Edit) Alloc.Error!?ir.Function {
+fn placeReturnedStrings(alloc: Alloc, scratch: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record, edit: *Edit) Alloc.Error!?ir.Function {
     if (f.ret != .Array or f.ret.Array.size != null or f.ret.Array.element.* != .String) return null;
     const caller = f.params()[f.callerArena() orelse return null];
     var result: ?ValueId = null;
@@ -267,7 +276,7 @@ fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.F
             if (id == operand) return error.Escapes;
         }
     };
-    const writes = try alloc.alloc(std.ArrayListUnmanaged(ValueId), f.slots.len);
+    const writes = try scratch.alloc(std.ArrayListUnmanaged(ValueId), f.slots.len);
     @memset(writes, .empty);
     var work: std.ArrayListUnmanaged(ValueId) = .empty;
     for (f.blocks) |block| {
@@ -277,15 +286,15 @@ fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.F
             switch (inst.op) {
                 .debug_value, .array_len => continue,
                 .array_push => |p| if (p.array == array) {
-                    try work.append(alloc, p.value);
+                    try work.append(scratch, p.value);
                     continue;
                 },
                 .array_set => |s| if (s.array == array) {
-                    try work.append(alloc, s.value);
+                    try work.append(scratch, s.value);
                     continue;
                 },
                 .str_set => |s| if (localSlot(f, s.buffer)) |slot| {
-                    try writes[slot].append(alloc, s.value);
+                    try writes[slot].append(scratch, s.value);
                 },
                 else => {},
             }
@@ -299,7 +308,7 @@ fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.F
     // loan or local allocation that cannot meet the requirement keeps the
     // original deep copy.
     const slots = try alloc.dupe(ir.SlotInfo, f.slots);
-    const seen = try alloc.alloc(bool, f.values.len);
+    const seen = try scratch.alloc(bool, f.values.len);
     @memset(seen, false);
     while (work.pop()) |v| {
         const i = @intFromEnum(v);
@@ -308,12 +317,12 @@ fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.F
         const d = f.values[i].def;
         if (d != .inst) continue;
         switch (f.blocks[@intFromEnum(d.inst.block)].insts[d.inst.index].op) {
-            .str_substring => |s| try work.append(alloc, s.string),
-            .str_char => |s| try work.append(alloc, s.string),
+            .str_substring => |s| try work.append(scratch, s.string),
+            .str_char => |s| try work.append(scratch, s.string),
             .str_view => |s| if (localSlot(f, s.buffer)) |slot| {
                 if (slots[slot].arena == caller) continue;
                 slots[slot].arena = caller;
-                try work.appendSlice(alloc, writes[slot].items);
+                try work.appendSlice(scratch, writes[slot].items);
             },
             else => {},
         }
@@ -325,7 +334,7 @@ fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.F
     var candidate = f.*;
     candidate.slots = slots;
     const placed = try edit.apply(alloc, &candidate);
-    if (try verify.verify(alloc, program, &placed) != null) return null;
+    if (try verify.verify(scratch, program, &placed) != null) return null;
     try record.copy(f, copy, .outlives);
     return placed;
 }
@@ -334,9 +343,9 @@ fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.F
 /// function's own `@caller`, so the result needs no copy out of an arena
 /// opened here. A callee's `@caller` is the innermost open arena, so this holds
 /// only if every arena opened here is then dead (`dropDeadArenas`).
-fn placeReturnedCalls(alloc: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record) Alloc.Error!?ir.Function {
+fn placeReturnedCalls(alloc: Alloc, scratch: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record) Alloc.Error!?ir.Function {
     const caller = f.params()[f.callerArena() orelse return null];
-    var edit = try Edit.init(alloc, f);
+    var edit = try Edit.init(scratch, f);
     var copies: std.ArrayListUnmanaged(ir.Inst) = .empty;
     var reads: ?[]const u32 = null;
     for (f.blocks, 0..) |block, b| {
@@ -345,7 +354,7 @@ fn placeReturnedCalls(alloc: Alloc, program: *const ir.Program, f: *const ir.Fun
         const copy_at = definedIn(f, returned, b) orelse continue;
         const copy = block.insts[copy_at];
         if (copy.op != .clone or copy.op.clone.arena != caller) continue;
-        if (reads == null) reads = try readCounts(alloc, f);
+        if (reads == null) reads = try readCounts(scratch, f);
         // The call is in this block, so it runs only to return: none of its
         // results is left behind in the caller.
         var result = copy.op.clone.operand;
@@ -360,14 +369,14 @@ fn placeReturnedCalls(alloc: Alloc, program: *const ir.Program, f: *const ir.Fun
         edit.replace[b][at] = try lendingCaller(alloc, program, block.insts[at].op, caller) orelse continue;
         edit.alias[@intFromEnum(returned)] = copy.op.clone.operand;
         edit.drop_inst[b][copy_at] = true;
-        try copies.append(alloc, copy);
+        try copies.append(scratch, copy);
     }
     if (copies.items.len == 0) return null;
 
     const placed = try edit.apply(alloc, f);
-    const none_dead = try alloc.alloc(bool, program.functions.len);
+    const none_dead = try scratch.alloc(bool, program.functions.len);
     @memset(none_dead, false);
-    var families = try Families.init(alloc, &placed);
+    var families = try Families.init(scratch, &placed);
     families.markUsed(&placed, none_dead, program.functions);
     for (placed.blocks) |block| for (block.insts) |inst| {
         if (inst.op == .scope_enter and families.used[families.of(inst.result.?)]) return null;
@@ -488,9 +497,9 @@ fn isRemovable(op: ir.Op) bool {
     };
 }
 
-fn removeDeadValues(alloc: Alloc, f: *const ir.Function, record: *Record) Alloc.Error!?ir.Function {
-    const used = try alloc.alloc(bool, f.values.len);
-    var edit = try Edit.init(alloc, f);
+fn removeDeadValues(alloc: Alloc, scratch: Alloc, f: *const ir.Function, record: *Record) Alloc.Error!?ir.Function {
+    const used = try scratch.alloc(bool, f.values.len);
+    var edit = try Edit.init(scratch, f);
     var any = false;
     var changed = true;
     while (changed) {
@@ -560,18 +569,18 @@ fn markUses(f: *const ir.Function, used: []bool, edit: *const Edit) Alloc.Error!
 
 // ── Arenas ──
 
-fn dropDeadArenas(alloc: Alloc, functions: []ir.Function, signatures: []ir.Signature, record: *Record) Alloc.Error!bool {
+fn dropDeadArenas(alloc: Alloc, scratch: Alloc, functions: []ir.Function, signatures: []ir.Signature, record: *Record) Alloc.Error!bool {
     // Which callees' `@caller` is dead: the greatest fixpoint. Every
     // candidate starts dead and is revived when its arena is used even with
     // the other dead ones dropped, so a recursive cycle that allocates
     // nothing — each member lending its arena only to the next — loses its
     // arenas together.
-    const dead_caller = try alloc.alloc(bool, functions.len);
+    const dead_caller = try scratch.alloc(bool, functions.len);
     for (functions, signatures, dead_caller) |*f, sig, *dead| {
         dead.* = f.callerArena() != null and (sig.by_value or !ir.isHeapType(f.ret));
     }
-    const families = try alloc.alloc(Families, functions.len);
-    for (functions, families) |*f, *fam| fam.* = try Families.init(alloc, f);
+    const families = try scratch.alloc(Families, functions.len);
+    for (functions, families) |*f, *fam| fam.* = try Families.init(scratch, f);
     var changed = true;
     while (changed) {
         changed = false;
@@ -587,7 +596,7 @@ fn dropDeadArenas(alloc: Alloc, functions: []ir.Function, signatures: []ir.Signa
     var any = false;
     for (functions, families, 0..) |*f, *fam, i| {
         fam.markUsed(f, dead_caller, signatures);
-        var edit = try Edit.init(alloc, f);
+        var edit = try Edit.init(scratch, f);
         var touched = false;
         for (f.blocks, 0..) |block, b| {
             for (block.params, 0..) |p, k| {

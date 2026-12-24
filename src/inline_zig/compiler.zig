@@ -2,8 +2,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const ast = @import("../ast/ast.zig");
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
 const ErrorCode = @import("../utils/errors.zig").ErrorCode;
 const Build = @import("../build/context.zig").Build;
 const hashing = @import("../utils/hashing.zig");
@@ -1285,7 +1285,7 @@ fn reportZigErrors(
     bundle: std.zig.ErrorBundle,
     shims: []const Shim,
 ) !void {
-    const Reported = struct { file: []const u8, range: Reporting.Range, text: []const u8 };
+    const Reported = struct { file: []const u8, range: reporting.Range, text: []const u8 };
     var reported = std.array_list.Managed(Reported).init(arena);
 
     for (bundle.getMessages()) |message_index| {
@@ -1293,7 +1293,7 @@ fn reportZigErrors(
         const text = bundle.nullTerminatedString(message.msg);
 
         const notes = bundle.getNotes(message_index);
-        var related = try std.array_list.Managed(Reporting.RelatedInformation).initCapacity(arena, notes.len + 1);
+        var related = try std.array_list.Managed(reporting.RelatedInformation).initCapacity(arena, notes.len + 1);
 
         const where = try zigLocation(io, arena, reporter, bundle, message.src_loc, shims);
         const unit = if (where) |w| w.generated_unit orelse shims[0].unit else shims[0].unit;
@@ -1340,7 +1340,7 @@ fn callSite(
     bundle: std.zig.ErrorBundle,
     index: std.zig.ErrorBundle.SourceLocationIndex,
     shims: []const Shim,
-) !?Reporting.Location {
+) !?reporting.Location {
     const EB = std.zig.ErrorBundle;
     const loc_words = @typeInfo(EB.SourceLocation).@"struct".fields.len;
     const trace_words = @typeInfo(EB.ReferenceTrace).@"struct".fields.len;
@@ -1358,7 +1358,7 @@ fn callSite(
 const ZigLocation = struct {
     kind: enum { unit, imported, zig_std, generated },
     generated_unit: ?*const module_graph.ZigUnit = null,
-    location: Reporting.Location,
+    location: reporting.Location,
 };
 
 /// Where a bundle source location stands: in the unit's own source, in a file
@@ -1419,7 +1419,7 @@ fn samePath(a: []const u8, b: []const u8) bool {
 /// The file range of `source[start..end]`, placed through the unit's origin:
 /// the origin's own line continues past its column; later lines start at
 /// column 1.
-fn rangeIn(unit: module_graph.ZigUnit, start: usize, end: usize) Reporting.Range {
+fn rangeIn(unit: module_graph.ZigUnit, start: usize, end: usize) reporting.Range {
     const a = positionIn(unit, start);
     const b = positionIn(unit, end);
     return .{ .start_line = a.line, .start_col = a.col, .end_line = b.line, .end_col = b.col };

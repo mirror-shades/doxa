@@ -3,10 +3,12 @@
 const std = @import("std");
 const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
-const Errors = @import("../../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
-const helpers = @import("../helpers.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
+const errors = @import("../../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
+const equality = @import("../types/equality.zig");
+const exhaustiveness = @import("../exhaustiveness.zig");
+const formatting = @import("../types/formatting.zig");
+const unions = @import("../types/unions.zig");
 const eval = @import("../eval_utils.zig");
 const names = @import("../names.zig");
 const elements = @import("../elements.zig");
@@ -20,7 +22,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     const cast = expr.data.Cast;
     if (cast.else_branch == null) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.EXPECTED_CLOSING_BRACE,
             "'as' requires an 'else' block",
             .{},
@@ -39,17 +41,17 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     if (value_type.base != .Union and group_cast != .valid) {
         if (group_cast == .not_a_member) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.INVALID_OPERAND_TYPE,
                 "'{s}' is not a member of group '{s}', so a value of the group never holds one",
-                try helpers.typeLabels(self, target_type_info, value_type),
+                try formatting.typeLabels(self, target_type_info, value_type),
             );
         } else {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.INVALID_OPERAND_TYPE,
                 "Type casting 'as' can only be used with union types, got {s}",
-                .{try helpers.typeSpelling(self, value_type)},
+                .{try formatting.typeSpelling(self, value_type)},
             );
         }
         self.fatal_error = true;
@@ -58,10 +60,10 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     }
     if (value_type.base == .Union and !unionMayHold(self, value_type, target_type_info)) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.INVALID_OPERAND_TYPE,
             "'{s}' is not a member of '{s}', so the union never holds one",
-            try helpers.typeLabels(self, target_type_info, value_type),
+            try formatting.typeLabels(self, target_type_info, value_type),
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -89,7 +91,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
 
         if (then_expr.data == .Block and then_expr.data.Block.value != null) {
             self.reporter.reportWarning(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.CONDITION_ALWAYS_TRUE,
                 "lift in 'as' then block has no effect; value comes from the narrowed original",
                 .{},
@@ -120,7 +122,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
         self.current_scope = else_scope;
         defer self.current_scope = prev_else_scope;
 
-        const remainder_type = try helpers.subtractTypeFromUnion(self, value_type, target_type_info);
+        const remainder_type = try unions.subtractTypeFromUnion(self, value_type, target_type_info);
         try narrowSubject(self, else_scope, cast.value, remainder_type);
         if (cast_decl_name) |name| expr.data.Cast.decl_else = try declareView(self, else_scope, name, remainder_type);
 
@@ -147,13 +149,13 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     const result_type = then_type orelse target_type_info;
 
     if (else_type) |et| {
-        const fallback_matches = !self.block_value_expected or (et.base == .Nothing and else_diverges) or helpers.typesEqual(self, result_type, et);
+        const fallback_matches = !self.block_value_expected or (et.base == .Nothing and else_diverges) or equality.typesEqual(self, result_type, et);
         if (!fallback_matches) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.TYPE_MISMATCH,
                 "Fallback for 'as' must produce type {s}, got {s}",
-                .{ try helpers.typeSpelling(self, result_type), try helpers.typeSpelling(self, et) },
+                .{ try formatting.typeSpelling(self, result_type), try formatting.typeSpelling(self, et) },
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -167,9 +169,9 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
     // `as` is then either. A fallback that diverges yields nothing to join.
     if (then_type) |tt| {
         if (else_type) |et| {
-            if (!else_diverges and !helpers.typesEqual(self, tt, et)) {
+            if (!else_diverges and !equality.typesEqual(self, tt, et)) {
                 var types = [_]*ast.TypeInfo{ tt, et };
-                const union_type = try helpers.createUnionType(self, &types);
+                const union_type = try unions.createUnionType(self, &types);
                 type_info.* = union_type.*;
             }
         }
@@ -187,14 +189,14 @@ fn unionMayHold(self: *SemanticAnalyzer, union_type: *ast.TypeInfo, target: *ast
         return false;
     }
     for ((union_type.union_type orelse return true).types) |member| {
-        if (helpers.typesEqual(self, member, target)) return true;
+        if (equality.typesEqual(self, member, target)) return true;
         if (classifyGroupCast(self, member, target) == .valid) return true;
     }
     return false;
 }
 
 pub fn classifyGroupCast(self: *SemanticAnalyzer, value_type: *ast.TypeInfo, target_type: *ast.TypeInfo) GroupCast {
-    const group = helpers.matchSubjectGroup(self, value_type) orelse return .not_a_group;
+    const group = exhaustiveness.matchSubjectGroup(self, value_type) orelse return .not_a_group;
     if (target_type.base != .Custom) return .not_a_member;
     const target = (target_type.custom_type orelse return .not_a_member).resolved();
     const group_id = self.group_table.idOf(group) orelse return .not_a_member;

@@ -143,6 +143,16 @@ const memory_pipelines: []const Pipeline = &.{ .run, .compile, .memcheck };
 
 const shared_cases = [_]Case{
     .{
+        .name = "decided logical expressions skip constant faults in analysis and folding",
+        .path = "./test/misc/short_circuit_constants.doxa",
+        .expected_print = &.{.{ .value = "false true false true false true" }},
+    },
+    .{
+        .name = "lowering preserves analyzed branch types, field order and length receiver effects",
+        .path = "./test/misc/analyzed_values.doxa",
+        .expected_print = &.{ .{ .value = "loaded 2 2" }, .{ .value = "12 1 2" }, .{ .value = "union a union union 7" } },
+    },
+    .{
         .name = "a block comment runs from ## to ##",
         .path = "./test/misc/block_comments.doxa",
         .expected_print = &.{ .{ .value = "## 3 ##" }, .{ .value = "4" } },
@@ -2464,6 +2474,27 @@ const shared_cases = [_]Case{
 /// error it reports.
 const rejected_cases = [_]Case{
     .{
+        .name = "a fixed length is constant in a variable initializer",
+        .path = "./test/syntax/fixed_length_direct_overflow.doxa",
+        .mode = .reject,
+        .expect_error = "E1024",
+        .expect_stderr = "fixed_length_direct_overflow.doxa:3:14: integer overflow in a constant expression",
+    },
+    .{
+        .name = "a bound fixed length retains its constant value",
+        .path = "./test/syntax/fixed_length_binding_overflow.doxa",
+        .mode = .reject,
+        .expect_error = "E1024",
+        .expect_stderr = "fixed_length_binding_overflow.doxa:4:14: integer overflow in a constant expression",
+    },
+    .{
+        .name = "a qualified constant retains its value after linking",
+        .path = "./test/misc/import_constant_overflow.doxa",
+        .mode = .reject,
+        .expect_error = "E1024",
+        .expect_stderr = "import_constant_overflow.doxa:3:14: integer overflow in a constant expression",
+    },
+    .{
         .name = "a /* comment names the syntax to use",
         .path = "./test/syntax/slash_star_comment_error.doxa",
         .mode = .reject,
@@ -3870,6 +3901,20 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E1024",
         .expect_stderr = "constant_overflow_error.doxa:2:14: integer overflow in a constant expression",
+    },
+    .{
+        .name = "an exists binding does not hide a later constant",
+        .path = "./test/syntax/exists_scope_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1024",
+        .expect_stderr = "exists_scope_error.doxa:5:14: integer overflow in a constant expression",
+    },
+    .{
+        .name = "a forall binding does not hide a later constant",
+        .path = "./test/syntax/forall_scope_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1024",
+        .expect_stderr = "forall_scope_error.doxa:5:14: integer overflow in a constant expression",
     },
     .{
         .name = "a byte overflow in a constant expression is rejected",

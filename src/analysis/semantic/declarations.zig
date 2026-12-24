@@ -4,24 +4,25 @@ const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
 const TypeRef = ast.TypeRef;
-const Memory = @import("../../utils/memory.zig");
-const Scope = Memory.Scope;
-const Variable = Memory.Variable;
-const Reporting = @import("../../utils/reporting.zig");
-const Location = Reporting.Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
-const helpers = @import("helpers.zig");
+const memory = @import("../../utils/memory.zig");
+const Scope = memory.Scope;
+const Variable = memory.Variable;
+const reporting = @import("../../utils/reporting.zig");
+const Location = reporting.Location;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
+const completeness = @import("types/completeness.zig");
+const formatting = @import("types/formatting.zig");
+const registration = @import("types/registration.zig");
 const names = @import("names.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
-const Types = @import("../../types/types.zig");
-const TokenLiteral = Types.TokenLiteral;
-const TokenImport = @import("../../types/token.zig");
-const TokenType = TokenImport.TokenType;
-const Token = TokenImport.Token;
+const types = @import("../../types/types.zig");
+const TokenLiteral = types.TokenLiteral;
+const token = @import("../../types/token.zig");
+const TokenType = token.TokenType;
+const Token = token.Token;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const StructMethodInfo = @import("semantic.zig").StructMethodInfo;
 const type_ops = @import("type_ops.zig");
@@ -36,7 +37,7 @@ pub fn reportNamespaceBinding(self: *SemanticAnalyzer, decl: anytype, base: ast.
     const namespace = (try names.namespaceOf(self, init_expr)) orelse return false;
 
     self.reporter.reportCompileError(
-        getLocationFromBase(base),
+        base.location(),
         ErrorCode.MODULE_NAMESPACE_NOT_A_VALUE,
         "Cannot bind module namespace '{s}' to a variable; use 'import {s} from ...' instead",
         .{ self.graph.moduleName(namespace), decl.name.lexeme },
@@ -130,11 +131,11 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
             try reportNestedDeclaration(self, "Type", decl.name);
             continue;
         }
-        try helpers.declareGroupType(self, .{ .module = self.current_module, .name = decl.name.lexeme }, decl.name, decl.members);
+        try registration.declareGroupType(self, .{ .module = self.current_module, .name = decl.name.lexeme }, decl.name, decl.members);
     }
     if (at_file_scope) for (statements) |*stmt| {
         const decl = groupDecl(stmt) orelse continue;
-        try helpers.flattenGroupType(self, .{ .module = self.current_module, .name = decl.name.lexeme });
+        try registration.flattenGroupType(self, .{ .module = self.current_module, .name = decl.name.lexeme });
     };
 
     // Functions, with resolved signatures, before any body or initializer
@@ -144,7 +145,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
         const func = &stmt.data.FunctionDecl;
         // A nested function is `validateStatements`' error.
         if (!at_file_scope) continue;
-        const location = getLocationFromBase(stmt.base);
+        const location = stmt.base.location();
 
         const param_types = try self.allocator.alloc(ast.TypeInfo, func.params.len);
         const param_aliases = try self.allocator.alloc(bool, func.params.len);
@@ -186,7 +187,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
             .VarDecl => |decl| {
                 // A module namespace is not a value and cannot be bound to a variable.
                 if (try reportNamespaceBinding(self, decl, stmt.base)) continue;
-                const location = getLocationFromBase(stmt.base);
+                const location = stmt.base.location();
 
                 // An initializer is a value position, exactly as when the
                 // declaration is validated: its type is cached here.
@@ -238,7 +239,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                 type_ops.promoteMutableConstLiteralArray(type_info);
 
                 if (decl.initializer) |init_expr| {
-                    if (helpers.hasUninferredElement(type_info)) {
+                    if (completeness.hasUninferredElement(type_info)) {
                         self.reporter.reportCompileError(
                             location,
                             ErrorCode.CANNOT_INFER_ARRAY_ELEMENT_TYPE,
@@ -275,7 +276,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                 if (binding) |declared| {
                     declared.recordDeclLocation(decl.name);
                     names.markUsedByInitializer(declared, decl.initializer);
-                    self.memory.scope_manager.value_storage.get(declared.storage_id).?.comptime_value = comptime_value;
+                    if (comptime_value) |value| try self.constants.put(self.allocator, declared.storage_id, value);
                     try names.recordFunctionAlias(self, declared.storage_id, decl.initializer, !type_info.is_mutable);
                 } else |err| {
                     if (err != error.DuplicateVariableName) return err;
@@ -368,7 +369,7 @@ pub fn checkAliasParameterType(self: *SemanticAnalyzer, param: ast.FunctionParam
             location,
             ErrorCode.INVALID_ALIAS_PARAMETER,
             "Alias parameter '{s}' cannot have type {s}; use a named custom type (e.g., Person) or a primitive",
-            .{ param.name.lexeme, try helpers.typeSpelling(self, &param_type) },
+            .{ param.name.lexeme, try formatting.typeSpelling(self, &param_type) },
         );
         self.fatal_error = true;
     } else if (param_type.base == .Custom and param_type.custom_type == null) {
@@ -397,7 +398,7 @@ pub fn declareStruct(self: *SemanticAnalyzer, decl: *ast.StructDecl, scope: *Sco
             .is_public = field.is_public,
         };
     }
-    try helpers.registerStructType(self, ref, fields);
+    try registration.registerStructType(self, ref, fields);
     try checkSelfContaining(self, decl, fields, ref);
 
     const type_info = try ast.TypeInfo.createDefault(self.allocator);
@@ -421,7 +422,7 @@ fn checkSelfContaining(self: *SemanticAnalyzer, decl: *ast.StructDecl, fields: [
         if (!try holdsByValue(self, struct_field.type_info, ref, &visited)) continue;
         const location = ast.SourceSpan.fromToken(field.name).location;
         if (struct_field.type_info.base == .Union) {
-            const first = try helpers.typeSpelling(self, struct_field.type_info.union_type.?.types[0]);
+            const first = try formatting.typeSpelling(self, struct_field.type_info.union_type.?.types[0]);
             self.reporter.reportCompileError(
                 location,
                 ErrorCode.SELF_CONTAINING_STRUCT,
@@ -433,14 +434,14 @@ fn checkSelfContaining(self: *SemanticAnalyzer, decl: *ast.StructDecl, fields: [
                 location,
                 ErrorCode.SELF_CONTAINING_STRUCT,
                 "struct '{s}' holds itself through '{s}', an array with a length, so its default value would never end; write the field without a length, as in '{s}'",
-                .{ decl.name.lexeme, field.name.lexeme, try helpers.typeSpelling(self, struct_field.type_info) },
+                .{ decl.name.lexeme, field.name.lexeme, try formatting.typeSpelling(self, struct_field.type_info) },
             );
         } else {
             self.reporter.reportCompileError(
                 location,
                 ErrorCode.SELF_CONTAINING_STRUCT,
                 "struct '{s}' holds itself through '{s}', so no value of it can be built; make the field 'nothing | {s}'",
-                .{ decl.name.lexeme, field.name.lexeme, try helpers.typeSpelling(self, struct_field.type_info) },
+                .{ decl.name.lexeme, field.name.lexeme, try formatting.typeSpelling(self, struct_field.type_info) },
             );
         }
         self.fatal_error = true;
@@ -560,7 +561,7 @@ pub fn declareEnum(self: *SemanticAnalyzer, decl: *ast.EnumDecl, scope: *Scope, 
         );
         self.fatal_error = true;
     }
-    try helpers.registerEnumType(self, ref, variant_names);
+    try registration.registerEnumType(self, ref, variant_names);
 
     const type_info = try ast.TypeInfo.createDefault(self.allocator);
     type_info.* = .{ .base = .Custom, .custom_type = .{ .ref = ref }, .is_mutable = false };
@@ -570,7 +571,7 @@ pub fn declareEnum(self: *SemanticAnalyzer, decl: *ast.EnumDecl, scope: *Scope, 
 pub fn bindTypeName(self: *SemanticAnalyzer, scope: *Scope, name: Token, type_info: *ast.TypeInfo, base: ast.Base) ErrorList!void {
     const variable = scope.createValueBinding(name.lexeme, type_info, true) catch |err| {
         if (err != error.DuplicateVariableName) return err;
-        self.reporter.reportCompileError(getLocationFromBase(base), ErrorCode.DUPLICATE_VARIABLE, "Duplicate type name '{s}' in current scope", .{name.lexeme});
+        self.reporter.reportCompileError(base.location(), ErrorCode.DUPLICATE_VARIABLE, "Duplicate type name '{s}' in current scope", .{name.lexeme});
         self.fatal_error = true;
         return;
     };

@@ -1,5 +1,5 @@
 //! The register HIR's builder, textual form and verifier, on functions built
-//! by hand (`plan/register-hir.md`). Each well-formed function is pinned by
+//! by hand (`docs/architecture.md`). Each well-formed function is pinned by
 //! its exact text; each verifier rule by a function that breaks it.
 
 const std = @import("std");
@@ -586,7 +586,7 @@ test "register hir: a call's result that is only returned is made in the caller'
             .force_struct_descriptors = false,
         };
         for (module.functions) |*f| try expectValid(a, &module.program, f);
-        try arenas.run(a, &module);
+        try arenas.run(a, std.testing.allocator, &module);
         for (module.functions) |*f| try expectValid(a, &module.program, f);
 
         const after = try text(a, &module.program, &module.functions[1]);

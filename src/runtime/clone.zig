@@ -170,7 +170,7 @@ pub export fn doxa_struct_rehome_scalar(scope: *Scope, word_count: u64, ptr: ?*a
 }
 
 /// `rehome` of a described struct, the one runtime-checked copy
-/// (`plan/register-hir.md`, "What stays a runtime check").
+/// (`docs/architecture.md`, "What stays a runtime check").
 /// Like `structCloneInto`, but keep the original pointer when its owning
 /// arena already outlives `scope` (same arena or an ancestor): a fresh value
 /// that already lives long enough is not copied.

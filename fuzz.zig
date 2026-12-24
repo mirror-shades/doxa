@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 const testing = std.testing;
 
 const LexicalAnalyzer = @import("src/analysis/lexical.zig").LexicalAnalyzer;
-const Parser = @import("src/parser/parser_types.zig").Parser;
+const Parser = @import("src/parser/parser.zig").Parser;
 const inline_zig = @import("src/parser/inline_zig.zig");
 const Reporting = @import("src/utils/reporting.zig");
 const TokenType = @import("src/types/token.zig").TokenType;

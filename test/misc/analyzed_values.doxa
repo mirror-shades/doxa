@@ -1,0 +1,29 @@
+struct Pair { public first :: int, public second :: int }
+
+function stamp(x :: int) returns int {
+    @print("{x}")
+    return x
+}
+
+function load() returns int[2] {
+    @print("loaded ")
+    return [1, 2]
+}
+
+entry function main() {
+    var xs :: int[] is [1]
+    @push(xs, 3)
+    const size is @length(xs)
+    const length is @length(load())
+    @print("{size} {length}\n")
+
+    const pair is $Pair { second is stamp(2), first is stamp(1) }
+    @print(" {pair.first} {pair.second}\n")
+
+    const flag is false
+    const boxed is if flag then 1 else "a"
+    const skipped is if flag then 9223372036854775807 + 1 else 7
+    const kind is @type(if flag then 1 else "a")
+    const opposite is @type(if !flag then 1 else "a")
+    @print("{@type(boxed)} {boxed} {kind} {opposite} {skipped}\n")
+}

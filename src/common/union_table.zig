@@ -10,13 +10,13 @@
 //! and a box always names the concrete type it holds.
 
 const std = @import("std");
-const HIRTypes = @import("../codegen/hir/types.zig");
+const hir_types = @import("../codegen/hir/types.zig");
 const StructTable = @import("struct_table.zig").StructTable;
 const EnumTable = @import("enum_table.zig").EnumTable;
 const GroupTable = @import("group_table.zig").GroupTable;
 
-const HIRType = HIRTypes.HIRType;
-const UnionId = HIRTypes.UnionId;
+const HIRType = hir_types.HIRType;
+const UnionId = hir_types.UnionId;
 
 pub const UnionTable = struct {
     allocator: std.mem.Allocator,
@@ -121,7 +121,7 @@ pub const UnionTable = struct {
         };
     }
 
-    fn collectGroup(self: *UnionTable, names: Names, set: *std.ArrayListUnmanaged(Member), id: HIRTypes.GroupId) Error!void {
+    fn collectGroup(self: *UnionTable, names: Names, set: *std.ArrayListUnmanaged(Member), id: hir_types.GroupId) Error!void {
         if (!names.groups.isDeclared(id)) return error.UndeclaredGroup;
         for (names.groups.members(id).?) |member| {
             const leaf: HIRType = switch (member.kind) {

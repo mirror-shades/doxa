@@ -15,17 +15,17 @@ const graph_mod = @import("../../module/graph.zig");
 const ModuleId = graph_mod.ModuleId;
 const SymbolRef = graph_mod.SymbolRef;
 const BoundName = graph_mod.BoundName;
-const Memory = @import("../../utils/memory.zig");
-const Variable = Memory.Variable;
-const Scope = Memory.Scope;
-const Reporting = @import("../../utils/reporting.zig");
-const Location = Reporting.Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const memory = @import("../../utils/memory.zig");
+const Variable = memory.Variable;
+const Scope = memory.Scope;
+const reporting = @import("../../utils/reporting.zig");
+const Location = reporting.Location;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const eval = @import("eval_utils.zig");
-const helpers = @import("helpers.zig");
+const completeness = @import("types/completeness.zig");
 const Resolution = @import("resolution.zig").Resolution;
 
 /// The variable `name` denotes in the current record, or null. A namespace is
@@ -250,7 +250,7 @@ pub fn resolveTypeName(self: *SemanticAnalyzer, written: []const u8, module: Mod
 /// Declarations and annotations are resolved where they live, so codegen reads
 /// identities straight off the AST.
 pub fn resolveTypeInfo(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, module: ModuleId, location: ?Location) ErrorList!void {
-    try helpers.checkArrayStorage(self, type_info, location);
+    try completeness.checkArrayStorage(self, type_info, location);
     if (type_info.custom_type) |custom| switch (custom) {
         .written => |name| type_info.custom_type = .{ .ref = try requireType(self, name, module, location) },
         .ref => {},
@@ -416,7 +416,7 @@ pub fn reportDuplicateVariable(self: *SemanticAnalyzer, scope: *Scope, name: ast
     const message = "Duplicate variable name '{s}' in current scope";
     const previous = scope.lookupLocalVariable(name.lexeme);
     if (if (previous) |variable| variable.decl_location else null) |previous_location| {
-        const related = [_]Reporting.RelatedInformation{.{
+        const related = [_]reporting.RelatedInformation{.{
             .message = "previous declaration here",
             .location = previous_location,
         }};

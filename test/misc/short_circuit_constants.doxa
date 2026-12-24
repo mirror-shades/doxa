@@ -1,0 +1,11 @@
+entry function main() {
+    var xs :: int[1]
+    const n is @length(xs)
+    const a is false and (9223372036854775807 + n > 0)
+    const b is true or (9223372036854775807 + n > 0)
+    const c is neither and (9223372036854775807 + n > 0)
+    const d is both or (9223372036854775807 + n > 0)
+    var e is a and (9223372036854775807 + n > 0)
+    var f is b or (9223372036854775807 + n > 0)
+    @print("{a} {b} {c} {d} {e} {f}\n")
+}

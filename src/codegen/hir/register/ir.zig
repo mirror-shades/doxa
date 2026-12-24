@@ -1,4 +1,4 @@
-//! The register HIR (`plan/register-hir.md`). A function is a set of basic
+//! The register HIR (`docs/architecture.md`). A function is a set of basic
 //! blocks; every value is defined once — by a block parameter or by one
 //! instruction — and has one type. Merges are block parameters: a jump states
 //! the arguments its target receives. Nothing downstream reconstructs a

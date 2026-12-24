@@ -43,8 +43,8 @@ pub fn run(io: std.Io, project_name: ?[]const u8) !u8 {
     var src_dir = try dir.openDir(io, "src", .{});
     defer src_dir.close(io);
 
-    try src_dir.writeFile(io, .{ .sub_path = "main.doxa", .data = SCAFFOLD_MAIN, .flags = .{ .exclusive = true } });
-    try dir.writeFile(io, .{ .sub_path = "build.doxa", .data = SCAFFOLD_BUILD, .flags = .{ .exclusive = true } });
+    try src_dir.writeFile(io, .{ .sub_path = "main.doxa", .data = scaffold_main, .flags = .{ .exclusive = true } });
+    try dir.writeFile(io, .{ .sub_path = "build.doxa", .data = scaffold_build, .flags = .{ .exclusive = true } });
 
     if (project_name) |name| {
         std.debug.print("Initialized Doxa project in {s}/\n", .{name});
@@ -55,7 +55,7 @@ pub fn run(io: std.Io, project_name: ?[]const u8) !u8 {
 }
 
 // Hello-world entry the scaffold compiles with `doxa run build.doxa`.
-const SCAFFOLD_MAIN =
+const scaffold_main =
     \\import io from @std()
     \\
     \\io.println("Hello, World!")
@@ -64,7 +64,7 @@ const SCAFFOLD_MAIN =
 
 // Canonical build script shape (Context + Builder.executable + execute) with no
 // external library dependencies, so the scaffold builds out of the box.
-const SCAFFOLD_BUILD =
+const scaffold_build =
     \\import build from @std()
     \\
     \\var c is build.Context.host()

@@ -4,11 +4,12 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const helpers = @import("./helpers.zig");
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const completeness = @import("types/completeness.zig");
+const conversions = @import("types/conversions.zig");
+const unification = @import("types/unification.zig");
 const type_ops = @import("type_ops.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
 
 const access = @import("infer/access.zig");
 const aggregates = @import("infer/aggregates.zig");
@@ -24,7 +25,7 @@ pub const SemanticError = std.mem.Allocator.Error || ErrorList;
 /// expression's node id, whichever arm of the inference produced it and
 /// whether or not that arm reported an error: later stages read an
 /// expression's type from the cache instead of deriving it again
-/// (plan/type-authority.md), so an arm that returned without recording would
+/// (docs/architecture.md), so an arm that returned without recording would
 /// leave them nothing to read.
 /// The type of `expr` in a position that expects `expected`. An array literal
 /// there is typed by it, element by element: each element is checked against
@@ -33,7 +34,7 @@ pub const SemanticError = std.mem.Allocator.Error || ErrorList;
 /// inferred on its own, and the caller unifies it with `expected` as before.
 pub fn inferTypeIn(self: *SemanticAnalyzer, expr: *ast.Expr, context: *const ast.TypeInfo) SemanticError!*ast.TypeInfo {
     // A union's one array member types an array literal.
-    const expected = helpers.arrayContext(context) orelse context;
+    const expected = unification.arrayContext(context) orelse context;
     // A concatenation is the array its context expects, and so is each side.
     if (expected.base == .Array and expr.data == .Binary and expr.data.Binary.operator.type == .PLUS) {
         _ = try inferTypeIn(self, expr.data.Binary.left.?, expected);
@@ -49,18 +50,18 @@ pub fn inferTypeIn(self: *SemanticAnalyzer, expr: *ast.Expr, context: *const ast
         // An int literal a byte context expects is that byte (an
         // out-of-range one is the context's check to report).
         if (inferred.comptime_int) |v| if (v >= 0 and v <= 255) {
-            _ = helpers.adoptByteLiteral(self, expr, inferred, expected);
+            _ = conversions.adoptByteLiteral(self, expr, inferred, expected);
         };
         return inferred;
     }
     const element_type = expected.array_type orelse return inferTypeFromExpr(self, expr);
     if (self.type_cache.get(expr.base.id)) |cached| return cached;
     const start = self.reporter.diagnostics.items.len;
-    _ = try type_ops.checkLiteralLength(self, expected, expr.data.Array.len, getLocationFromBase(expr.base));
+    _ = try type_ops.checkLiteralLength(self, expected, expr.data.Array.len, expr.base.location());
     for (expr.data.Array) |element| {
         const actual = try inferTypeIn(self, element, element_type);
-        if (!helpers.adoptByteLiteral(self, element, actual, element_type)) break;
-        try helpers.unifyTypesExpr(self, element_type, actual, element, .{ .location = getLocationFromBase(element.base) });
+        if (!conversions.adoptByteLiteral(self, element, actual, element_type)) break;
+        try unification.unifyTypesExpr(self, element_type, actual, element, .{ .location = element.base.location() });
     }
     const type_info = try ast.TypeInfo.createDefault(self.allocator);
     type_info.* = if (self.reporter.firstErrorSince(start) != null) .{ .base = .Error } else .{
@@ -70,7 +71,7 @@ pub fn inferTypeIn(self: *SemanticAnalyzer, expr: *ast.Expr, context: *const ast
         .array_size = expected.array_size,
     };
     try self.type_cache.put(expr.base.id, type_info);
-    if (helpers.incompleteness(type_info) != .complete) try self.incomplete.append(self.allocator, expr);
+    if (completeness.incompleteness(type_info) != .complete) try self.incomplete.append(self.allocator, expr);
     return type_info;
 }
 
@@ -104,7 +105,7 @@ pub fn inferTypeFromExpr(self: *SemanticAnalyzer, expr: *ast.Expr) SemanticError
         .StructDecl, .EnumDecl, .GroupDecl => true,
         else => false,
     };
-    if (!declares and helpers.incompleteness(inferred) != .complete) try self.incomplete.append(self.allocator, expr);
+    if (!declares and completeness.incompleteness(inferred) != .complete) try self.incomplete.append(self.allocator, expr);
     return inferred;
 }
 
@@ -115,8 +116,8 @@ fn reportTypeValue(self: *SemanticAnalyzer, expr: *const ast.Expr) void {
     const resolved = self.resolutions.get(expr.base.id) orelse return;
     if (resolved != .type) return;
     self.reporter.reportCompileError(
-        getLocationFromBase(expr.base),
-        Errors.ErrorCode.TYPE_NOT_A_VALUE,
+        expr.base.location(),
+        errors.ErrorCode.TYPE_NOT_A_VALUE,
         "Type '{s}' is not a value",
         .{resolved.type.name},
     );
@@ -131,8 +132,8 @@ fn reportFunctionValue(self: *SemanticAnalyzer, expr: *const ast.Expr) void {
         else => return,
     };
     self.reporter.reportCompileError(
-        getLocationFromBase(expr.base),
-        Errors.ErrorCode.FUNCTION_NOT_A_VALUE,
+        expr.base.location(),
+        errors.ErrorCode.FUNCTION_NOT_A_VALUE,
         "Function '{s}' is not a value: call it, or bind it with `const` to give it another name",
         .{name},
     );

@@ -4,23 +4,26 @@ const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
 const TypeRef = ast.TypeRef;
-const Memory = @import("../../utils/memory.zig");
-const Scope = Memory.Scope;
-const Variable = Memory.Variable;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const memory = @import("../../utils/memory.zig");
+const Scope = memory.Scope;
+const Variable = memory.Variable;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const Location = @import("../../utils/reporting.zig").Location;
 const GroupTable = @import("../../common/group_table.zig").GroupTable;
 const names = @import("names.zig");
 const elements = @import("elements.zig");
-const helpers = @import("helpers.zig");
+const equality = @import("types/equality.zig");
+const exhaustiveness = @import("exhaustiveness.zig");
+const formatting = @import("types/formatting.zig");
+const unions = @import("types/unions.zig");
 const returns = @import("returns.zig");
 const cast = @import("infer/cast.zig");
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
-const TokenImport = @import("../../types/token.zig");
-const Token = TokenImport.Token;
+const token = @import("../../types/token.zig");
+const Token = token.Token;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 
 /// Resolve, in place, what every pattern of `case` denotes, so the arm's
@@ -371,11 +374,11 @@ pub fn checkArmTypes(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subject
             // `.Red` takes its enum from the subject.
             if (arm.base == .Enum and arm.custom_type == null) continue;
             if (try canSelect(self, &arm, resolved, subject_type, subject_enum)) continue;
-            const arm_name, const subject_name = try helpers.typeLabels(self, &arm, subject_type);
+            const arm_name, const subject_name = try formatting.typeLabels(self, &arm, subject_type);
             self.reporter.reportWarning(location, ErrorCode.UNREACHABLE_CODE, "this arm is never selected: {s} never holds {s}", .{ subject_name, arm_name });
         } else if (std.mem.indexOf(u8, pattern.lexeme, "[]") != null) {
             if (subject_type.base == .Array) continue;
-            self.reporter.reportWarning(location, ErrorCode.UNREACHABLE_CODE, "this arm is never selected: {s} never holds {s}", .{ try helpers.typeSpelling(self, subject_type), pattern.lexeme });
+            self.reporter.reportWarning(location, ErrorCode.UNREACHABLE_CODE, "this arm is never selected: {s} never holds {s}", .{ try formatting.typeSpelling(self, subject_type), pattern.lexeme });
         } else if (pattern.type == .IDENTIFIER) {
             self.reporter.reportCompileError(location, ErrorCode.UNKNOWN_TYPE, "Unknown type '{s}'", .{pattern.lexeme});
             self.fatal_error = true;
@@ -395,7 +398,7 @@ fn canSelect(self: *SemanticAnalyzer, arm: *const ast.TypeInfo, resolved: ast.Ma
 /// Whether some value is of both types: they are the same, or one is a group
 /// the other is a member of.
 fn sharesValues(self: *SemanticAnalyzer, a: *const ast.TypeInfo, b: *const ast.TypeInfo) bool {
-    return helpers.typeMatchesUnionMember(self, a, b) or helpers.typeMatchesUnionMember(self, b, a);
+    return unions.typeMatchesUnionMember(self, a, b) or unions.typeMatchesUnionMember(self, b, a);
 }
 
 /// Whether the arms of `match_expr` reach every value its subject can hold:
@@ -403,9 +406,9 @@ fn sharesValues(self: *SemanticAnalyzer, a: *const ast.TypeInfo, b: *const ast.T
 /// members are reported where the match is analyzed, E1033), or its subject
 /// is a union every member of which an arm names.
 pub fn matchCovers(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subject_type: *const ast.TypeInfo) ErrorList!bool {
-    if (helpers.matchHasElseArm(match_expr)) return true;
+    if (exhaustiveness.matchHasElseArm(match_expr)) return true;
     if (subject_type.base == .Union) return (try uncoveredUnionMember(self, match_expr, subject_type)) == null;
-    if (helpers.matchSubjectGroup(self, subject_type) != null) return true;
+    if (exhaustiveness.matchSubjectGroup(self, subject_type) != null) return true;
     const custom = subject_type.custom_type orelse return false;
     const custom_type = (try self.customType(custom.resolved())) orelse return false;
     return custom_type.kind == .Enum;
@@ -415,13 +418,13 @@ pub fn matchCovers(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subject_t
 /// member needs an arm or the match an `else`, since an uncovered member
 /// would leave it without a value.
 pub fn checkUnionMatchExhaustive(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subject_type: *const ast.TypeInfo, location: Location) ErrorList!void {
-    if (subject_type.base != .Union or helpers.matchHasElseArm(match_expr)) return;
+    if (subject_type.base != .Union or exhaustiveness.matchHasElseArm(match_expr)) return;
     const missing = (try uncoveredUnionMember(self, match_expr, subject_type)) orelse return;
     self.reporter.reportCompileError(
         location,
         ErrorCode.NON_EXHAUSTIVE_MATCH,
         "Match on {s} is not exhaustive: {s} is not covered, and the match's value is used. Cover every member or add an 'else' arm",
-        .{ try helpers.typeSpelling(self, subject_type), try helpers.typeSpelling(self, missing) },
+        .{ try formatting.typeSpelling(self, subject_type), try formatting.typeSpelling(self, missing) },
     );
     self.fatal_error = true;
 }
@@ -443,10 +446,10 @@ fn memberCovered(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, member: *co
         if (case.resolved.len != case.patterns.len) continue;
         for (case.patterns, case.resolved) |pattern, resolved| {
             const arm = (try patternType(self, pattern, resolved, subject_type)) orelse continue;
-            if (helpers.typesEqual(self, &arm, member) or returns.namedMemberAccepts(self, &arm, member)) return true;
+            if (equality.typesEqual(self, &arm, member) or returns.namedMemberAccepts(self, &arm, member)) return true;
         }
     }
-    const group = helpers.matchSubjectGroup(self, member) orelse return false;
+    const group = exhaustiveness.matchSubjectGroup(self, member) orelse return false;
     const group_id = self.group_table.idOf(group) orelse return false;
     for (self.group_table.members(group_id) orelse &.{}) |group_member| {
         const as_type: ast.TypeInfo = .{ .base = .Custom, .custom_type = .{ .ref = group_member.ref }, .is_mutable = false };

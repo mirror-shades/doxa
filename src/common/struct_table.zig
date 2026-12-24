@@ -1,11 +1,11 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
-const HIRTypes = @import("../codegen/hir/types.zig");
+const hir_types = @import("../codegen/hir/types.zig");
 const TypeTable = @import("type_index.zig").TypeTable;
 const ModuleGraph = @import("../module/graph.zig").ModuleGraph;
 
-const StructId = HIRTypes.StructId;
-const HIRType = HIRTypes.HIRType;
+const StructId = hir_types.StructId;
+const HIRType = hir_types.HIRType;
 const TypeRef = ast.TypeRef;
 
 /// Every struct type of the compilation, by identity. The frontend owns this

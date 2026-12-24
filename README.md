@@ -159,6 +159,9 @@ zig build fuzz --fuzz=1000  # bounded run of 1000 iterations per target
 
 `zig build fuzz` without `--fuzz` runs the seed corpus as ordinary tests.
 
+[Compiler architecture](docs/architecture.md) describes the stages and which file
+owns each decision.
+
 ### Releasing Doxa
 
 Use **Actions → Release → Run workflow** to rehearse a version on a branch.

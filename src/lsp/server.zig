@@ -7,15 +7,15 @@ const reporting = @import("../utils/reporting.zig");
 const constants = @import("../common/constants.zig");
 const Reporter = reporting.Reporter;
 const ReporterOptions = reporting.ReporterOptions;
-const MemoryImport = @import("../utils/memory.zig");
-const MemoryManager = MemoryImport.MemoryManager;
+const memory = @import("../utils/memory.zig");
+const MemoryManager = memory.MemoryManager;
 const LexicalAnalyzer = @import("../analysis/lexical.zig").LexicalAnalyzer;
-const Parser = @import("../parser/parser_types.zig").Parser;
+const Parser = @import("../parser/parser.zig").Parser;
 const module_graph = @import("../module/graph.zig");
 const install = @import("../install.zig");
 const ModuleLoader = @import("../module/loader.zig").ModuleLoader;
 const SemanticAnalyzer = @import("../analysis/semantic/semantic.zig").SemanticAnalyzer;
-const Errors = @import("../utils/errors.zig");
+const errors = @import("../utils/errors.zig");
 const stdlib = @import("../stdlib/catalog.zig");
 const completion = @import("completion.zig");
 const hover = @import("hover.zig");
@@ -272,7 +272,7 @@ pub const Server = struct {
         };
         self.dispatch(io, method, id, obj.get("params")) catch |err| {
             if (err == error.ClientGone) return error.ClientGone;
-            if (id != null) try self.sendErrorResponse(id, -32603, Errors.describeSystemError(err) orelse "Internal error");
+            if (id != null) try self.sendErrorResponse(id, -32603, errors.describeSystemError(err) orelse "Internal error");
         };
     }
 
@@ -495,10 +495,10 @@ pub const Server = struct {
             // Never publish a failure as a clean document.
             if (self.reporter.firstErrorSince(0) == null) {
                 const at = startOf(doc.path orelse "", uri);
-                if (Errors.describeSystemError(err)) |words| {
-                    self.reporter.reportCompileError(at, Errors.ErrorCode.SYSTEM_ERROR, "Analysis stopped: {s}", .{words});
+                if (errors.describeSystemError(err)) |words| {
+                    self.reporter.reportCompileError(at, errors.ErrorCode.SYSTEM_ERROR, "Analysis stopped: {s}", .{words});
                 } else {
-                    self.reporter.reportCompileError(at, Errors.ErrorCode.INTERNAL_ERROR, "Analysis stopped by an internal compiler error (`{s}`). This is a compiler bug, not an error in the program", .{@errorName(err)});
+                    self.reporter.reportCompileError(at, errors.ErrorCode.INTERNAL_ERROR, "Analysis stopped by an internal compiler error (`{s}`). This is a compiler bug, not an error in the program", .{@errorName(err)});
                 }
             }
         };
@@ -527,7 +527,7 @@ pub const Server = struct {
 
     /// Analyze `doc`, leaving its diagnostics in the reporter and, if it has no
     /// errors, its symbols in its index.
-    pub fn performAnalysis(self: *Server, io: std.Io, doc: *Document, uri: []const u8) Errors.ErrorList!void {
+    pub fn performAnalysis(self: *Server, io: std.Io, doc: *Document, uri: []const u8) errors.ErrorList!void {
         self.reporter.clear();
         // Never leave symbols from a previous successful analysis behind when
         // this edit fails to lex, parse, or analyze.
@@ -566,7 +566,7 @@ pub const Server = struct {
         memory_manager: *MemoryManager,
         graph_store: *module_graph.ModuleGraph,
         entry_id: *?module_graph.ModuleId,
-    ) Errors.ErrorList!void {
+    ) errors.ErrorList!void {
         const allocator = memory_manager.getAnalysisAllocator();
         var lexer = try LexicalAnalyzer.init(io, allocator, doc.text, path, self.reporter);
         defer lexer.deinit();
@@ -617,7 +617,7 @@ pub const Server = struct {
             return;
         };
         if (outside.phase == .Internal) {
-            self.reporter.reportCompileError(at, Errors.ErrorCode.INTERNAL_ERROR, "Internal compiler error: {s}", .{outside.message});
+            self.reporter.reportCompileError(at, errors.ErrorCode.INTERNAL_ERROR, "Internal compiler error: {s}", .{outside.message});
             return;
         }
         if (entry) |id| {
@@ -655,9 +655,9 @@ pub const Server = struct {
             break :blk true;
         } else |_| false;
         if (std_exists) {
-            self.reporter.reportCompileError(location, Errors.ErrorCode.MODULE_ROOT_UNKNOWN, "This document's directory could not be resolved as a module root", .{});
+            self.reporter.reportCompileError(location, errors.ErrorCode.MODULE_ROOT_UNKNOWN, "This document's directory could not be resolved as a module root", .{});
         } else {
-            self.reporter.reportCompileError(location, Errors.ErrorCode.MODULE_ROOT_UNKNOWN, "The standard library was not found at '{s}'; the language server cannot resolve this document's modules", .{self.std_dir});
+            self.reporter.reportCompileError(location, errors.ErrorCode.MODULE_ROOT_UNKNOWN, "The standard library was not found at '{s}'; the language server cannot resolve this document's modules", .{self.std_dir});
         }
     }
 

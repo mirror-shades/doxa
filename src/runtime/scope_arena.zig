@@ -8,7 +8,7 @@ const fault = @import("fault.zig");
 /// opens a child of `parent`, `exit` reclaims it in O(1), and `reset` reclaims
 /// everything allocated in it while keeping it open (a loop body). Every
 /// allocation names the scope it is made in; there is no implicit current
-/// scope. The register HIR states each arena (`plan/register-hir.md`, "Arenas")
+/// scope. The register HIR states each arena (`docs/architecture.md`, "Arenas")
 /// and its verifier checks that scopes open and close innermost first.
 ///
 /// Under `--instrument=memcheck`, a reset or exit does not reclaim an arena's

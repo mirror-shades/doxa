@@ -1,12 +1,13 @@
+const type_parser = @import("type_parser.zig");
 const std = @import("std");
-const Parser = @import("./parser_types.zig").Parser;
+const Parser = @import("./parser.zig").Parser;
 const ast = @import("../ast/ast.zig");
 const token = @import("../types/token.zig");
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Location = Reporting.Location;
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const Location = reporting.Location;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 const expression_parser = @import("./expression_parser.zig");
 const Precedence = @import("./precedence.zig").Precedence;
 const statement_parser = @import("./statement_parser.zig");
@@ -317,7 +318,7 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
                     var param_type: ?*ast.TypeExpr = null;
                     if (self.peek().type == .TYPE_SYMBOL) {
                         self.advance();
-                        param_type = try expression_parser.parseTypeExpr(self) orelse return error.ExpectedType;
+                        param_type = try type_parser.parseTypeExpr(self) orelse return error.ExpectedType;
                     }
 
                     const param = ast.FunctionParam{
@@ -339,7 +340,7 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
             var return_type_info = ast.TypeInfo{ .base = .Nothing };
             if (self.peek().type == .RETURNS) {
                 self.advance();
-                const return_type_expr = try expression_parser.parseTypeExpr(self) orelse return error.ExpectedType;
+                const return_type_expr = try type_parser.parseTypeExpr(self) orelse return error.ExpectedType;
                 const return_type_ptr = try ast.typeInfoFromExpr(self.allocator, return_type_expr);
                 return_type_info = return_type_ptr.*;
                 self.allocator.destroy(return_type_ptr);
@@ -405,7 +406,7 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
             }
             self.advance();
 
-            const type_expr = try expression_parser.parseTypeExpr(self) orelse return error.ExpectedType;
+            const type_expr = try type_parser.parseTypeExpr(self) orelse return error.ExpectedType;
 
             const field = try self.allocator.create(ast.StructField);
             field.* = .{
@@ -556,7 +557,7 @@ pub fn parseFunctionDecl(self: *Parser) ErrorList!ast.Stmt {
             }
             self.advance();
 
-            const type_expr = try expression_parser.parseTypeExpr(self) orelse {
+            const type_expr = try type_parser.parseTypeExpr(self) orelse {
                 const current_token = self.peek();
                 const location = Location{
                     .file = self.current_file,
@@ -610,7 +611,7 @@ pub fn parseFunctionDecl(self: *Parser) ErrorList!ast.Stmt {
     if (self.peek().type == .RETURNS) {
         self.advance();
 
-        const type_expr = try expression_parser.parseTypeExpr(self) orelse {
+        const type_expr = try type_parser.parseTypeExpr(self) orelse {
             const current_token = self.peek();
             const location = Location{
                 .file = self.current_file,
@@ -728,7 +729,7 @@ pub fn parseVarDecl(self: *Parser) ErrorList!ast.Stmt {
 
     if (self.peek().type == .TYPE_SYMBOL) {
         self.advance();
-        const type_expr = try expression_parser.parseTypeExpr(self) orelse return error.ExpectedType;
+        const type_expr = try type_parser.parseTypeExpr(self) orelse return error.ExpectedType;
         const type_info_ptr = try ast.typeInfoFromExpr(self.allocator, type_expr);
         type_info = type_info_ptr.*;
         self.allocator.destroy(type_info_ptr);
@@ -756,7 +757,7 @@ pub fn parseVarDecl(self: *Parser) ErrorList!ast.Stmt {
     if (self.peek().type == .TYPE_SYMBOL and type_info.base == .Nothing) {
         self.advance();
 
-        const type_expr = try expression_parser.parseTypeExpr(self) orelse return error.ExpectedType;
+        const type_expr = try type_parser.parseTypeExpr(self) orelse return error.ExpectedType;
 
         const type_info_ptr = try ast.typeInfoFromExpr(self.allocator, type_expr);
         type_info = type_info_ptr.*;

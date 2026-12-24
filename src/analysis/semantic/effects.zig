@@ -1,5 +1,5 @@
 //! What a function's body does to the storage it is handed, decided once by
-//! analysis and read by codegen (plan/type-authority.md, Phase E).
+//! analysis and read by codegen (docs/architecture.md, "Type authority").
 //!
 //! Three facts:
 //!

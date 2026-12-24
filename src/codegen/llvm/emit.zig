@@ -1,5 +1,5 @@
 //! The LLVM emitter: a one-pass lowering of the register HIR
-//! (`plan/register-hir.md`, "The emitter"). Each HIR block is one LLVM block
+//! (`docs/architecture.md`, "The emitter"). Each HIR block is one LLVM block
 //! (plus the blocks a trap or a guard splits off it), each block parameter one
 //! `phi`, each value one SSA name. Nothing is reconstructed: a value's type,
 //! arena and identity are read off the HIR.

@@ -1,4 +1,4 @@
-//! The register-HIR verifier (`plan/register-hir.md`, "Verifier"). It runs
+//! The register-HIR verifier (`docs/architecture.md`, "Verifier"). It runs
 //! between generation and emission in every build mode. A fault is a compiler
 //! bug: the function, block and instruction are named, and `writeFault`
 //! quotes the block in the textual form.

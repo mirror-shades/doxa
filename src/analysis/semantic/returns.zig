@@ -3,13 +3,15 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
-const Reporting = @import("../../utils/reporting.zig");
-const Location = Reporting.Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
-const helpers = @import("helpers.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
+const reporting = @import("../../utils/reporting.zig");
+const Location = reporting.Location;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
+const enum_context = @import("types/enum_context.zig");
+const formatting = @import("types/formatting.zig");
+const unification = @import("types/unification.zig");
+const unions = @import("types/unions.zig");
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
 const effects = @import("effects.zig");
@@ -34,7 +36,7 @@ pub fn validateFunctionBodyWithStruct(self: *SemanticAnalyzer, func: anytype, fu
         // is typed against the parameter as an argument is.
         if (param.default_value) |default_value| {
             const default_type = try infer_type.inferTypeFromExpr(self, default_value);
-            try helpers.unifyTypesExpr(self, param_type_info, default_type, default_value, .{ .location = getLocationFromBase(default_value.base) });
+            try unification.unifyTypesExpr(self, param_type_info, default_type, default_value, .{ .location = default_value.base.location() });
         }
 
         self.checkFreshName(func_scope, param.name);
@@ -128,7 +130,7 @@ pub fn validateReturnPaths(self: *SemanticAnalyzer, body: []ast.Stmt, expected_r
         func_span.location,
         ErrorCode.MISSING_RETURN_VALUE,
         "Function expects return value of type {s}, but a path reaches the end of its body; return on every path",
-        .{try helpers.typeSpelling(self, &expected_return_type)},
+        .{try formatting.typeSpelling(self, &expected_return_type)},
     );
     self.fatal_error = true;
 }
@@ -173,7 +175,7 @@ pub fn checkBareReturn(self: *SemanticAnalyzer, location: Location) void {
         location,
         ErrorCode.TYPE_MISMATCH,
         "'{s}' returns {s}, so a bare `return` has no value to give; declare `returns nothing | {s}` to return nothing",
-        .{ returning.function.lexeme, helpers.typeName(self, &declared), helpers.typeName(self, &declared) },
+        .{ returning.function.lexeme, formatting.typeName(self, &declared), formatting.typeName(self, &declared) },
     );
     self.fatal_error = true;
 }
@@ -319,7 +321,7 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
                 span.location,
                 ErrorCode.TYPE_MISMATCH,
                 "this return can be `nothing`, which {s} does not admit; declare `returns nothing | {s}`",
-                .{ try helpers.typeSpelling(self, expected), try helpers.typeSpelling(self, expected) },
+                .{ try formatting.typeSpelling(self, expected), try formatting.typeSpelling(self, expected) },
             );
             self.fatal_error = true;
             return;
@@ -327,7 +329,7 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
         if (actual.base == .Nothing) return;
     }
     const union_type = (if (expected.base == .Union) expected.union_type else null) orelse
-        return helpers.unifyTypesExpr(self, expected, actual, actual_expr, span);
+        return unification.unifyTypesExpr(self, expected, actual, actual_expr, span);
 
     // Every member the value may hold is one the declared union holds.
     // `nothing` was checked above.
@@ -338,15 +340,15 @@ pub fn validateReturnTypeCompatibility(self: *SemanticAnalyzer, expected: *const
         // An array literal's elements are checked, and reported, one by one.
         if (member.base == .Error) return;
         // A shorthand no context types is reported as one.
-        if (helpers.isUntypedVariant(member)) continue;
+        if (enum_context.isUntypedVariant(member)) continue;
         for (union_type.types) |declared| {
-            if (helpers.typeMatchesUnionMember(self, declared, member)) break;
+            if (unions.typeMatchesUnionMember(self, declared, member)) break;
         } else {
             self.reporter.reportCompileError(
                 span.location,
                 ErrorCode.INVALID_RETURN_TYPE_FOR_UNION,
                 "Return type {s} is not compatible with function's union return type ({s})",
-                .{ try helpers.typeSpelling(self, member), try helpers.typeSpelling(self, expected) },
+                .{ try formatting.typeSpelling(self, member), try formatting.typeSpelling(self, expected) },
             );
             self.fatal_error = true;
             return;

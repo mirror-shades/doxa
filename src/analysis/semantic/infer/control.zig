@@ -3,10 +3,12 @@
 const std = @import("std");
 const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
-const Errors = @import("../../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
-const helpers = @import("../helpers.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
+const errors = @import("../../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
+const equality = @import("../types/equality.zig");
+const exhaustiveness = @import("../exhaustiveness.zig");
+const formatting = @import("../types/formatting.zig");
+const unions = @import("../types/unions.zig");
 const eval = @import("../eval_utils.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
@@ -24,10 +26,10 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
 
     if (condition_type.base != .Tetra and condition_type.base != .Error) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.INVALID_CONDITION_TYPE,
             "Condition must be tetra, got {s}",
-            .{try helpers.typeSpelling(self, condition_type)},
+            .{try formatting.typeSpelling(self, condition_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -38,7 +40,7 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
         const literal = if_expr.condition.?.data.Literal;
         const tag = @tagName(literal.tetra);
         self.reporter.reportWarning(
-            getLocationFromBase(if_expr.condition.?.base),
+            if_expr.condition.?.base.location(),
             ErrorCode.CONDITION_ALWAYS_TRUE,
             "condition is always {s}",
             .{tag},
@@ -53,7 +55,7 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
         // where nothing reads the `if`'s value.
         if (!discarded) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.IF_VALUE_REQUIRES_ELSE,
                 "an `if` used as a value requires an `else` branch",
                 .{},
@@ -85,9 +87,9 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
                 type_info.* = else_type.*;
             } else if (else_type.base == .Nothing and then_type.base != .Nothing) {
                 type_info.* = then_type.*;
-            } else if (!helpers.typesEqual(self, then_type, else_type)) {
+            } else if (!equality.typesEqual(self, then_type, else_type)) {
                 var members = [_]*ast.TypeInfo{ then_type, else_type };
-                const u = try helpers.createUnionType(self, members[0..]);
+                const u = try unions.createUnionType(self, members[0..]);
                 type_info.* = u.*;
             } else {
                 type_info.* = then_type.*;
@@ -101,7 +103,7 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
 pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo, discarded: bool) SemanticError!void {
     const match_expr = expr.data.Match;
     const subject_type = try infer_type.inferTypeFromExpr(self, match_expr.value);
-    const group = helpers.matchSubjectGroup(self, subject_type);
+    const group = exhaustiveness.matchSubjectGroup(self, subject_type);
     const subject_enum: ?ast.TypeRef = blk: {
         const custom = subject_type.custom_type orelse break :blk null;
         const ct = (try self.customType(custom.resolved())) orelse break :blk null;
@@ -113,8 +115,8 @@ pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
     for (match_expr.cases) |*case| try self.resolveMatchPatterns(case, group, subject_enum);
     if (self.reporter.firstErrorSince(start) == null) try patterns.checkArmTypes(self, match_expr, subject_type, group, subject_enum);
     checkLiteralPatterns(self, match_expr, subject_type);
-    try helpers.checkGroupMatchExhaustive(self, match_expr, subject_type, getLocationFromBase(expr.base));
-    try helpers.checkEnumMatchExhaustive(self, match_expr, subject_type, getLocationFromBase(expr.base));
+    try exhaustiveness.checkGroupMatchExhaustive(self, match_expr, subject_type, expr.base.location());
+    try exhaustiveness.checkEnumMatchExhaustive(self, match_expr, subject_type, expr.base.location());
 
     if (match_expr.cases.len > 0) {
         var union_types = std.array_list.Managed(*ast.TypeInfo).init(self.allocator);
@@ -124,13 +126,13 @@ pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
             const case_type = try self.inferMatchCaseTypeWithNarrow(case.*, subject_type, match_expr.value, discarded);
             try union_types.append(case_type);
         }
-        if (!discarded) try patterns.checkUnionMatchExhaustive(self, match_expr, subject_type, getLocationFromBase(expr.base));
+        if (!discarded) try patterns.checkUnionMatchExhaustive(self, match_expr, subject_type, expr.base.location());
 
         if (union_types.items.len > 0) {
             // The match is one of its arms' values: their common type,
             // or the union of them. `Common.X` and `IO.Y` are two types,
             // though both are enums.
-            type_info.* = (try helpers.createUnionType(self, union_types.items)).*;
+            type_info.* = (try unions.createUnionType(self, union_types.items)).*;
         } else {
             type_info.* = .{ .base = .Nothing };
         }
@@ -177,7 +179,7 @@ fn checkLiteralPatterns(self: *SemanticAnalyzer, match_expr: ast.MatchExpr, subj
             ast.SourceSpan.fromToken(pattern).location,
             ErrorCode.TYPE_MISMATCH,
             "A {s} pattern cannot match a value of type {s}",
-            .{ @tagName(kind), helpers.typeSpelling(self, subject_type) catch "this type" },
+            .{ @tagName(kind), formatting.typeSpelling(self, subject_type) catch "this type" },
         );
         self.fatal_error = true;
     };
@@ -199,9 +201,9 @@ pub fn returnExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Type
         const prev_bve = self.block_value_expected;
         self.block_value_expected = true;
         defer self.block_value_expected = prev_bve;
-        type_info.* = (try self.checkReturnValue(value, getLocationFromBase(expr.base))).*;
+        type_info.* = (try self.checkReturnValue(value, expr.base.location())).*;
     } else {
-        self.checkBareReturn(getLocationFromBase(expr.base));
+        self.checkBareReturn(expr.base.location());
         type_info.* = .{ .base = .Nothing };
     }
 }
@@ -263,7 +265,7 @@ fn checkQuantifier(
     ) catch |err| {
         if (err == error.DuplicateVariableName) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.DUPLICATE_BOUND_VARIABLE_NAME,
                 "Duplicate bound variable name '{s}' in {s} quantifier",
                 .{ variable.lexeme, quantifierName(kind) },
@@ -295,10 +297,10 @@ fn checkQuantifier(
     }
     if (array_type.base != .Array) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.INVALID_ARRAY_TYPE,
             "{s} requires array type, got {s}",
-            .{ quantifierTitle(kind), try helpers.typeSpelling(self, array_type) },
+            .{ quantifierTitle(kind), try formatting.typeSpelling(self, array_type) },
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -312,10 +314,10 @@ fn checkQuantifier(
     }
     if (condition_type.base != .Tetra) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.INVALID_CONDITION_TYPE,
             "{s} condition must be tetra, got {s}",
-            .{ quantifierTitle(kind), try helpers.typeSpelling(self, condition_type) },
+            .{ quantifierTitle(kind), try formatting.typeSpelling(self, condition_type) },
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -341,10 +343,10 @@ pub fn checkAssertion(self: *SemanticAnalyzer, condition: *ast.Expr, message: ?*
         ok = false;
     } else if (condition_type.base != .Tetra) {
         self.reporter.reportCompileError(
-            getLocationFromBase(condition.base),
+            condition.base.location(),
             ErrorCode.INVALID_CONDITION_TYPE,
             "@assert condition must be tetra, got {s}",
-            .{try helpers.typeSpelling(self, condition_type)},
+            .{try formatting.typeSpelling(self, condition_type)},
         );
         self.fatal_error = true;
         ok = false;
@@ -355,10 +357,10 @@ pub fn checkAssertion(self: *SemanticAnalyzer, condition: *ast.Expr, message: ?*
             ok = false;
         } else if (message_type.base != .String) {
             self.reporter.reportCompileError(
-                getLocationFromBase(text.base),
+                text.base.location(),
                 ErrorCode.TYPE_MISMATCH,
                 "@assert message must be a string, got {s}",
-                .{try helpers.typeSpelling(self, message_type)},
+                .{try formatting.typeSpelling(self, message_type)},
             );
             self.fatal_error = true;
             ok = false;
@@ -416,7 +418,7 @@ pub fn loopExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
         try self.held.put(expr.base.id, try infer_type.inferTypeFromExpr(self, over));
         if (borrowed) if (access.constIndexRoot(self, over)) |name| {
             self.reporter.reportCompileError(
-                getLocationFromBase(over.base),
+                over.base.location(),
                 ErrorCode.INVALID_ASSIGNMENT_TARGET,
                 "Cannot change the elements of immutable '{s}' in place; drop the '^' to read them, or copy it into a `var`",
                 .{name},
@@ -445,17 +447,17 @@ pub fn loopExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
         const condition_type = try infer_type.inferTypeFromExpr(self, cond);
         if (condition_type.base != .Tetra and condition_type.base != .Error) {
             self.reporter.reportCompileError(
-                getLocationFromBase(cond.base),
+                cond.base.location(),
                 ErrorCode.INVALID_CONDITION_TYPE,
                 "Condition must be tetra, got {s}",
-                .{try helpers.typeSpelling(self, condition_type)},
+                .{try formatting.typeSpelling(self, condition_type)},
             );
             self.fatal_error = true;
         } else if (cond.data == .Literal and cond.data.Literal == .tetra) {
             const literal = cond.data.Literal;
             const tag = @tagName(literal.tetra);
             self.reporter.reportWarning(
-                getLocationFromBase(cond.base),
+                cond.base.location(),
                 ErrorCode.CONDITION_ALWAYS_TRUE,
                 "condition is always {s}",
                 .{tag},
@@ -502,10 +504,10 @@ pub fn rangeExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
 
     if (start_type.base != .Int and start_type.base != .Float and start_type.base != .Byte) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.RANGE_REQUIRES_NUMERIC_OPERANDS,
             "Range start value must be numeric, got {s}",
-            .{try helpers.typeSpelling(self, start_type)},
+            .{try formatting.typeSpelling(self, start_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -514,10 +516,10 @@ pub fn rangeExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
 
     if (end_type.base != .Int and end_type.base != .Float and end_type.base != .Byte) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.RANGE_REQUIRES_NUMERIC_OPERANDS,
             "Range end value must be numeric, got {s}",
-            .{try helpers.typeSpelling(self, end_type)},
+            .{try formatting.typeSpelling(self, end_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;

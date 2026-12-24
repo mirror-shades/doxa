@@ -3,8 +3,8 @@
 
 const std = @import("std");
 const Build = @import("context.zig").Build;
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
 const debug_split = @import("../debug_split.zig");
 const paths = @import("paths.zig");
 

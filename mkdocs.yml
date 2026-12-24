@@ -69,3 +69,4 @@ nav:
   - Standard Library API: stdlib-api.md
   - Debugging: debugging.md
   - Performance: performance.md
+  - Compiler Architecture: architecture.md

@@ -5,7 +5,7 @@ const std = @import("std");
 const install = @import("../install.zig");
 const hashing = @import("../utils/hashing.zig");
 const constants = @import("../common/constants.zig");
-const Errors = @import("../utils/errors.zig");
+const errors = @import("../utils/errors.zig");
 
 pub fn resolveBundledZigExecutable(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
     const zig_path = try install.zigExecutable(io, allocator);
@@ -15,7 +15,7 @@ pub fn resolveBundledZigExecutable(io: std.Io, allocator: std.mem.Allocator) ![]
         if (err == error.FileNotFound) {
             std.debug.print("Error: the bundled Zig is missing: '{s}' does not exist. Reinstall Doxa, keeping 'bin' and 'lib' together\n", .{zig_path});
         } else {
-            std.debug.print("Error: the bundled Zig at '{s}' cannot be opened: {s}\n", .{ zig_path, Errors.describeSystemError(err) orelse "the system refused it" });
+            std.debug.print("Error: the bundled Zig at '{s}' cannot be opened: {s}\n", .{ zig_path, errors.describeSystemError(err) orelse "the system refused it" });
         }
         std.process.exit(constants.EXIT_CODE_USAGE);
     };

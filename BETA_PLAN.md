@@ -134,9 +134,9 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 
 | Location | Item | Why deferred |
 | --- | --- | --- |
-| `src/analysis/semantic/infer/cast.zig:75-76` | Discarded values in `if`/`as` blocks, and `as` bindings unused because both branches return | Beta decision table: these two warnings are post-beta |
-| `src/analysis/semantic/infer/cast.zig:223` | Narrowing through `a.b.c` and `this.field` | The compiler rejects these reads. See [Unions](docs/unions.md) |
-| `src/codegen/hir/lower_expr.zig:688` | Flat struct literal built in the arena and then copied instead of written in place | Correct today; performance only. Goes with the performance roadmap |
+| `src/analysis/semantic/infer/cast.zig:78-79` | Discarded values in `if`/`as` blocks, and `as` bindings unused because both branches return | Beta decision table: these two warnings are post-beta |
+| `src/analysis/semantic/infer/cast.zig:226` | Narrowing through `a.b.c` and `this.field` | The compiler rejects these reads. See [Unions](docs/unions.md) |
+| `src/codegen/hir/lower/arrays.zig:64` | Flat struct literal built in the arena and then copied instead of written in place | Correct today; performance only. Goes with the performance roadmap |
 | `std/tui/tui.zig:17, 66`, `std/tui/posix.zig:5`, `std/tui/windows.zig:6` | Terminal backends and kitty-keyboard cleanup | `std.tui` is experimental/headless in beta |
 | `std/tui/text.zig:17` | Unicode-generated width tables and UAX #29 segmentation | Experimental module; rename "Phase 7" to a post-beta label so it is not read as a phase of this plan |
 | `src/build/debug_info.zig:79`, `src/debug_split.zig:19` | Big-endian debug info | Big-endian is not a beta target |
@@ -153,7 +153,7 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 | Location | Item | Action |
 | --- | --- | --- |
 | `src/runtime/print.zig:291` | "render Nothing with proper textual payload" | `nothing` is the documented rendering; remove the TODO |
-| 55 references to `plan/*.md` in `src/` and `std/`, 44 in `test/` | The `plan/` directory is not in the repo (16 distinct files, most often `plan/strings.md`, `plan/plain-store-copies.md`, `plan/register-hir.md`) | Rewrite each as a self-contained comment or point it at `docs/`; or check the plan files in if they are meant to stay |
+| 40 references to `plan/*.md` in `src/` and `std/`, 43 in `test/` | The `plan/` directory is not in the repo (13 distinct files, most often `plan/strings.md` and `plan/plain-store-copies.md`) | Rewrite each as a self-contained comment or point it at `docs/`; or check the plan files in if they are meant to stay |
 | `test/misc/group_equals_member.doxa:7` | Stale B015 comment about equal indexes | `test/misc/group_through_union.doxa` already checks distinct members with the same index |
 | `plan.md` (repo root, ignored by `.gitignore`) | Historical array-storage notes that describe a superseded lowering | Keep the supported behavior in the array guide. The local file is outside the cutoff |
 

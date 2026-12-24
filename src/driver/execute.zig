@@ -8,7 +8,7 @@ const shared_file = @import("../utils/shared_file.zig");
 /// `doxa run`'s own status when the program crashed: a trap no handler of the
 /// program's reported, or a signal. The diagnostic names the crash; the status
 /// stays a conventional failure, never the platform's crash code.
-const EXIT_CODE_PROGRAM_CRASHED: u8 = 1;
+const exit_code_program_crashed: u8 = 1;
 
 // Run the program as `doxa compile`'s binary would run, and return the status
 // `doxa run` exits with: the program's own status when it exited, or
@@ -53,17 +53,17 @@ pub fn runExecutable(
     const term = try child.wait(io);
     if (windows_status) |status| if (windowsCrash(status)) |name| {
         std.debug.print("doxa: the program crashed: {s} (0x{X:0>8})\n", .{ name, status });
-        return EXIT_CODE_PROGRAM_CRASHED;
+        return exit_code_program_crashed;
     };
     return switch (term) {
         .exited => |code| code,
         .signal, .stopped => |signal| {
             std.debug.print("doxa: the program was stopped by signal {s}\n", .{signalName(signal)});
-            return EXIT_CODE_PROGRAM_CRASHED;
+            return exit_code_program_crashed;
         },
         .unknown => |status| {
             std.debug.print("doxa: the program ended with an unknown status 0x{X}\n", .{status});
-            return EXIT_CODE_PROGRAM_CRASHED;
+            return exit_code_program_crashed;
         },
     };
 }

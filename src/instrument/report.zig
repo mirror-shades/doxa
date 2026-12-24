@@ -7,7 +7,7 @@
 //! report re-derives neither.
 
 const std = @import("std");
-const Errors = @import("../utils/errors.zig");
+const errors = @import("../utils/errors.zig");
 const builtin = @import("builtin");
 const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
@@ -408,7 +408,7 @@ fn readIfPresent(io: std.Io, alloc: std.mem.Allocator, path: []const u8) ??[]con
     return std.Io.Dir.cwd().readFileAlloc(io, path, alloc, .unlimited) catch |err| switch (err) {
         error.FileNotFound => @as(?[]const u8, null),
         else => {
-            std.debug.print("Error: cannot read {s}: {s}\n", .{ path, Errors.describeSystemError(err) orelse "the system refused it" });
+            std.debug.print("Error: cannot read {s}: {s}\n", .{ path, errors.describeSystemError(err) orelse "the system refused it" });
             return null;
         },
     };

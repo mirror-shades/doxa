@@ -26,17 +26,17 @@ pub fn resolve(io: std.Io, arena: std.mem.Allocator, environ: *const Environ, in
 /// fails without one. Where that cannot be written (no home directory, a
 /// read-only one), it goes in `shared_dir` instead.
 pub fn zigEnvironment(io: std.Io, arena: std.mem.Allocator, environ: *const Environ, shared_dir: []const u8) !*const Environ {
-    if (nonEmpty(environ, ZIG_ENV) != null) return environ;
+    if (nonEmpty(environ, zig_env) != null) return environ;
     if (try locateZig(arena, builtin.os.tag, environ)) |dir| {
         if (writable(io, arena, dir)) return environ;
     }
     const own = try arena.create(Environ);
     own.* = try environ.clone(arena);
-    try own.put(ZIG_ENV, try std.fs.path.join(arena, &.{ shared_dir, "zig-global" }));
+    try own.put(zig_env, try std.fs.path.join(arena, &.{ shared_dir, "zig-global" }));
     return own;
 }
 
-const ZIG_ENV = "ZIG_GLOBAL_CACHE_DIR";
+const zig_env = "ZIG_GLOBAL_CACHE_DIR";
 
 /// Zig 0.16's own default. Zig would read a relative `XDG_CACHE_HOME` from the
 /// directory it runs in, so one counts as no default.
@@ -136,7 +136,7 @@ test "shared cache: Zig's own cache moves only when its default cannot be writte
     for ([_]Case{
         .{ .vars = &.{.{ "HOME", home }}, .expected = null },
         .{ .vars = &.{ .{ "HOME", file }, .{ "XDG_CACHE_HOME", home } }, .expected = null },
-        .{ .vars = &.{ .{ "HOME", file }, .{ ZIG_ENV, "/chosen" } }, .expected = "/chosen" },
+        .{ .vars = &.{ .{ "HOME", file }, .{ zig_env, "/chosen" } }, .expected = "/chosen" },
         .{ .vars = &.{}, .expected = "/shared/zig-global" },
         .{ .vars = &.{.{ "HOME", file }}, .expected = "/shared/zig-global" },
         .{ .vars = &.{ .{ "HOME", home }, .{ "XDG_CACHE_HOME", "relative" } }, .expected = "/shared/zig-global" },
@@ -146,9 +146,9 @@ test "shared cache: Zig's own cache moves only when its default cannot be writte
         for (case.vars) |entry| try environ.put(entry[0], entry[1]);
         const found = try zigEnvironment(io, arena.allocator(), &environ, "/shared");
         if (case.expected) |expected| {
-            try testing.expectEqualStrings(expected, found.get(ZIG_ENV).?);
+            try testing.expectEqualStrings(expected, found.get(zig_env).?);
         } else {
-            try testing.expect(found.get(ZIG_ENV) == null);
+            try testing.expect(found.get(zig_env) == null);
         }
     }
 }

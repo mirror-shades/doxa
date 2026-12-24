@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const Errors = @import("errors.zig");
-const ErrorList = Errors.ErrorList;
+const errors = @import("errors.zig");
+const ErrorList = errors.ErrorList;
 const source_cache = @import("source_cache.zig");
 const source_render = @import("source_render.zig");
 
@@ -271,14 +271,14 @@ pub const Reporter = struct {
         if (exit_code) |code| {
             self.reportCompileError(
                 null,
-                Errors.ErrorCode.INTERNAL_ERROR,
+                errors.ErrorCode.INTERNAL_ERROR,
                 "{s} failed: zig exited with code {d}",
                 .{ step, code },
             );
         } else {
             self.reportCompileError(
                 null,
-                Errors.ErrorCode.INTERNAL_ERROR,
+                errors.ErrorCode.INTERNAL_ERROR,
                 "{s} failed: zig terminated unexpectedly",
                 .{step},
             );
@@ -290,7 +290,7 @@ pub const Reporter = struct {
     pub fn reportBuildArtifactInvalid(self: *Reporter, step: []const u8) void {
         self.reportCompileError(
             null,
-            Errors.ErrorCode.INTERNAL_ERROR,
+            errors.ErrorCode.INTERNAL_ERROR,
             "{s} produced an unreadable object file",
             .{step},
         );

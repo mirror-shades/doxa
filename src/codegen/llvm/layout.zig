@@ -1,6 +1,6 @@
 //! How register-HIR types are laid out in LLVM and in the runtime's memory.
-//! The representation of a value is a function of its type (`plan/
-//! register-hir.md`, "Types and representations"); every answer here is read
+//! The representation of a value is a function of its type
+//! (`docs/architecture.md`, "Types and representations"); every answer here is read
 //! off the type, never off how a value was produced.
 
 const std = @import("std");

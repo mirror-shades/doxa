@@ -20,7 +20,7 @@ const Doc = struct {
     return_display: ?[]const u8 = null,
 };
 
-const DOCS = [_]Doc{
+const docs = [_]Doc{
     .{ .name = "length", .text = "Return the number of elements in a collection, or the byte length of a string." },
     .{ .name = "push", .text = "Append `value` to the end of an array, or concatenate it onto a string." },
     .{ .name = "pop", .text = "Remove and return the last element. Panics on an empty collection.", .return_display = "string | element" },
@@ -55,7 +55,7 @@ pub fn find(label: []const u8) ?*const builtins.BuiltinMethodInfo {
 }
 
 fn docFor(info: *const builtins.BuiltinMethodInfo) ?*const Doc {
-    for (&DOCS) |*doc| {
+    for (&docs) |*doc| {
         if (std.mem.eql(u8, doc.name, info.name)) return doc;
     }
     return null;
@@ -177,7 +177,7 @@ test "every canonical builtin has editor prose" {
     for (all()) |*info| {
         try std.testing.expect(documentation(info).len > 0);
     }
-    try std.testing.expectEqual(DOCS.len, all().len);
+    try std.testing.expectEqual(docs.len, all().len);
 }
 
 test "builtin signatures render arity, optional params, and variadics" {

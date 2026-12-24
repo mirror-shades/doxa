@@ -97,11 +97,23 @@ pub fn evaluate(expr: *const ast.Expr, names: anytype) Evaluation {
     };
 }
 
+/// A deciding left operand skips the right, including its potential faults.
+/// Like control flow, `both` holds and `neither` does not.
+pub fn shortCircuit(op: TokenType, left: TokenLiteral) ?TokenLiteral {
+    if (left != .tetra) return null;
+    return switch (op) {
+        .AND => if (holds(left.tetra)) null else .{ .tetra = .false },
+        .OR => if (holds(left.tetra)) .{ .tetra = .true } else null,
+        else => null,
+    };
+}
+
 fn evaluateBinary(expr: *const ast.Expr, op: TokenType, left: *const ast.Expr, right: *const ast.Expr, names: anytype) Evaluation {
     const l = switch (evaluate(left, names)) {
         .value => |v| v,
         else => |other| return other,
     };
+    if (shortCircuit(op, l)) |value| return .{ .value = value };
     const r = switch (evaluate(right, names)) {
         .value => |v| v,
         else => |other| return other,
@@ -498,4 +510,10 @@ test "first-order tetra operators yield true or false" {
     try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .both } }, unary(.NOT, .{ .tetra = .both }));
     try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .true } }, binary(.BANG_EQUAL, .{ .float = std.math.nan(f64) }, .{ .float = 1 }));
     try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .false } }, binary(.EQUALITY, .{ .float = std.math.nan(f64) }, .{ .float = std.math.nan(f64) }));
+}
+
+/// Shared by semantic evaluation and folding. Dynamic lengths are unknown.
+pub fn fixedArrayLength(info: *const ast.TypeInfo) ?i64 {
+    if (info.base != .Array or info.array_storage == .dynamic) return null;
+    return @intCast(info.array_size orelse return null);
 }

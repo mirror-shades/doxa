@@ -1,24 +1,28 @@
-//! Statement and control-flow lowering for the register HIR: blocks, `if`,
-//! `match`, `as`, loops, quantifiers, and the edges that leave them —
-//! `break`, `continue` and `return` run the pending `defer`s and close the
-//! arenas they leave before they jump.
+//! Statements, scope exits and branch joins. A null result means control left the expression.
 
-const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const Location = @import("../../utils/reporting.zig").Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
-const ErrorList = Errors.ErrorList;
+const errors = @import("../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
+const ErrorList = errors.ErrorList;
 const generator = @import("generator.zig");
-const lower_expr = @import("lower_expr.zig");
 const ir = @import("register/ir.zig");
-const builder_mod = @import("register/builder.zig");
-
 const Lowering = generator.Lowering;
 const Error = generator.Error;
 const HIRType = ir.HIRType;
 const ValueId = ir.ValueId;
 const BlockId = ir.BlockId;
+const defaults = @import("lower/defaults.zig");
+const loops = @import("lower/loops.zig");
+const patterns = @import("lower/patterns.zig");
+
+pub const fixedFill = defaults.fixedFill;
+pub const writtenForm = defaults.writtenForm;
+pub const loop = loops.loop;
+pub const Quantifier = loops.Quantifier;
+pub const quantifier = loops.quantifier;
+pub const cast = patterns.cast;
+pub const matchExpr = patterns.matchExpr;
 
 // ── Functions and statements ──
 
@@ -97,9 +101,9 @@ pub fn statement(l: *Lowering, stmt: ast.Stmt) Error!bool {
 pub fn effect(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     return switch (e.data) {
         .If => ifExpr(l, e, false),
-        .Match => matchExpr(l, e, false),
+        .Match => patterns.matchExpr(l, e, false),
         .Block => blockExpr(l, e, false),
-        .Cast => cast(l, e, false),
+        .Cast => patterns.cast(l, e, false),
         else => l.expr(e),
     };
 }
@@ -110,9 +114,9 @@ fn varDecl(l: *Lowering, stmt: ast.Stmt, name: ast.Token, initializer: ?*ast.Exp
     const ty = try l.g.lowerType(target.slot);
     const value = if (initializer) |init| blk: {
         // `is []` of a fixed array gives each element its default.
-        if (init.data == .Array and init.data.Array.len == 0 and ty == .Array) break :blk try defaultArray(l, ty, target.slot);
+        if (init.data == .Array and init.data.Array.len == 0 and ty == .Array) break :blk try defaults.defaultArray(l, ty, target.slot);
         break :blk try l.exprAs(init, ty) orelse return false;
-    } else try defaultValue(l, ty, target.slot);
+    } else try defaults.defaultValue(l, ty, target.slot);
     // B: a value another binding holds is copied, never shared, except an
     // `each` element whose copy nothing in the loop could tell from it.
     const shared = l.g.semantic.elements.isShared(stmt.base.id);
@@ -127,89 +131,6 @@ fn varDecl(l: *Lowering, stmt: ast.Stmt, name: ast.Token, initializer: ?*ast.Exp
         try l.declareLocal(target.storage, if (name.synthetic) null else name.lexeme, ty, owned, 0, variable);
     }
     return true;
-}
-
-/// A dynamic array's default, which is empty unless it is a struct field
-/// written with a length, or a fixed array whose elements hold their default.
-fn defaultArray(l: *Lowering, ty: HIRType, info: ?*const ast.TypeInfo) Error!ValueId {
-    const arena = try l.arena();
-    if (ty.Array.size == null) {
-        const fixed = if (info) |written| try writtenForm(l, ty, written) else ty;
-        if (fixed.Array.size != null) return l.convert(try defaultArray(l, fixed, info), fixed, ty);
-        const length = try l.constant(.{ .int = 0 }, .Int);
-        return l.define(.{ .array_new = .{ .arena = arena, .length = length } }, ty);
-    }
-    return l.define(.{ .array_new = .{ .arena = arena, .length = null, .fill = try fixedFill(l, ty) } }, ty);
-}
-
-/// What each innermost element of the fixed array `ty` starts as, or null
-/// where zeroed storage already is that, or where a length of zero leaves no
-/// element to fill, whose type then needs no default.
-pub fn fixedFill(l: *Lowering, ty: HIRType) Error!?ValueId {
-    var element = ty;
-    while (element == .Array) : (element = element.Array.element.*) {
-        const size = element.Array.size orelse break;
-        if (size == 0) return null;
-    }
-    return if (zeroIsDefault(l, element)) null else try defaultValue(l, element, null);
-}
-
-/// The array type `ty` of a struct field with the lengths it was written with,
-/// outermost first: `int[2][3]` for a field stored as `int[][]`.
-pub fn writtenForm(l: *Lowering, ty: HIRType, info: *const ast.TypeInfo) Error!HIRType {
-    if (ty != .Array or ty.Array.size != null) return ty;
-    const size = info.declared_size orelse return ty;
-    if (size == 0) return ty;
-    const element = try l.g.alloc.create(HIRType);
-    element.* = try writtenForm(l, ty.Array.element.*, info.array_type.?);
-    return .{ .Array = .{ .element = element, .size = @intCast(size) } };
-}
-
-/// Whether zeroed storage is already the default of a fixed array's element.
-fn zeroIsDefault(l: *Lowering, ty: HIRType) bool {
-    return switch (ty) {
-        .Int, .Float, .Byte, .String, .Tetra, .Nothing => true,
-        .Struct => |id| for (l.g.semantic.struct_table.fields(id).?) |field| {
-            switch (field.hir_type) {
-                .Int, .Float, .Byte, .String, .Tetra, .Nothing => {},
-                else => break false,
-            }
-        } else true,
-        else => false,
-    };
-}
-
-/// The value a declaration without an initializer holds. Semantic analysis
-/// rejects one whose type has no default (`type_ops.requireDefault`). `info` is
-/// the type as written, which orders a union's members and gives a field's
-/// array its length; null for the element of a fixed array, which is neither.
-fn defaultValue(l: *Lowering, ty: HIRType, info: ?*const ast.TypeInfo) Error!ValueId {
-    return switch (ty) {
-        .Int => l.constant(.{ .int = 0 }, .Int),
-        .Float => l.constant(.{ .float = 0.0 }, .Float),
-        .Byte => l.constant(.{ .byte = 0 }, .Byte),
-        .String => l.constant(.{ .string = "" }, .String),
-        .Tetra => l.constant(.{ .tetra = .false }, .Tetra),
-        .Nothing => l.nothing(),
-        .Array => defaultArray(l, ty, info),
-        .Struct => |id| {
-            const declared = l.g.semantic.struct_table.fields(id).?;
-            const values = try l.g.alloc.alloc(ValueId, declared.len);
-            for (declared, values) |field, *out| out.* = try defaultValue(l, field.hir_type, field.type_info);
-            return l.define(.{ .struct_new = .{ .arena = try l.arena(), .fields = values } }, ty);
-        },
-        // A union holds the default of its first member as written
-        // (docs/unions.md); the HIR type keeps its members in canonical order.
-        .Union => {
-            const first = info.?.union_type.?.types[0];
-            const member = try l.g.lowerType(first);
-            return l.convert(try defaultValue(l, member, first), member, ty);
-        },
-        .Enum, .Group, .Function, .Unknown, .Poison => {
-            l.g.reporter.reportInternal("a {s} declaration without an initializer has no default value", .{@tagName(ty)}, @src());
-            return ErrorList.TypeMismatch;
-        },
-    };
 }
 
 // ── Edges out ──
@@ -320,7 +241,7 @@ fn closingBrace(span: Location) Location {
 
 /// A block's statements and value, in the arena already innermost: a loop's
 /// body runs in the loop's own body arena.
-fn blockBody(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
+pub fn blockBody(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
     const data = e.data.Block;
     try l.pushDefers();
     for (data.statements) |stmt| {
@@ -345,12 +266,12 @@ fn blockBody(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
 
 /// The join of a value-producing branch: its block, and the parameter that
 /// is the value, when one is wanted.
-const Join = struct {
+pub const Join = struct {
     block: BlockId,
     value: ?ValueId,
     ty: HIRType,
 
-    fn init(l: *Lowering, e: *ast.Expr, want: bool) Error!Join {
+    pub fn init(l: *Lowering, e: *ast.Expr, want: bool) Error!Join {
         const ty: HIRType = if (want) try l.g.typeOf(e) else .Nothing;
         const block = try l.b.createBlock();
         const value: ?ValueId = if (ty != .Nothing) try l.b.blockParam(block, .of(ty)) else null;
@@ -358,20 +279,20 @@ const Join = struct {
     }
 
     /// Jump to the join with `v`, of type `from`, as the branch's value.
-    fn arrive(self: Join, l: *Lowering, v: ValueId, from: HIRType) Error!void {
+    pub fn arrive(self: Join, l: *Lowering, v: ValueId, from: HIRType) Error!void {
         if (self.value == null) return l.b.jump(.{ .block = self.block });
         try l.b.jump(.{ .block = self.block, .args = &.{try l.convert(v, from, self.ty)} });
     }
 
     /// Lower `arm` and jump to the join with its value; nothing when control
     /// leaves the arm.
-    fn arm(self: Join, l: *Lowering, e: *ast.Expr) Error!void {
+    pub fn arm(self: Join, l: *Lowering, e: *ast.Expr) Error!void {
         const v = (if (self.value != null) try l.expr(e) else try effect(l, e)) orelse return;
         try self.arrive(l, v, if (self.value != null) try l.g.typeOf(e) else .Nothing);
     }
 
     /// Continue after the join; null when no branch reaches it.
-    fn finish(self: Join, l: *Lowering) Error!?ValueId {
+    pub fn finish(self: Join, l: *Lowering) Error!?ValueId {
         try l.b.seal(self.block);
         if (l.b.isDead(self.block)) return null;
         l.b.switchTo(self.block);
@@ -381,6 +302,14 @@ const Join = struct {
 
 pub fn ifExpr(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
     const data = e.data.If;
+    // A folded condition selects control flow, not the expression's type.
+    if (l.g.semantic.selected_then.get(e.base.id)) |take_then| {
+        const arm = (if (take_then) data.then_branch else data.else_branch) orelse return try l.nothing();
+        const ty: HIRType = if (want) try l.g.typeOf(e) else .Nothing;
+        if (ty == .Nothing) return effect(l, arm);
+        const value = try l.expr(arm) orelse return null;
+        return try l.convert(value, try l.g.typeOf(arm), ty);
+    }
     const c = try l.cond(data.condition.?) orelse return null;
     const then = try l.b.createBlock();
     const otherwise = try l.b.createBlock();
@@ -398,455 +327,4 @@ pub fn ifExpr(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
         try join.arrive(l, try l.nothing(), .Nothing);
     }
     return join.finish(l);
-}
-
-// ── Loops ──
-
-/// A loop opens an arena for its own state and, inside it, one for its body,
-/// reset at the start of every iteration and again before the step. The
-/// condition-false exit and every `break` close both.
-pub fn loop(l: *Lowering, e: *ast.Expr) Error!?ValueId {
-    const lp = e.data.Loop;
-    const outer_depth = l.arenas.items.len;
-    const state = try l.b.define(.{ .scope_enter = .{ .parent = try l.arena() } }, .arena);
-    try l.pushArena(state, .owned);
-    defer l.arenas.shrinkRetainingCapacity(outer_depth);
-
-    if (lp.var_decl) |init| {
-        if (!try statement(l, init.*)) return null;
-    }
-    // What the loop iterates, once, in its own arena.
-    if (lp.over) |over| try l.held.put(l.g.alloc, e.base.id, try l.expr(over) orelse return null);
-    const body_arena = try l.b.define(.{ .scope_enter = .{ .parent = state } }, .arena);
-    try l.pushArena(body_arena, .owned);
-    const body_var = l.innermostArenaVar();
-
-    const header = try l.b.createBlock();
-    const body = try l.b.createBlock();
-    const latch = try l.b.createBlock();
-    const exit = try l.b.createBlock();
-    try l.b.jump(.{ .block = header });
-
-    // The header, the body and the step run every iteration.
-    const outer_loop = try l.b.enterLoop(body_arena);
-    l.b.switchTo(header);
-    const c = if (lp.condition) |condition| try l.cond(condition) else try l.b.define(.{ .tetra_holds = .{ .operand = try l.constant(.{ .tetra = .true }, .Tetra) } }, .cond);
-    if (c) |go| try l.b.branch(go, .{ .block = body }, .{ .block = exit });
-    try l.b.seal(body);
-
-    l.b.switchTo(body);
-    if (!l.b.isDead(body)) {
-        try l.b.defVar(body_var, try l.b.define(.{ .scope_reset = .{ .arena = try l.b.useVar(body_var) } }, .arena));
-        try l.loops.append(l.g.alloc, .{
-            .break_block = exit,
-            .continue_block = latch,
-            .arena_depth = l.arenas.items.len,
-            .defer_depth = l.defers.items.len,
-        });
-        const reached = switch (lp.body.data) {
-            .Block => try blockBody(l, lp.body, false),
-            else => try effect(l, lp.body),
-        };
-        _ = l.loops.pop();
-        if (reached != null) try l.b.jump(.{ .block = latch });
-    }
-
-    try l.b.seal(latch);
-    l.b.switchTo(latch);
-    if (!l.b.isDead(latch)) {
-        try l.b.defVar(body_var, try l.b.define(.{ .scope_reset = .{ .arena = try l.b.useVar(body_var) } }, .arena));
-        const stepped = if (lp.step) |step| try effect(l, step) else try l.nothing();
-        if (stepped != null) try l.b.jump(.{ .block = header });
-    }
-    try l.b.seal(header);
-    l.b.leaveLoop(outer_loop);
-
-    try l.b.seal(exit);
-    if (l.b.isDead(exit)) return null;
-    l.b.switchTo(exit);
-    try l.exitArenas(outer_depth);
-    return try l.nothing();
-}
-
-pub const Quantifier = enum { exists, forall };
-
-/// `exists x in a : p` / `forall x in a : p`: a loop over `a` binding each
-/// element to `x`. `exists` is `true` at the first element `p` holds for and
-/// `false` after the last; `forall` is `false` at the first it does not and
-/// `true` after the last.
-pub fn quantifier(l: *Lowering, variable: ast.Token, array: *ast.Expr, condition: *ast.Expr, storage: ?u32, kind: Quantifier) Error!?ValueId {
-    const array_type = try l.g.typeOf(array);
-    const element = array_type.Array.element.*;
-    const items = try l.expr(array) orelse return null;
-    const count = try l.define(.{ .array_len = .{ .operand = items } }, .Int);
-    const index = try l.b.declareVar(.of(.Int));
-    try l.b.defVar(index, try l.constant(.{ .int = 0 }, .Int));
-
-    const header = try l.b.createBlock();
-    const body = try l.b.createBlock();
-    const next = try l.b.createBlock();
-    const done = try l.b.createBlock();
-    const answer = try l.b.blockParam(done, .of(.Tetra));
-    const exhausted = try l.constant(.{ .tetra = if (kind == .exists) .false else .true }, .Tetra);
-    const decided = try l.constant(.{ .tetra = if (kind == .exists) .true else .false }, .Tetra);
-    try l.b.jump(.{ .block = header });
-
-    const outer_loop = try l.b.enterLoop(null);
-    l.b.switchTo(header);
-    const i = try l.b.useVar(index);
-    const more = try l.b.define(.{ .cmp = .{ .op = .Lt, .lhs = i, .rhs = count } }, .cond);
-    try l.b.branch(more, .{ .block = body }, .{ .block = done, .args = &.{exhausted} });
-    try l.b.seal(body);
-
-    l.b.switchTo(body);
-    const item = try l.define(.{ .array_get = .{ .array = items, .index = i } }, element);
-    if (storage) |s| try l.declareLocal(s, variable.lexeme, element, item, 0, false);
-    if (try l.cond(condition)) |holds| {
-        if (kind == .exists) {
-            try l.b.branch(holds, .{ .block = done, .args = &.{decided} }, .{ .block = next });
-        } else {
-            try l.b.branch(holds, .{ .block = next }, .{ .block = done, .args = &.{decided} });
-        }
-    }
-    try l.b.seal(next);
-    l.b.switchTo(next);
-    if (!l.b.isDead(next)) {
-        const one = try l.constant(.{ .int = 1 }, .Int);
-        try l.b.defVar(index, try l.define(.{ .arith = .{ .op = .Add, .lhs = i, .rhs = one } }, .Int));
-        try l.b.jump(.{ .block = header });
-    }
-    try l.b.seal(header);
-    l.b.leaveLoop(outer_loop);
-    try l.b.seal(done);
-    l.b.switchTo(done);
-    return answer;
-}
-
-// ── `as` ──
-
-/// `v as T then a else b`: the subject narrowed to `T` when it holds one,
-/// else the `else` branch, which analysis requires.
-pub fn cast(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
-    const data = e.data.Cast;
-    const subject_type = try l.g.typeOf(data.value);
-    const subject = try l.expr(data.value) orelse return null;
-    const target = try l.g.lowerType(data.target.?);
-    const join = try Join.init(l, e, want);
-
-    const ok = try l.b.createBlock();
-    const fail = try l.b.createBlock();
-    switch (try typeTest(l, subject, subject_type, target)) {
-        .always => try l.b.jump(.{ .block = ok }),
-        .never => try l.b.jump(.{ .block = fail }),
-        .cond => |c| try l.b.branch(c, .{ .block = ok }, .{ .block = fail }),
-    }
-    try l.b.seal(ok);
-    try l.b.seal(fail);
-
-    l.b.switchTo(fail);
-    if (!l.b.isDead(fail)) {
-        if (data.decl_else) |binding| try bindCast(l, data.decl_name.?, binding, subject, subject_type);
-        try join.arm(l, data.else_branch.?);
-    }
-
-    l.b.switchTo(ok);
-    if (!l.b.isDead(ok)) {
-        if (data.decl_then) |binding| try bindCast(l, data.decl_name.?, binding, subject, subject_type);
-        if (data.then_branch) |then| {
-            // A block `then` runs for its effect; the cast's value is the
-            // narrowed subject.
-            if (then.data == .Block) {
-                if (try effect(l, then) != null) try join.arrive(l, try l.convert(subject, subject_type, target), target);
-            } else {
-                try join.arm(l, then);
-            }
-        } else {
-            try join.arrive(l, try l.convert(subject, subject_type, target), target);
-        }
-    }
-    return join.finish(l);
-}
-
-/// Bind the name a cast declares for one branch to the subject, read as the
-/// branch's narrowed type.
-fn bindCast(l: *Lowering, name: []const u8, binding: ast.CastBinding, subject: ValueId, subject_type: HIRType) Error!void {
-    const narrowed = try l.g.lowerType(binding.type_info);
-    try l.declareLocal(binding.storage, name, narrowed, try l.convert(subject, subject_type, narrowed), 0, false);
-}
-
-const Test = union(enum) {
-    always,
-    never,
-    cond: ValueId,
-};
-
-/// Whether `subject`, of `subject_type`, holds a `target`: decided statically
-/// for an unboxed subject, by its member for a box.
-fn typeTest(l: *Lowering, subject: ValueId, subject_type: HIRType, target: HIRType) Error!Test {
-    if (!subject_type.isBoxed()) return if (subject_type.eql(target)) .always else .never;
-    var indices: []const u32 = undefined;
-    if (target.isBoxed()) {
-        // Narrowing to a smaller box: every member of the target.
-        var all: std.ArrayListUnmanaged(u32) = .empty;
-        for (try l.g.boxMembers(target)) |member| {
-            for (try l.g.membersNamed(subject_type, member)) |i| try all.append(l.g.alloc, i);
-        }
-        indices = all.items;
-    } else {
-        indices = try l.g.membersNamed(subject_type, target);
-    }
-    if (indices.len == 0) return .never;
-    if (indices.len == (try l.g.boxMembers(subject_type)).len) return .always;
-    return .{ .cond = try l.b.define(.{ .member_test = .{ .operand = subject, .members = indices } }, .cond) };
-}
-
-// ── `match` ──
-
-/// A `match` over an enum's variants or a box's members is one `switch`;
-/// any other is a chain of tests, arm by arm, pattern by pattern.
-pub fn matchExpr(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
-    const data = e.data.Match;
-    const subject_type = try l.g.typeOf(data.value);
-    const subject = try l.expr(data.value) orelse return null;
-    const join = try Join.init(l, e, want);
-
-    const bodies = try l.g.alloc.alloc(BlockId, data.cases.len);
-    for (bodies) |*b| b.* = try l.b.createBlock();
-    const fail = try l.b.createBlock();
-
-    if (try switchCases(l, data.cases, subject, subject_type)) |plan| {
-        const cases = try l.g.alloc.alloc(builder_mod.Case, plan.cases.len);
-        for (plan.cases, cases) |case, *out| out.* = .{ .value = case.value, .target = .{ .block = bodies[case.arm] } };
-        const default: BlockId = if (plan.default) |arm| bodies[arm] else fail;
-        try l.b.switchOn(plan.operand, cases, .{ .block = default });
-    } else {
-        for (data.cases, bodies) |case, body| {
-            if (try armChecks(l, case, subject, subject_type, body)) break;
-        }
-        if (!l.b.isTerminated()) try l.b.jump(.{ .block = fail });
-    }
-
-    try l.b.seal(fail);
-    l.b.switchTo(fail);
-    if (!l.b.isDead(fail)) {
-        // No arm matched: a value match has no value to give.
-        if (join.value != null) try l.b.unreachableTerm() else try join.arrive(l, try l.nothing(), .Nothing);
-    }
-
-    for (data.cases, bodies) |case, body| {
-        try l.b.seal(body);
-        if (l.b.isDead(body)) continue;
-        l.b.switchTo(body);
-        try bindDestructured(l, case, subject, subject_type);
-        try join.arm(l, case.body);
-    }
-    return join.finish(l);
-}
-
-fn isElse(pattern: ast.Token) bool {
-    return pattern.type == .ELSE or std.mem.eql(u8, pattern.lexeme, "else");
-}
-
-/// The path pattern spelling `case.patterns[i]`, if it has one.
-fn pathOf(case: ast.MatchCase, i: usize) ?ast.MatchCase.PathPattern {
-    for (case.path_patterns) |path| {
-        if (path.pattern == i) return path;
-    }
-    return null;
-}
-
-const SwitchPlan = struct {
-    operand: ValueId,
-    cases: []const struct { value: i64, arm: usize },
-    default: ?usize,
-};
-
-/// A `switch` for a match whose every pattern is a variant of the subject's
-/// enum, or a member of the subject's box naming no variant, or `else`.
-fn switchCases(l: *Lowering, cases: []const ast.MatchCase, subject: ValueId, subject_type: HIRType) Error!?SwitchPlan {
-    if (subject_type != .Enum and !subject_type.isBoxed()) return null;
-    const Entry = @typeInfo(@FieldType(SwitchPlan, "cases")).pointer.child;
-    var entries: std.ArrayListUnmanaged(Entry) = .empty;
-    var default: ?usize = null;
-    for (cases, 0..) |case, arm| {
-        for (case.patterns, 0..) |pattern, i| {
-            if (isElse(pattern)) {
-                if (default == null) default = arm;
-                continue;
-            }
-            const resolved = if (i < case.resolved.len) case.resolved[i] else return null;
-            const values: []const u32 = switch (subject_type) {
-                .Enum => |id| switch (resolved) {
-                    .variant => |ref| if (l.g.semantic.enum_table.idOf(ref) == id) &.{try lower_expr.variantIndex(l, id, pattern)} else return null,
-                    else => return null,
-                },
-                else => switch (resolved) {
-                    // A path naming a variant inside the member narrows it
-                    // further than the box index can.
-                    .type => |ref| blk: {
-                        if (pathOf(case, i)) |path| {
-                            if (path.variant != null) return null;
-                        }
-                        break :blk try l.g.membersNamed(subject_type, try l.g.typeForRef(ref));
-                    },
-                    .token => blk: {
-                        const named = try tokenType(l, pattern, subject_type) orelse return null;
-                        break :blk try l.g.membersNamed(subject_type, named);
-                    },
-                    .variant => return null,
-                },
-            };
-            for (values) |v| {
-                const taken = for (entries.items) |entry| {
-                    if (entry.value == v) break true;
-                } else false;
-                if (!taken) try entries.append(l.g.alloc, .{ .value = v, .arm = arm });
-            }
-        }
-    }
-    const operand = if (subject_type == .Enum) subject else try l.define(.{ .member_index = .{ .operand = subject } }, .Int);
-    return .{ .operand = operand, .cases = entries.items, .default = default };
-}
-
-/// The type a builtin type pattern names against a box subject (`int`,
-/// `string[]`, `nothing`), by the name it is shown with; null for a token
-/// that names no type.
-fn tokenType(l: *Lowering, pattern: ast.Token, subject_type: HIRType) Error!?HIRType {
-    const names_type = switch (pattern.type) {
-        .INT_TYPE, .FLOAT_TYPE, .STRING_TYPE, .BYTE_TYPE, .TETRA_TYPE, .NOTHING_TYPE => true,
-        .NOTHING => subject_type.isBoxed(),
-        else => std.mem.indexOf(u8, pattern.lexeme, "[]") != null,
-    };
-    if (!names_type) return null;
-    const spelled = if (pattern.type == .NOTHING) "nothing" else pattern.lexeme;
-    if (!subject_type.isBoxed()) return null;
-    for (try l.g.boxMembers(subject_type)) |member| {
-        if (std.mem.eql(u8, try lower_expr.displayName(l, member), spelled)) return member;
-    }
-    // The box holds no such type: the pattern names one it can never be.
-    return .Unknown;
-}
-
-/// Emit the tests of one arm, each jumping to `body` when it matches.
-/// True when the arm always matches, so no later arm can run.
-fn armChecks(l: *Lowering, case: ast.MatchCase, subject: ValueId, subject_type: HIRType, body: BlockId) Error!bool {
-    for (case.patterns, 0..) |pattern, i| {
-        const t = try patternTest(l, case, i, pattern, subject, subject_type);
-        switch (t) {
-            .always => {
-                try l.b.jump(.{ .block = body });
-                return true;
-            },
-            .never => {},
-            .cond => |c| {
-                const next = try l.b.createBlock();
-                try l.b.branch(c, .{ .block = body }, .{ .block = next });
-                try l.b.seal(next);
-                l.b.switchTo(next);
-            },
-        }
-    }
-    return false;
-}
-
-fn patternTest(l: *Lowering, case: ast.MatchCase, i: usize, pattern: ast.Token, subject: ValueId, subject_type: HIRType) Error!Test {
-    if (isElse(pattern)) return .always;
-    const resolved: ast.MatchCase.Resolved = if (i < case.resolved.len) case.resolved[i] else .token;
-    switch (resolved) {
-        .type => |ref| {
-            const named = try l.g.typeForRef(ref);
-            const t = try typeTest(l, subject, subject_type, named);
-            // A path naming a variant inside a group's enum member narrows to
-            // that variant.
-            if (pathOf(case, i)) |path| {
-                if (subject_type == .Group and named == .Enum) {
-                    if (path.variant) |variant| {
-                        return memberEquals(l, t, subject, named, .{ .enum_variant = try lower_expr.variantIndex(l, named.Enum, variant) });
-                    }
-                }
-            }
-            return t;
-        },
-        .variant => |ref| {
-            const id = l.g.semantic.enum_table.idOf(ref).?;
-            const named: HIRType = .{ .Enum = id };
-            const c: ir.Constant = .{ .enum_variant = try lower_expr.variantIndex(l, id, pattern) };
-            return memberEquals(l, try typeTest(l, subject, subject_type, named), subject, named, c);
-        },
-        .token => {
-            if (subject_type.isBoxed()) {
-                if (try tokenType(l, pattern, subject_type)) |named| {
-                    if (named == .Unknown) return .never;
-                    return typeTest(l, subject, subject_type, named);
-                }
-            } else if (try staticTokenType(pattern)) |named| {
-                return if (named.eql(subject_type)) .always else .never;
-            }
-            const lit = lower_expr.literalConstant(pattern.literal) orelse return .never;
-            if (subject_type.isBoxed()) return memberEquals(l, try typeTest(l, subject, subject_type, lit.ty), subject, lit.ty, lit.c);
-            const value = try l.convert(try l.constant(lit.c, lit.ty), lit.ty, subject_type);
-            return .{ .cond = try l.b.define(.{ .cmp = .{ .op = .Eq, .lhs = subject, .rhs = value } }, .cond) };
-        },
-    }
-}
-
-/// A builtin type pattern over an unboxed subject: decided by its type.
-fn staticTokenType(pattern: ast.Token) Error!?HIRType {
-    return switch (pattern.type) {
-        .INT_TYPE => .Int,
-        .FLOAT_TYPE => .Float,
-        .STRING_TYPE => .String,
-        .BYTE_TYPE => .Byte,
-        .TETRA_TYPE => .Tetra,
-        .NOTHING_TYPE => .Nothing,
-        else => null,
-    };
-}
-
-/// `holds` and, when the subject is that member, its value equals `c`: a
-/// subject that is the member compares directly; a box compares its payload
-/// once it is known to hold the member.
-fn memberEquals(l: *Lowering, holds: Test, subject: ValueId, member: HIRType, c: ir.Constant) Error!Test {
-    const expected = try l.constant(c, member);
-    switch (holds) {
-        .never => return .never,
-        .always => {
-            const value = if (l.b.values.items[@intFromEnum(subject)].ty.eql(.of(member))) subject else try l.define(.{ .unbox = .{ .operand = subject } }, member);
-            return .{ .cond = try l.b.define(.{ .cmp = .{ .op = .Eq, .lhs = value, .rhs = expected } }, .cond) };
-        },
-        .cond => |is_member| {
-            const payload_block = try l.b.createBlock();
-            const join = try l.b.createBlock();
-            const answer = try l.b.blockParam(join, .cond);
-            try l.b.branch(is_member, .{ .block = payload_block }, .{ .block = join, .args = &.{is_member} });
-            try l.b.seal(payload_block);
-            l.b.switchTo(payload_block);
-            const payload = try l.define(.{ .unbox = .{ .operand = subject } }, member);
-            const equal = try l.b.define(.{ .cmp = .{ .op = .Eq, .lhs = payload, .rhs = expected } }, .cond);
-            try l.b.jump(.{ .block = join, .args = &.{equal} });
-            try l.b.seal(join);
-            l.b.switchTo(join);
-            return .{ .cond = answer };
-        },
-    }
-}
-
-/// Bind each field a destructuring arm names: the arm's struct, read out of
-/// the subject, field by field.
-fn bindDestructured(l: *Lowering, case: ast.MatchCase, subject: ValueId, subject_type: HIRType) Error!void {
-    if (case.path_patterns.len == 0 or case.path_patterns[0].field_names.len == 0) return;
-    const path = case.path_patterns[0];
-    const struct_id = switch (case.resolved[path.pattern]) {
-        .type => |ref| l.g.semantic.struct_table.idOf(ref).?,
-        .token, .variant => unreachable, // analysis reports a non-struct destructure
-    };
-    const object = try l.convert(subject, subject_type, .{ .Struct = struct_id });
-    const fields = l.g.semantic.struct_table.fields(struct_id).?;
-    for (path.field_names, path.field_storages) |name, storage| {
-        const field = for (fields) |f| {
-            if (std.mem.eql(u8, f.name, name.lexeme)) break f;
-        } else unreachable; // analysis bound only declared fields
-        const v = try l.define(.{ .field_get = .{ .object = object, .index = field.index } }, field.hir_type);
-        try l.declareLocal(storage, name.lexeme, field.hir_type, v, 0, false);
-    }
 }

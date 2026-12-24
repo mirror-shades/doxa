@@ -2,7 +2,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const LexicalAnalyzer = @import("../src/analysis/lexical.zig").LexicalAnalyzer;
-const Parser = @import("../src/parser/parser_types.zig").Parser;
+const Parser = @import("../src/parser/parser.zig").Parser;
 const Reporting = @import("../src/utils/reporting.zig");
 const ErrorCode = @import("../src/utils/errors.zig").ErrorCode;
 

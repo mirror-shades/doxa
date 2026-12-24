@@ -1,7 +1,7 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 
 const TokenKind = enum {
     ident,

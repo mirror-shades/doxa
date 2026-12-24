@@ -1,20 +1,20 @@
 const std = @import("std");
-const Reporting = @import("../utils/reporting.zig");
-const Location = Reporting.Location;
-const Reporter = Reporting.Reporter;
+const reporting = @import("../utils/reporting.zig");
+const Location = reporting.Location;
+const Reporter = reporting.Reporter;
 
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 
-const TokenImport = @import("../types/token.zig");
-const Token = TokenImport.Token;
-const TokenType = TokenImport.TokenType;
+const token = @import("../types/token.zig");
+const Token = token.Token;
+const TokenType = token.TokenType;
 
-const TypesImport = @import("../types/types.zig");
-const Tetra = TypesImport.Tetra;
-const TokenLiteral = TypesImport.TokenLiteral;
-const StringSegment = TypesImport.StringSegment;
+const types = @import("../types/types.zig");
+const Tetra = types.Tetra;
+const TokenLiteral = types.TokenLiteral;
+const StringSegment = types.StringSegment;
 
 const max_nesting = @import("../common/constants.zig").MAX_NESTING;
 const ident = @import("../common/ident.zig");
@@ -991,7 +991,7 @@ pub const LexicalAnalyzer = struct {
     /// every later phase looks the intrinsic up by.
     fn internalMethod(self: *LexicalAnalyzer) !void {
         const method_name = self.getMethodName();
-        const tt = TokenImport.methodNameToTokenType(method_name) orelse return error.InvalidInternalMethod;
+        const tt = token.methodNameToTokenType(method_name) orelse return error.InvalidInternalMethod;
         try self.addLongToken(tt, .nothing, method_name);
     }
 

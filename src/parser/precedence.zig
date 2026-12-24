@@ -1,12 +1,14 @@
+const match_parser = @import("match_parser.zig");
+const control_parser = @import("control_parser.zig");
 const std = @import("std");
 const token = @import("../types/token.zig");
-const Parser = @import("./parser_types.zig").Parser;
+const Parser = @import("./parser.zig").Parser;
 const expr_parser = @import("./expression_parser.zig");
 const decl_parser = @import("./declaration_parser.zig");
-const quantifer_parser = @import("./quantifer_parser.zig");
+const quantifier_parser = @import("./quantifier_parser.zig");
 const ast = @import("../ast/ast.zig");
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 
 const unary = expr_parser.unary;
 const binary = expr_parser.binary;
@@ -26,27 +28,21 @@ const parseStructDecl = decl_parser.parseStructDecl;
 const enumDeclPrefix = decl_parser.enumDeclPrefix;
 const enumMember = Parser.enumMember;
 
-const parseIfExpr = expr_parser.parseIfExpr;
-const whileExpr = expr_parser.whileExpr;
-const forExpr = expr_parser.forExpr;
-const parseMatchExpr = expr_parser.parseMatchExpr;
-const returnExpr = expr_parser.returnExpr;
-const parseBreakExpr = expr_parser.parseBreakExpr;
-const unreachableExpr = expr_parser.unreachableExpr;
+const parseIfExpr = control_parser.parseIfExpr;
+const whileExpr = control_parser.whileExpr;
+const forExpr = control_parser.forExpr;
+const parseMatchExpr = match_parser.parseMatchExpr;
+const returnExpr = control_parser.returnExpr;
+const parseBreakExpr = control_parser.parseBreakExpr;
+const unreachableExpr = control_parser.unreachableExpr;
 
 const typeofExpr = expr_parser.typeofExpr;
 const lengthofExpr = expr_parser.lengthofExpr;
 const internalCallExpr = Parser.internalCallExpr;
 
-const existentialQuantifier = quantifer_parser.existentialQuantifier;
-const universalQuantifier = quantifer_parser.universalQuantifier;
-const inOperator = quantifer_parser.inOperator;
-
-const arrayPush = Parser.arrayPush;
-const arrayLength = Parser.arrayLength;
-const arrayPop = Parser.arrayPop;
-const arrayIsEmpty = Parser.arrayIsEmpty;
-const arrayConcat = Parser.arrayConcat;
+const existentialQuantifier = quantifier_parser.existentialQuantifier;
+const universalQuantifier = quantifier_parser.universalQuantifier;
+const inOperator = quantifier_parser.inOperator;
 
 pub const ParseFn = *const fn (*Parser, ?*ast.Expr, Precedence) ErrorList!?*ast.Expr;
 
@@ -101,16 +97,16 @@ pub const rules = blk: {
     r.set(.POWER, .{ .infix = binary, .precedence = .EXPONENT, .associativity = .RIGHT }); // Right associative for exponentiation
 
     // Add compound assignment operators
-    r.set(.PLUS_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.MINUS_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.POWER_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.ASTERISK_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.PLUS_WRAP_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.MINUS_WRAP_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.ASTERISK_WRAP_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.SLASH_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.DOUBLE_SLASH_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
-    r.set(.MODULO_EQUAL, .{ .infix = compound_assignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.PLUS_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.MINUS_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.POWER_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.ASTERISK_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.PLUS_WRAP_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.MINUS_WRAP_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.ASTERISK_WRAP_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.SLASH_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.DOUBLE_SLASH_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
+    r.set(.MODULO_EQUAL, .{ .infix = compoundAssignment, .precedence = .ASSIGNMENT, .associativity = .RIGHT });
 
     // Comparison operators
     r.set(.EQUALITY, .{ .infix = binary, .precedence = .EQUALITY });
@@ -171,7 +167,7 @@ pub const rules = blk: {
 
     // Add loop support (unified Loop is produced by these parsers)
     r.set(.WHILE, .{ .prefix = whileExpr });
-    r.set(.DO, .{ .prefix = expr_parser.doExpr });
+    r.set(.DO, .{ .prefix = control_parser.doExpr });
     r.set(.FOR, .{ .prefix = forExpr });
 
     // Add struct declaration rule in the rules block
@@ -315,7 +311,7 @@ pub fn parsePrecedence(self: *Parser, precedence_level: Precedence) ErrorList!?*
 /// is a `Held` of the node, the target's current value, so a target with an
 /// effect (`a[k()] += 1`) runs it once, and the operation is typed and lowered
 /// as the `Binary` it spells.
-fn compound_assignment(self: *Parser, left: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
+fn compoundAssignment(self: *Parser, left: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
     const target = left orelse return error.InvalidAssignmentTarget;
     switch (target.data) {
         .Variable, .Index, .FieldAccess => {},

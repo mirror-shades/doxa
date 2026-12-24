@@ -3,7 +3,7 @@
 //! the feature modules.
 
 const std = @import("std");
-const Types = @import("../types/types.zig");
+const types = @import("../types/types.zig");
 const stdlib = @import("../stdlib/catalog.zig");
 
 pub const JsonValue = std.json.Value;
@@ -51,7 +51,7 @@ pub const CachedCallable = struct {
 
 pub const CachedType = struct {
     name: []const u8,
-    kind: Types.CustomTypeKind,
+    kind: types.CustomTypeKind,
     fields: []CachedField,
     methods: []CachedMethod,
     enum_variants: [][]const u8,

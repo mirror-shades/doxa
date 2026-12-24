@@ -4,13 +4,13 @@
 const std = @import("std");
 const constants = @import("../common/constants.zig");
 const MemoryManager = @import("../utils/memory.zig").MemoryManager;
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
 const Profiler = @import("../utils/profiler.zig").Profiler;
 const LexicalAnalyzer = @import("../analysis/lexical.zig").LexicalAnalyzer;
 const SemanticAnalyzer = @import("../analysis/semantic/semantic.zig").SemanticAnalyzer;
-const Parser = @import("../parser/parser_types.zig").Parser;
-const AST = @import("../ast/ast.zig");
+const Parser = @import("../parser/parser.zig").Parser;
+const ast = @import("../ast/ast.zig");
 const Token = @import("../types/token.zig").Token;
 const ModuleLoader = @import("../module/loader.zig").ModuleLoader;
 const module_graph = @import("../module/graph.zig");
@@ -51,16 +51,16 @@ pub const Pipeline = struct {
         profiler.begin("compile");
 
         profiler.begin("lex");
-        const lexedTokens = lexicAnalysis(io, memory_manager, source, script_path, reporter) catch |err| {
+        const lexed_tokens = lexicalAnalysis(io, memory_manager, source, script_path, reporter) catch |err| {
             if (!reporter.hasCompileErrors()) {
                 diagnostics.reportPhaseFailure(reporter, "lexer", err);
             }
             diagnostics.exitIfCompileErrors(reporter);
             return err;
         };
-        defer lexedTokens.deinit();
+        defer lexed_tokens.deinit();
         if (options.reporter_options.debug_lexer) {
-            for (lexedTokens.items) |token| {
+            for (lexed_tokens.items) |token| {
                 std.debug.print("{t} {s}\n", .{ token.type, token.lexeme });
             }
         }
@@ -77,8 +77,8 @@ pub const Pipeline = struct {
         defer graph_store.deinit();
         graph_store.profiler = profiler;
 
-        var parser = Parser.init(io, memory_manager.getAnalysisAllocator(), lexedTokens.items, script_path, try reporter.ensureFileUri(io, script_path), reporter);
-        const parsedStatements = parser.execute() catch |err| {
+        var parser = Parser.init(io, memory_manager.getAnalysisAllocator(), lexed_tokens.items, script_path, try reporter.ensureFileUri(io, script_path), reporter);
+        const parsed_statements = parser.execute() catch |err| {
             if (!reporter.hasCompileErrors()) {
                 parser.reportParseError(err);
             }
@@ -89,7 +89,7 @@ pub const Pipeline = struct {
         // The entry file is record 0, registered before any import resolves, so
         // a module that imports it reaches this parse instead of a second one.
         var loader = ModuleLoader.init(io, memory_manager.getAnalysisAllocator(), reporter, &graph_store);
-        const entry_record = loader.registerEntry(script_path, source, parsedStatements) catch |err| {
+        const entry_record = loader.registerEntry(script_path, source, parsed_statements) catch |err| {
             if (!reporter.hasCompileErrors()) {
                 diagnostics.reportPhaseFailure(reporter, "resolve", err);
             }
@@ -102,7 +102,7 @@ pub const Pipeline = struct {
         if (options.reporter_options.debug_parser) {
             var ast_dump = std.Io.Writer.Allocating.init(memory_manager.getAnalysisAllocator());
             defer ast_dump.deinit();
-            AST.dumpStatements(&ast_dump.writer, parsedStatements) catch {};
+            ast.dumpStatements(&ast_dump.writer, parsed_statements) catch {};
             reporter.report(.Debug, .Hint, null, "AST", "{s}", .{ast_dump.written()});
         }
 
@@ -166,8 +166,8 @@ pub const Pipeline = struct {
     }
 };
 
-fn lexicAnalysis(io: std.Io, memoryManager: *MemoryManager, source: []const u8, path: []const u8, reporter: *Reporter) !std.array_list.Managed(Token) {
-    var lexer = try LexicalAnalyzer.init(io, memoryManager.getAnalysisAllocator(), source, path, reporter);
+fn lexicalAnalysis(io: std.Io, memory_manager: *MemoryManager, source: []const u8, path: []const u8, reporter: *Reporter) !std.array_list.Managed(Token) {
+    var lexer = try LexicalAnalyzer.init(io, memory_manager.getAnalysisAllocator(), source, path, reporter);
     try lexer.initKeywords();
     const tokens = try lexer.lexTokens();
     return tokens;

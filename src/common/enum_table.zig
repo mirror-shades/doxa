@@ -1,10 +1,10 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
-const HIRTypes = @import("../codegen/hir/types.zig");
+const hir_types = @import("../codegen/hir/types.zig");
 const TypeTable = @import("type_index.zig").TypeTable;
 const ModuleGraph = @import("../module/graph.zig").ModuleGraph;
 
-const EnumId = HIRTypes.EnumId;
+const EnumId = hir_types.EnumId;
 const TypeRef = ast.TypeRef;
 
 /// Every enum type of the compilation, by identity: a stable id and the

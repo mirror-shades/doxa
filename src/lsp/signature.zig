@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const stdlib = @import("../stdlib/catalog.zig");
-const InternalMethods = @import("internal_methods.zig");
+const internal_methods = @import("internal_methods.zig");
 const model = @import("model.zig");
 const render = @import("render.zig");
 const text = @import("text.zig");
@@ -118,17 +118,17 @@ fn resolveSignature(env: model.FeatureContext, callee: []const u8) !?ResolvedSig
     if (callee.len == 0) return null;
 
     if (callee[0] == '@') {
-        const info = InternalMethods.find(callee) orelse return null;
+        const info = internal_methods.find(callee) orelse return null;
         var params = std.array_list.Managed([]u8).init(env.allocator);
         errdefer {
             for (params.items) |p| env.allocator.free(p);
             params.deinit();
         }
         for (0..info.input_types.len) |idx| {
-            try params.append(try InternalMethods.parameterLabel(env.allocator, info, idx));
+            try params.append(try internal_methods.parameterLabel(env.allocator, info, idx));
         }
         return .{
-            .label = try InternalMethods.signature(env.allocator, info),
+            .label = try internal_methods.signature(env.allocator, info),
             .params = try params.toOwnedSlice(),
             .variadic = info.arg_count_max == null,
         };

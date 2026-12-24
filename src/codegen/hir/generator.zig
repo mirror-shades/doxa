@@ -1,4 +1,4 @@
-//! Lowers the analyzed program to the register HIR (`plan/register-hir.md`).
+//! Lowers the analyzed program to the register HIR (`docs/architecture.md`).
 //!
 //! The generator walks each function's analyzed AST once and emits into a
 //! `FunctionBuilder`. A local is an SSA variable unless it is lent as `^`, in
@@ -9,18 +9,17 @@
 //! `clone`); the arena pass (`register/arenas.zig`) decides which of those a
 //! static region makes unnecessary.
 //!
-//! Types are the analyzer's (`plan/type-authority.md`): an expression's type
+//! Types are the analyzer's (`docs/architecture.md`): an expression's type
 //! is read through `typeOf`, a store's through `bindingTypeOf`, and every
 //! value is brought to the type of its destination by `convert`.
 
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
-const Reporting = @import("../../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Location = Reporting.Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const reporting = @import("../../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const Location = reporting.Location;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 const semantic_module = @import("../../analysis/semantic/semantic.zig");
 const SemanticAnalyzer = semantic_module.SemanticAnalyzer;
 const StoreTarget = semantic_module.StoreTarget;
@@ -30,7 +29,7 @@ const inline_zig = @import("../../inline_zig/compiler.zig");
 const TypeSystem = @import("type_system.zig").TypeSystem;
 const ir = @import("register/ir.zig");
 const builder_mod = @import("register/builder.zig");
-const hir_print = @import("register/print.zig");
+const conversions = @import("lower/conversions.zig");
 const lower_expr = @import("lower_expr.zig");
 const lower_control = @import("lower_control.zig");
 
@@ -1131,134 +1130,9 @@ pub const Lowering = struct {
         return self.b.effect(op);
     }
 
-    /// Bring `value`, of type `from`, to `to`: the type of the storage it
-    /// lands in or of the expression it becomes. A member becoming a union or
-    /// a group is boxed, a box of another box type is re-packed, a box a check
-    /// proved is read as its member, a number is converted, and a fixed array
-    /// admitted as a dynamic one is copied into a header (`array.from_fixed`).
-    /// `nothing` becoming a value is the program's error (a value with no
-    /// value on some path), reported as one. Anything else reaching here is
-    /// a compiler bug.
-    pub fn convert(self: *Lowering, value: ValueId, from: HIRType, to: HIRType) Error!ValueId {
-        if (from.eql(to)) return value;
-        if (to.isBoxed()) {
-            // Array payloads are always headers, including when a fixed
-            // array supplies a dynamic member of a union.
-            if (from == .Array and from.Array.size != null) {
-                const dynamic = try self.dynamicOf(from);
-                return self.convert(try self.convert(value, from, dynamic), dynamic, to);
-            }
-            const op: ir.Op = if (from.isBoxed()) .{ .repack = .{ .operand = value } } else .{ .box = .{ .operand = value } };
-            return self.define(op, to);
-        }
-        if (from.isBoxed()) return self.define(.{ .unbox = .{ .operand = value } }, to);
-        if (from.isNumeric() and to.isNumeric()) return self.define(.{ .convert = .{ .operand = value } }, to);
-        if (from.hasDynamicForm(to)) {
-            return self.define(.{ .array_from_fixed = .{ .arena = try self.arena(), .operand = value } }, to);
-        }
-        if (to.hasDynamicForm(from)) {
-            const home = try self.arena();
-            const fixed = try self.define(.{ .array_new = .{ .arena = home, .length = null } }, to);
-            try self.effect(.{ .array_copy_to_fixed = .{ .fixed = fixed, .array = value, .arena = home, .mode = .exact } });
-            return fixed;
-        }
-        // A fixed array whose rows change storage goes through the common
-        // dynamic representation. Each fixed destination row is checked.
-        if (from == .Array and from.Array.size != null and to == .Array and to.Array.size != null) {
-            const dynamic = try self.dynamicOf(from);
-            if (to.hasDynamicForm(dynamic)) return self.convert(try self.convert(value, from, dynamic), dynamic, to);
-        }
-        if (from == .Nothing and to != .Nothing) {
-            const no_names = ir.Program{ .functions = &.{}, .function_names = &.{}, .zig_functions = &.{}, .zig_function_names = &.{}, .globals = &.{}, .struct_fields = &.{}, .group_members = &.{} };
-            var to_text = std.Io.Writer.Allocating.init(self.g.alloc);
-            hir_print.writeHIRType(&to_text.writer, &no_names, to) catch {};
-            const at = self.location orelse Location{ .file = "?", .file_uri = null, .range = .{ .start_line = 0, .start_col = 0, .end_line = 0, .end_col = 0 } };
-            self.g.report(at, ErrorCode.TYPE_MISMATCH, "a `nothing` value cannot be used as a {s}", .{to_text.written()});
-            return ErrorList.TypeMismatch;
-        }
-        const no_names = ir.Program{ .functions = &.{}, .function_names = &.{}, .zig_functions = &.{}, .zig_function_names = &.{}, .globals = &.{}, .struct_fields = &.{}, .group_members = &.{} };
-        var from_text = std.Io.Writer.Allocating.init(self.g.alloc);
-        var to_text = std.Io.Writer.Allocating.init(self.g.alloc);
-        hir_print.writeHIRType(&from_text.writer, &no_names, from) catch {};
-        hir_print.writeHIRType(&to_text.writer, &no_names, to) catch {};
-        const at = self.location orelse Location{ .file = "?", .file_uri = null, .range = .{ .start_line = 0, .start_col = 0, .end_line = 0, .end_col = 0 } };
-        self.g.reporter.reportInternal("cannot convert a {s} to a {s} at {s}:{d}:{d}. This is a compiler bug, not an error in the program", .{ from_text.written(), to_text.written(), at.file, at.range.start_line, at.range.start_col }, @src());
-        return ErrorList.TypeMismatch;
-    }
-
-    /// Lower `e` and bring it to `to`; null when control leaves it. An array
-    /// literal is built as the array its context expects.
-    pub fn exprAs(self: *Lowering, e: *ast.Expr, to: HIRType) Error!?ValueId {
-        if (try self.literalAs(e, to)) |ty| return lower_expr.arrayLiteralIn(self, e, ty, try self.arena());
-        const v = try self.expr(e) orelse return null;
-        return try self.convert(v, try self.g.typeOf(e), to);
-    }
-
-    /// The type an array literal `e` is built as where `to` is expected:
-    /// `to` itself, or a fixed array at least the literal's length. Null for any
-    /// other expression, or a literal that converts.
-    fn literalAs(self: *Lowering, e: *ast.Expr, to: HIRType) Error!?HIRType {
-        if (e.data != .Array or to != .Array) return null;
-        const literal = try self.g.typeOf(e);
-        if (literal.eql(to)) return to;
-        if (literal == .Array and literal.Array.size == null and to.Array.size != null and to.Array.size.? >= e.data.Array.len) return to;
-        return null;
-    }
-
-    /// Whether `e` is a literal `placedAs` builds in place as `to`, or as the
-    /// member of `to` it becomes.
-    pub fn builtInPlace(self: *Lowering, e: *ast.Expr, to: HIRType) Error!bool {
-        if (to.isBoxed()) return switch (e.data) {
-            .Grouping => |inner| if (inner) |x| self.builtInPlace(x, to) else false,
-            .StructLiteral, .Array, .InterpolatedString, .Binary => blk: {
-                const member = try self.g.typeOf(e);
-                // A fixed array becomes a dynamic one first (`convert`).
-                if (member.isBoxed() or (member == .Array and member.Array.size != null)) break :blk false;
-                break :blk self.builtInPlace(e, member);
-            },
-            else => false,
-        };
-        return switch (e.data) {
-            .Grouping => |inner| if (inner) |x| self.builtInPlace(x, to) else false,
-            .StructLiteral => (try self.g.typeOf(e)).eql(to),
-            .Array => try self.literalAs(e, to) != null,
-            // A template or a `+` of strings is one allocation, made where
-            // its value goes (`plan/strings.md`, Phase 3).
-            .InterpolatedString => to == .String,
-            .Binary => to == .String and lower_expr.isStringSum(self, e),
-            else => false,
-        };
-    }
-
-    /// Lower `e` as `to`, living in `into`. A struct or array literal is
-    /// built there, and so are the literals nested in it, so it needs no
-    /// copy, and so is a string concatenation; any other value is placed
-    /// there (`place`), a copy when it is one a binding holds.
-    pub fn placedAs(self: *Lowering, e: *ast.Expr, to: HIRType, into: ValueId) Error!?ValueId {
-        if (try self.builtInPlace(e, to)) {
-            var at = e;
-            while (at.data == .Grouping) at = at.data.Grouping.?;
-            if (to.isBoxed()) {
-                const member = try self.g.typeOf(at);
-                return try self.convert(try self.placedAs(at, member, into) orelse return null, member, to);
-            }
-            return switch (at.data) {
-                .StructLiteral => lower_expr.structLiteralIn(self, at, into),
-                .Array => lower_expr.arrayLiteralIn(self, at, (try self.literalAs(at, to)).?, into),
-                .InterpolatedString, .Binary => lower_expr.textIn(self, at, into),
-                else => unreachable,
-            };
-        }
-        const v = try self.exprAs(e, to) orelse return null;
-        return try self.place(into, v, to, self.mustCopy(e, to));
-    }
-
-    /// `t` with every fixed size dropped: the dynamic array a fixed one
-    /// converts to.
-    pub fn dynamicOf(self: *Lowering, t: HIRType) Error!HIRType {
-        if (t != .Array) return t;
-        const element = try self.g.alloc.create(HIRType);
-        element.* = try self.dynamicOf(t.Array.element.*);
-        return .{ .Array = .{ .element = element } };
-    }
+    pub const convert = conversions.convert;
+    pub const exprAs = conversions.exprAs;
+    pub const builtInPlace = conversions.builtInPlace;
+    pub const placedAs = conversions.placedAs;
+    pub const dynamicOf = conversions.dynamicOf;
 };
