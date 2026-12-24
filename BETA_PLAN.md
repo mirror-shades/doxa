@@ -9,8 +9,8 @@ New language features go to the post-beta list. Anything unfinished must be
 finished or explicitly marked experimental/deferred and removed from beta
 promises.
 
-**Phase 0 complete, Phase 2 complete but for one diagnostic, Phases 1 and 3 in
-progress** · Last updated 2026-12-24
+**Phase 0 complete, Phase 2 complete but for one diagnostic, Phase 4 complete
+but for CI, Phases 1 and 3 in progress** · Last updated 2026-12-24
 
 - Verified cutoff: [`d67ef634a4de7e76d6e58553ab14f2dadd98f5bb`](https://github.com/mirror-shades/doxa/commit/d67ef634a4de7e76d6e58553ab14f2dadd98f5bb) (master, Zig 0.16.0).
 - History after `39a577b0` was rewritten by 2026-12-24 to change commit emails.
@@ -24,8 +24,9 @@ progress** · Last updated 2026-12-24
   Zig diagnostics. PR #32 added string search and returned-array lifetime
   regressions in `test/misc/memory/`.
 - PRs #33 to #35 added `--large-array-kib` and made array and struct storage
-  faster. PR #36, still open, batches stdlib Zig builds and reuses links. All of
-  it, and PR #37, is after the cutoff, so the next cutoff has to cover it.
+  faster. PR #36, merged on 2026-12-24, batches stdlib Zig builds and reuses
+  links. All of it, and PR #37, is after the cutoff, so the next cutoff has to
+  cover it.
 - The release rehearsal, archive checksums and installed-project smoke
   tests remain Phase 1 work.
 
@@ -216,12 +217,13 @@ Mostly verification of existing code; close gaps found in Phase 0.
       ([run 51252568068](https://github.com/mirror-shades/doxa/actions/runs/51252568068)).
       The red `master` run on 2026-12-23 was a macOS arm64 job that never got a
       runner; every job that started passed.
-- [ ] Get `master` green again. Both runs on 2026-12-24, the latest at `7a1cb606`
+- [x] Get `master` green again. Two runs on 2026-12-24, the later at `7a1cb606`
       ([run 51521930034](https://github.com/mirror-shades/doxa/actions/runs/51521930034)),
       failed on the four targets that got a runner; macOS arm64 never did. The one
       failing case is `nothing_array_index_fault.doxa`, which did not compile
       because it passed `nothing` to `@print`. PR #37 merged the fix
-      (`fe90f9b1`); `master` has yet to pass CI with it.
+      (`fe90f9b1`), and `master` passed on all five targets at `7908a351`
+      ([run 51529948595](https://github.com/mirror-shades/doxa/actions/runs/51529948595)).
 - [ ] Explain the `http_server` hang. Its compiled program timed out after 900s
       on Linux arm64 in [run 50894789475](https://github.com/mirror-shades/doxa/actions/runs/50894789475),
       in the 70-connection phase. The test's own 15s stall check never fired, so
@@ -461,8 +463,9 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
       `ZigError` any more. `zig build test` passed on Linux x64 at `fe90f9b1`,
       2026-12-24. Left to do:
   - [ ] check each module against the acceptance checks in the migration plan
-  - [ ] pass CI on all five targets
-  - [ ] merge PR #36 with its fix for batches: library wrappers now share
+  - [x] pass CI on all five targets, at `7908a351`
+        ([run 51529948595](https://github.com/mirror-shades/doxa/actions/runs/51529948595))
+  - [x] merge PR #36 with its fix for batches: library wrappers now share
         `std/error.zig`, which Zig refused as the root of two modules (`08b70280`)
 - [ ] Remove `std.zerr`, its generator and its build steps. Update README,
       [beta support](docs/supported-surface.md) and the stdlib docs.
@@ -491,17 +494,47 @@ functions on the beta surface; TUI clearly experimental and tested.
 - [x] Publish [LSP capabilities and deferred methods](docs/supported-surface.md#language-server-preview),
       including full-document sync, completion, hover, signature help,
       inlay hints and document symbols.
-- [ ] Harden transport/session behavior:
+- [x] Harden transport/session behavior:
   - [x] bound messages to 32 MiB and headers to 8 KiB, 64 lines and
-        1 KiB per line in `src/lsp/transport.zig`
-  - [ ] robust partial reads and graceful EOF/exit (no busy sleep loop)
-  - [ ] no debug output on stderr during protocol operation
-  - [ ] bounded memory/job work for large or rapidly edited files
-- [ ] Error recovery: files with parse or semantic errors never crash or drop
-      the session and still produce useful diagnostics.
+        1 KiB per line in `src/lsp/transport.zig`. A larger message is skipped
+        and answered with an error; it ended the session before.
+  - [x] robust partial reads and graceful EOF/exit (no busy sleep loop). Checked
+        byte by byte, cut off mid-frame, and with a client that stops reading.
+  - [x] no debug output on stderr during protocol operation. Only
+        `--lsp-debug-io` writes there.
+  - [x] bounded memory/job work for large or rapidly edited files. One task reads
+        messages into a bounded queue (`src/lsp/inbox.zig`) and analysis waits
+        until the queue is empty, so a burst of edits costs one or two analyses
+        instead of one each. `$/cancelRequest` drops a waiting request.
+- [x] Error recovery: files with parse or semantic errors never crash or drop
+      the session and still produce useful diagnostics. Found and fixed on
+      2026-12-24:
+  - Deep or long input overflowed the stack, in `doxa compile` too: nested
+    blocks, functions, struct literals and placeholders, and chains of
+    operators, members, indexes, array types and `else if`. All are `E2031` now:
+    nesting past 256, or a chain past 768 (`test/negative/deep_*.doxa`,
+    `long_*.doxa`, `tree_too_tall_error.doxa`).
+    Those limits were first measured on Linux, where Zig raises the stack to
+    16 MiB; on 8 MiB, which macOS gives, allowed files still overflowed. The
+    compiler and server now run on a 64 MiB stack of their own
+    (`src/main.zig`), against 14 MiB for the deepest tree found.
+  - Many syntax errors, and every error in an imported file, were published as a
+    clean document. An import's error now appears at the import.
+  - Open documents shared one symbol index, so each answered with the symbols
+    of the last one analyzed.
+  - Hovering over a variant of the program's own enum sent invalid JSON.
+  - Errors in imports piled up until, after 1,000, nothing was reported.
+  - An `untitled:` document ended the session. It gets a warning to save it. A
+    file not saved yet is analyzed from its directory.
+  - `test_lsp_session.zig` opens the whole negative corpus in one session. A
+    throwaway sweep also sent mutants of `test/misc` and `test/syntax`, with
+    five requests each, to four sessions: the last run, about 11,900 documents,
+    was clean. The sweep is not in the repository.
 - [x] Integration tests cover malformed messages, large documents, repeated
       edits, missing stdlib, and multi-request sessions
       (`test/test_lsp_session.zig`, `test/test_lsp_server.zig`).
+- [ ] Pass CI with these changes on all five targets. So far they have run on
+      Linux x64 only (2026-12-24).
 
 **Exit:** documented LSP subset covered by end-to-end tests on all CI platforms;
 malformed/large input does not crash or hang the server.
@@ -563,6 +596,9 @@ cross-platform CI, and a tested release candidate.
 - Performance roadmap: struct boxing/layout, array-of-struct representation,
   static escape/rehome, copy-free returns, further LLVM visibility work.
 - Advanced LSP: definition, references, rename, code actions, semantic tokens.
+- LSP symbols and completions while a document has an error. The index is
+  emptied by design, so they return only once the document is valid.
+- Analyzing imports from open editor buffers. They are read from disk.
 - Inline-Zig composite/fallible edge cases beyond the frozen matrix.
 - Fatal inline-Zig `!T` returns ([plan](docs/drafts/stdlib-errors/migration.md), step 3).
 - Full TUI terminal backends (POSIX termios/size/SIGWINCH, Windows
