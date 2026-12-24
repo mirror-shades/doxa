@@ -5,9 +5,12 @@ const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const errors = @import("../../../utils/errors.zig");
 const ErrorCode = errors.ErrorCode;
-const helpers = @import("../helpers.zig");
-const unifyTypes = helpers.unifyTypes;
-const getLocationFromBase = helpers.getLocationFromBase;
+const conversions = @import("../types/conversions.zig");
+const enum_context = @import("../types/enum_context.zig");
+const equality = @import("../types/equality.zig");
+const formatting = @import("../types/formatting.zig");
+const unification = @import("../types/unification.zig");
+const unifyTypes = unification.unifyTypes;
 const infer_type = @import("../infer_type.zig");
 const SemanticError = infer_type.SemanticError;
 const TypeRef = ast.TypeRef;
@@ -27,11 +30,11 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
     }
     // `x == .Red`: a shorthand compared against an enum is its variant.
     if (bin.operator.type == .EQUALITY or bin.operator.type == .BANG_EQUAL) {
-        helpers.contextualizeEnumMember(self, bin.left.?, left_type, right_type);
-        helpers.contextualizeEnumMember(self, bin.right.?, right_type, left_type);
-        const span = ast.SourceSpan{ .location = getLocationFromBase(expr.base) };
-        _ = helpers.reportUndeclaredVariant(self, bin.left.?, left_type, right_type, span);
-        _ = helpers.reportUndeclaredVariant(self, bin.right.?, right_type, left_type, span);
+        enum_context.contextualizeEnumMember(self, bin.left.?, left_type, right_type);
+        enum_context.contextualizeEnumMember(self, bin.right.?, right_type, left_type);
+        const span = ast.SourceSpan{ .location = expr.base.location() };
+        _ = enum_context.reportUndeclaredVariant(self, bin.left.?, left_type, right_type, span);
+        _ = enum_context.reportUndeclaredVariant(self, bin.right.?, right_type, left_type, span);
     }
 
     // A compound assignment's operation (`CompoundAssign`) is a `Binary`
@@ -68,7 +71,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
         std.mem.eql(u8, op, "**") or isWrapping(op);
     if (is_arithmetic and (left_type.base == .Union or right_type.base == .Union)) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.TYPE_MISMATCH,
             "Cannot use {s} operator on union type; narrow it with 'as' or match first",
             .{op},
@@ -81,8 +84,8 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
     // An integer literal beside a byte is a byte: `b + 1` is byte
     // arithmetic, so `b += 1` keeps `b` a byte.
     if (is_arithmetic and !std.mem.eql(u8, op, "/")) {
-        if (!helpers.adoptByteLiteral(self, bin.left.?, left_type, right_type) or
-            !helpers.adoptByteLiteral(self, bin.right.?, right_type, left_type))
+        if (!conversions.adoptByteLiteral(self, bin.left.?, left_type, right_type) or
+            !conversions.adoptByteLiteral(self, bin.right.?, right_type, left_type))
         {
             type_info.base = .Nothing;
             return;
@@ -92,10 +95,10 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
     if (std.mem.eql(u8, op, "/")) {
         if (left_type.base != .Int and left_type.base != .Float and left_type.base != .Byte) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.DIVISION_REQUIRES_NUMERIC_OPERANDS,
                 "Division requires numeric operands, got {s}",
-                .{try helpers.typeSpelling(self, left_type)},
+                .{try formatting.typeSpelling(self, left_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -103,10 +106,10 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
         }
         if (right_type.base != .Int and right_type.base != .Float and right_type.base != .Byte) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.DIVISION_REQUIRES_NUMERIC_OPERANDS,
                 "Division requires numeric operands, got {s}",
-                .{try helpers.typeSpelling(self, right_type)},
+                .{try formatting.typeSpelling(self, right_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -119,7 +122,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
 
         if (!left_is_int_or_byte or !right_is_int_or_byte) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.MODULO_REQUIRES_INTEGER_OR_BYTE_OPERANDS,
                 "Integer division requires integer or byte operands",
                 .{},
@@ -139,7 +142,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             (right_type.base != .Int and right_type.base != .Byte))
         {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.MODULO_REQUIRES_INTEGER_OR_BYTE_OPERANDS,
                 "Wrapping {s} requires integer or byte operands",
                 .{op},
@@ -158,7 +161,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             (right_type.base != .Int and right_type.base != .Byte))
         {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.MODULO_REQUIRES_INTEGER_OR_BYTE_OPERANDS,
                 "Modulo requires integer or byte operands",
                 .{},
@@ -182,12 +185,12 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             // An array value's elements are never converted, so both sides
             // hold one element type. `unifyTypes` alone does not say so: it
             // lets a `byte` be an `int`, which is the rule for one value.
-            if (!helpers.typesEqual(self, left_type, right_type)) {
+            if (!equality.typesEqual(self, left_type, right_type)) {
                 self.reporter.reportCompileError(
-                    getLocationFromBase(expr.base),
+                    expr.base.location(),
                     ErrorCode.TYPE_MISMATCH,
                     "Cannot use + operator between {s} and {s}; an array's elements are not converted",
-                    try helpers.typeLabels(self, left_type, right_type),
+                    try formatting.typeLabels(self, left_type, right_type),
                 );
                 self.fatal_error = true;
                 type_info.* = .{ .base = .Error };
@@ -200,7 +203,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
                 const elem = try ast.TypeInfo.createDefault(self.allocator);
                 elem.* = src.*;
                 if (left_type.array_type != null and right_type.array_type != null) {
-                    try helpers.unifyTypes(self, elem, right_type.array_type.?, .{ .location = getLocationFromBase(expr.base) });
+                    try unification.unifyTypes(self, elem, right_type.array_type.?, .{ .location = expr.base.location() });
                 }
                 type_info.* = .{ .base = .Array, .array_type = elem };
             } else {
@@ -218,10 +221,10 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             }
         } else {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.TYPE_MISMATCH,
                 "Cannot use + operator between {s} and {s}. Both operands must be the same type.",
-                .{ try helpers.typeSpelling(self, left_type), try helpers.typeSpelling(self, right_type) },
+                .{ try formatting.typeSpelling(self, left_type), try formatting.typeSpelling(self, right_type) },
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -232,7 +235,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             (right_type.base != .Int and right_type.base != .Float and right_type.base != .Byte))
         {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.ARITHMETIC_REQUIRES_NUMERIC_OPERANDS,
                 "Arithmetic requires numeric operands",
                 .{},
@@ -254,7 +257,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             (right_type.base != .Int and right_type.base != .Float and right_type.base != .Byte))
         {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.ARITHMETIC_REQUIRES_NUMERIC_OPERANDS,
                 "Power operator requires numeric operands",
                 .{},
@@ -291,18 +294,18 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
             .string => right == .string,
             .tetra => right == .tetra and !ordering,
             .nothing => right == .nothing and !ordering,
-            .enumeration => right == .enumeration and !ordering and helpers.typesEqual(self, left_type, right_type),
+            .enumeration => right == .enumeration and !ordering and equality.typesEqual(self, left_type, right_type),
             .boxed => unreachable,
             .other => false,
         };
         if (!allowed) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.INCOMPATIBLE_TYPES_FOR_COMPARISON,
                 "Cannot compare {s} with {s} using {s}{s}",
                 .{
-                    try helpers.typeSpelling(self, left_type),
-                    try helpers.typeSpelling(self, right_type),
+                    try formatting.typeSpelling(self, left_type),
+                    try formatting.typeSpelling(self, right_type),
                     op,
                     if (left == .boxed or right == .boxed) "; narrow it with 'as' or match first" else "",
                 },
@@ -313,7 +316,7 @@ pub fn binary(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
         }
         type_info.* = .{ .base = .Tetra };
     } else {
-        try unifyTypes(self, left_type, right_type, .{ .location = getLocationFromBase(expr.base) });
+        try unifyTypes(self, left_type, right_type, .{ .location = expr.base.location() });
         type_info.* = left_type.*;
     }
 }
@@ -418,10 +421,10 @@ pub fn unaryExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
 
 fn unaryOperandError(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo, code: []const u8, comptime fmt: []const u8, operand_type: *const ast.TypeInfo) void {
     self.reporter.reportCompileError(
-        getLocationFromBase(expr.base),
+        expr.base.location(),
         code,
         fmt,
-        .{helpers.typeName(self, operand_type)},
+        .{formatting.typeName(self, operand_type)},
     );
     self.fatal_error = true;
     type_info.* = .{ .base = .Nothing };
@@ -438,7 +441,7 @@ pub fn logicalExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
 
     if (left_type.base != .Tetra or right_type.base != .Tetra) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.INVALID_OPERAND_TYPE,
             "Logical operators require tetra operands",
             .{},

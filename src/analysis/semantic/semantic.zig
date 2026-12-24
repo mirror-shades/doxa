@@ -26,7 +26,6 @@ const CustomTypeInfo = types.CustomTypeInfo;
 const token = @import("../../types/token.zig");
 const Token = token.Token;
 
-const helpers = @import("./helpers.zig");
 const names = @import("./names.zig");
 const eval = @import("eval_utils.zig");
 const program = @import("program.zig");
@@ -230,7 +229,7 @@ pub const SemanticAnalyzer = struct {
     function_return_types: std.AutoHashMap(NodeId, *ast.TypeInfo),
     /// Every `.Variant` shorthand inferred since the last analysis stage
     /// ended. A shorthand names no enum itself; its context types it
-    /// (`helpers.contextualizeEnumMember`), and one left untyped is an error.
+    /// (`enum_context.contextualizeEnumMember`), and one left untyped is an error.
     bare_variants: std.ArrayListUnmanaged(*const ast.Expr) = .empty,
     /// Expressions whose type was incomplete when inferred (an array with no
     /// element type, say). A later context may still complete one in place;

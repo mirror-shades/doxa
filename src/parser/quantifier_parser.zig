@@ -1,5 +1,5 @@
 const std = @import("std");
-const Parser = @import("./parser_types.zig").Parser;
+const Parser = @import("./parser.zig").Parser;
 const ast = @import("../ast/ast.zig");
 const token = @import("../types/token.zig");
 const errors = @import("../utils/errors.zig");

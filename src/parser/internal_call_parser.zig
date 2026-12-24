@@ -8,7 +8,7 @@ const expression_parser = @import("expression_parser.zig");
 const errors = @import("../utils/errors.zig");
 const ErrorList = errors.ErrorList;
 
-const Parser = @import("parser_types.zig").Parser;
+const Parser = @import("parser.zig").Parser;
 
 /// `@name(value, args...)`: an intrinsic call. Its first argument is the value
 /// it acts on (the receiver); an intrinsic called with none receives `nothing`.

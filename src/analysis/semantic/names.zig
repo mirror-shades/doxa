@@ -25,7 +25,7 @@ const ErrorList = errors.ErrorList;
 const ErrorCode = errors.ErrorCode;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const eval = @import("eval_utils.zig");
-const helpers = @import("helpers.zig");
+const completeness = @import("types/completeness.zig");
 const Resolution = @import("resolution.zig").Resolution;
 
 /// The variable `name` denotes in the current record, or null. A namespace is
@@ -250,7 +250,7 @@ pub fn resolveTypeName(self: *SemanticAnalyzer, written: []const u8, module: Mod
 /// Declarations and annotations are resolved where they live, so codegen reads
 /// identities straight off the AST.
 pub fn resolveTypeInfo(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, module: ModuleId, location: ?Location) ErrorList!void {
-    try helpers.checkArrayStorage(self, type_info, location);
+    try completeness.checkArrayStorage(self, type_info, location);
     if (type_info.custom_type) |custom| switch (custom) {
         .written => |name| type_info.custom_type = .{ .ref = try requireType(self, name, module, location) },
         .ref => {},

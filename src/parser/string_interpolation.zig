@@ -8,7 +8,7 @@ const expression_parser = @import("expression_parser.zig");
 const errors = @import("../utils/errors.zig");
 const ErrorList = errors.ErrorList;
 
-const Parser = @import("parser_types.zig").Parser;
+const Parser = @import("parser.zig").Parser;
 
 /// A `STRING` token as an expression: a literal, or, when the lexer split it
 /// into segments, an interpolation of them. The segments are final: their

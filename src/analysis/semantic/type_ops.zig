@@ -10,9 +10,9 @@ const Location = reporting.Location;
 const errors = @import("../../utils/errors.zig");
 const ErrorList = errors.ErrorList;
 const ErrorCode = errors.ErrorCode;
-const helpers = @import("helpers.zig");
+const completeness = @import("types/completeness.zig");
+const formatting = @import("types/formatting.zig");
 const names = @import("names.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
 const consteval = @import("../consteval.zig");
 const resolution = @import("resolution.zig");
 const types_mod = @import("../../types/types.zig");
@@ -120,7 +120,7 @@ pub fn resolveArraySizes(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, type
         .Array => |*array_type| {
             if (array_type.size) |size_expr| {
                 if (type_info.base == .Array and type_info.array_size == null) {
-                    const location = getLocationFromBase(size_expr.base);
+                    const location = size_expr.base.location();
                     switch (consteval.evaluate(size_expr, ConstantNames{ .analyzer = self })) {
                         .value => |size| if (size == .int and size.int >= 0) {
                             type_info.array_size = @intCast(size.int);
@@ -134,7 +134,7 @@ pub fn resolveArraySizes(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, type
                             self.fatal_error = true;
                         },
                         .fault => |fault| {
-                            consteval.report(self.reporter, getLocationFromBase(fault.site.base), fault.fault);
+                            consteval.report(self.reporter, fault.site.base.location(), fault.fault);
                             self.fatal_error = true;
                         },
                     }
@@ -233,7 +233,7 @@ pub fn ensureDynamicArrayStorage(self: *SemanticAnalyzer, array_type: *const ast
 pub fn typeExprToTypeInfo(self: *SemanticAnalyzer, type_expr: *ast.TypeExpr) ErrorList!*ast.TypeInfo {
     try names.resolveTypeExpr(self, type_expr, self.current_module);
     const info = try ast.typeInfoFromExpr(self.allocator, type_expr);
-    try helpers.checkArrayStorage(self, info, getLocationFromBase(type_expr.base));
+    try completeness.checkArrayStorage(self, info, type_expr.base.location());
     return info;
 }
 
@@ -248,7 +248,7 @@ pub fn constantInitializer(self: *SemanticAnalyzer, init_expr: *const ast.Expr, 
         .value => |value| value,
         .not_constant => null,
         .fault => |fault| {
-            consteval.report(self.reporter, getLocationFromBase(fault.site.base), fault.fault);
+            consteval.report(self.reporter, fault.site.base.location(), fault.fault);
             self.fatal_error = true;
             type_info.* = .{ .base = .Error, .is_mutable = type_info.is_mutable };
             return null;
@@ -373,7 +373,7 @@ pub fn checkLiteralLength(self: *SemanticAnalyzer, expected: *const ast.TypeInfo
         location,
         ErrorCode.REQUIRES_INITIALIZER,
         "array literal gives {d} of {d} elements, and {s} {s} has no default value for the rest",
-        .{ count, length, missing.kind, try helpers.typeSpelling(self, missing.type_info) },
+        .{ count, length, missing.kind, try formatting.typeSpelling(self, missing.type_info) },
     );
     self.fatal_error = true;
     return false;
@@ -390,7 +390,7 @@ pub fn requireDefault(self: *SemanticAnalyzer, type_info: *ast.TypeInfo, name: a
         location,
         ErrorCode.REQUIRES_INITIALIZER,
         "'{s}' must be initialized: {s} {s} has no default value",
-        .{ name.lexeme, missing.kind, try helpers.typeSpelling(self, missing.type_info) },
+        .{ name.lexeme, missing.kind, try formatting.typeSpelling(self, missing.type_info) },
     );
     self.fatal_error = true;
     type_info.* = .{ .base = .Error, .is_mutable = type_info.is_mutable };

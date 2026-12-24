@@ -4,8 +4,8 @@ const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const errors = @import("../../../utils/errors.zig");
 const ErrorCode = errors.ErrorCode;
-const helpers = @import("../helpers.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
+const completeness = @import("../types/completeness.zig");
+const unification = @import("../types/unification.zig");
 const names = @import("../names.zig");
 const infer_type = @import("../infer_type.zig");
 const SemanticError = infer_type.SemanticError;
@@ -42,11 +42,11 @@ pub fn array(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo)
             if (element_type.*.base == .Float and (joined.base == .Int or joined.base == .Byte)) joined = element_type.*;
             // An empty element takes its element type from a sibling
             // that has one: `[[], [1]]` is an `int[][]`.
-            if (helpers.hasUninferredElement(joined) and !helpers.hasUninferredElement(element_type.*)) joined = element_type.*;
+            if (completeness.hasUninferredElement(joined) and !completeness.hasUninferredElement(element_type.*)) joined = element_type.*;
         }
         for (elements, element_types) |element, element_type| {
             if (element_type == joined) continue;
-            try helpers.unifyTypesExpr(self, joined, element_type, element, .{ .location = getLocationFromBase(expr.base) });
+            try unification.unifyTypesExpr(self, joined, element_type, element, .{ .location = expr.base.location() });
         }
         const array_type = try ast.TypeInfo.createDefault(self.allocator);
         array_type.* = joined.*;
@@ -125,13 +125,13 @@ pub fn typeExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
 pub fn thisExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!void {
     // `this` is the receiver of the method whose body is being checked.
     const enclosing = self.enclosing orelse {
-        self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.INVALID_THIS, "`this` is only available inside a method", .{});
+        self.reporter.reportCompileError(expr.base.location(), ErrorCode.INVALID_THIS, "`this` is only available inside a method", .{});
         self.fatal_error = true;
         type_info.base = .Nothing;
         return;
     };
     if (!enclosing.has_this) {
-        self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.INVALID_THIS, "`this` is only available inside a method; '{s}' functions have no receiver", .{enclosing.ref.name});
+        self.reporter.reportCompileError(expr.base.location(), ErrorCode.INVALID_THIS, "`this` is only available inside a method; '{s}' functions have no receiver", .{enclosing.ref.name});
         self.fatal_error = true;
         type_info.base = .Nothing;
         return;

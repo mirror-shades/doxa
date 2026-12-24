@@ -5,9 +5,9 @@ const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const errors = @import("../../../utils/errors.zig");
 const ErrorCode = errors.ErrorCode;
-const helpers = @import("../helpers.zig");
+const formatting = @import("../types/formatting.zig");
+const unification = @import("../types/unification.zig");
 const type_ops = @import("../type_ops.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
 const memory = @import("../../../utils/memory.zig");
 const borrows = @import("../borrows.zig");
@@ -27,7 +27,7 @@ pub fn variableExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
             type_info.comptime_int = null;
         } else {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.INTERNAL_ERROR,
                 "Internal error: Variable storage not found",
                 .{},
@@ -37,7 +37,7 @@ pub fn variableExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
         }
     } else if (try names.namespaceOf(self, expr)) |_| {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.MODULE_NAMESPACE_NOT_A_VALUE,
             "Module namespace '{s}' is not a value",
             .{var_token.lexeme},
@@ -46,7 +46,7 @@ pub fn variableExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
         type_info.base = .Nothing;
     } else if (self.current_initializing_var != null and std.mem.eql(u8, self.current_initializing_var.?, var_token.lexeme)) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.SELF_REFERENTIAL_INITIALIZER,
             "Variable '{s}' cannot reference itself in its own initializer",
             .{var_token.lexeme},
@@ -55,7 +55,7 @@ pub fn variableExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
         type_info.base = .Nothing;
     } else if (names.suggestName(self, var_token.lexeme)) |suggested| {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.UNDEFINED_VARIABLE,
             "Undefined variable: '{s}'. Did you mean '{s}'?",
             .{ var_token.lexeme, suggested },
@@ -64,7 +64,7 @@ pub fn variableExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
         type_info.base = .Nothing;
     } else {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.VARIABLE_NOT_FOUND,
             "Undefined variable '{s}'",
             .{var_token.lexeme},
@@ -86,10 +86,10 @@ pub fn indexExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
     if (array_type.base == .Array) {
         if (index_type.base != .Int) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.INVALID_ARRAY_INDEX_TYPE,
                 "Array index must be integer, got {s}",
-                .{try helpers.typeSpelling(self, index_type)},
+                .{try formatting.typeSpelling(self, index_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -135,7 +135,7 @@ pub fn indexExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
             }
             // An array nothing gave an element type has no element to read.
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.CANNOT_INFER_ARRAY_ELEMENT_TYPE,
                 "cannot infer element type of empty array literal; add an element type annotation (e.g. `int[]`)",
                 .{},
@@ -146,10 +146,10 @@ pub fn indexExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
     } else if (array_type.base == .String) {
         if (index_type.base != .Int) {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.INVALID_STRING_INDEX_TYPE,
                 "String index must be integer, got {s}",
-                .{try helpers.typeSpelling(self, index_type)},
+                .{try formatting.typeSpelling(self, index_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -159,10 +159,10 @@ pub fn indexExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
         type_info.* = .{ .base = .String };
     } else {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.CANNOT_INDEX_TYPE,
             "Cannot index non-array/string type {s}",
-            .{try helpers.typeSpelling(self, array_type)},
+            .{try formatting.typeSpelling(self, array_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -182,7 +182,7 @@ pub fn assignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Type
     try borrows.checkPath(self, &.{assign.name.lexeme}, expr, .write);
     const variable = try names.resolveAssignmentTarget(self, expr, &assign.name) orelse {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.VARIABLE_NOT_FOUND,
             "Undefined variable '{s}'",
             .{assign.name.lexeme},
@@ -213,7 +213,7 @@ fn checkNameStore(self: *SemanticAnalyzer, store: *const ast.Expr, name: ast.Tok
     const storage = self.memory.scope_manager.value_storage.get(variable.storage_id) orelse return;
     if (storage.constant) {
         self.reporter.reportCompileError(
-            getLocationFromBase(store.base),
+            store.base.location(),
             ErrorCode.INVALID_ASSIGNMENT_TARGET,
             "Cannot assign to immutable variable '{s}'",
             .{name.lexeme},
@@ -221,7 +221,7 @@ fn checkNameStore(self: *SemanticAnalyzer, store: *const ast.Expr, name: ast.Tok
         self.fatal_error = true;
         return;
     }
-    try helpers.unifyTypesExpr(self, storage.type_info, value_type, value, .{ .location = getLocationFromBase(store.base) });
+    try unification.unifyTypesExpr(self, storage.type_info, value_type, value, .{ .location = store.base.location() });
 }
 
 /// `target op= value`: the target is analyzed once, as the read its
@@ -244,7 +244,7 @@ pub fn compoundAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.
     const current = try infer_type.inferTypeFromExpr(self, target);
     try self.held.put(expr.base.id, current);
     const value_type = try infer_type.inferTypeIn(self, compound.operation, current);
-    const location: ast.SourceSpan = .{ .location = getLocationFromBase(expr.base) };
+    const location: ast.SourceSpan = .{ .location = expr.base.location() };
     switch (target.data) {
         .Variable => |name| {
             // An unresolved name is already reported by its read.
@@ -256,21 +256,21 @@ pub fn compoundAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.
             const array_type = try infer_type.inferTypeFromExpr(self, idx.array);
             if (array_type.base != .Array) {
                 self.reporter.reportCompileError(
-                    getLocationFromBase(expr.base),
+                    expr.base.location(),
                     ErrorCode.CANNOT_INDEX_TYPE,
                     "Cannot assign to index of non-array type {s}",
-                    .{try helpers.typeSpelling(self, array_type)},
+                    .{try formatting.typeSpelling(self, array_type)},
                 );
                 self.fatal_error = true;
                 return;
             }
             if (rejectConstIndexWrite(self, idx.array, expr)) return;
-            if (array_type.array_type) |element| try helpers.unifyElement(self, try type_ops.writtenForm(self, element), value_type, compound.operation, location);
+            if (array_type.array_type) |element| try unification.unifyElement(self, try type_ops.writtenForm(self, element), value_type, compound.operation, location);
         },
         .FieldAccess => |fa| {
             try effects.writeField(self, fa.object, fa.field.lexeme);
             if (rejectConstFieldWrite(self, fa.object, fa.field.lexeme, expr)) return;
-            try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, current), value_type, compound.operation, location);
+            try unification.unifyTypesExpr(self, try type_ops.writtenForm(self, current), value_type, compound.operation, location);
         },
         else => unreachable,
     }
@@ -296,10 +296,10 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
 
     if (array_type.base != .Array) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.CANNOT_INDEX_TYPE,
             "Cannot assign to index of non-array type {s}",
-            .{try helpers.typeSpelling(self, array_type)},
+            .{try formatting.typeSpelling(self, array_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -315,10 +315,10 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
 
     if (index_type.base != .Int) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.INVALID_ARRAY_INDEX_TYPE,
             "Array index must be integer, got {s}",
-            .{try helpers.typeSpelling(self, index_type)},
+            .{try formatting.typeSpelling(self, index_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -326,7 +326,7 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     }
 
     if (array_type.array_type) |elem_type| {
-        try helpers.unifyElement(self, try type_ops.writtenForm(self, elem_type), value_type, index_assign.value, .{ .location = getLocationFromBase(expr.base) });
+        try unification.unifyElement(self, try type_ops.writtenForm(self, elem_type), value_type, index_assign.value, .{ .location = expr.base.location() });
     }
 
     type_info.* = .{ .base = .Nothing };
@@ -337,7 +337,7 @@ pub fn indexAssign(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
 pub fn rejectConstFieldWrite(self: *SemanticAnalyzer, object: *const ast.Expr, field: []const u8, at: *const ast.Expr) bool {
     const name = constRoot(self, object) orelse return false;
     self.reporter.reportCompileError(
-        getLocationFromBase(at.base),
+        at.base.location(),
         ErrorCode.INVALID_ASSIGNMENT_TARGET,
         "Cannot assign to field '{s}' of immutable '{s}'",
         .{ field, name },
@@ -373,7 +373,7 @@ pub fn constRoot(self: *SemanticAnalyzer, path: *const ast.Expr) ?[]const u8 {
 fn rejectConstIndexWrite(self: *SemanticAnalyzer, array: *const ast.Expr, at: *const ast.Expr) bool {
     const root_name = constIndexRoot(self, array) orelse return false;
     self.reporter.reportCompileError(
-        getLocationFromBase(at.base),
+        at.base.location(),
         ErrorCode.INVALID_ASSIGNMENT_TARGET,
         "Cannot assign to an element of immutable array '{s}'",
         .{root_name},

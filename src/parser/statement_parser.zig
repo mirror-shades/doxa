@@ -1,6 +1,6 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
-const Parser = @import("./parser_types.zig").Parser;
+const Parser = @import("./parser.zig").Parser;
 const reporting = @import("../utils/reporting.zig");
 const Location = reporting.Location;
 const errors = @import("../utils/errors.zig");

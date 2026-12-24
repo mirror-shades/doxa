@@ -8,10 +8,10 @@ const Variable = memory.Variable;
 const errors = @import("../../utils/errors.zig");
 const ErrorList = errors.ErrorList;
 const ErrorCode = errors.ErrorCode;
-const helpers = @import("helpers.zig");
+const completeness = @import("types/completeness.zig");
+const unification = @import("types/unification.zig");
 const names = @import("names.zig");
 const elements = @import("elements.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
 const control = @import("infer/control.zig");
@@ -27,7 +27,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
     for (statements, 0..) |stmt, i| {
         if (prev_was_terminator) {
             self.reporter.reportWarning(
-                getLocationFromBase(stmt.base),
+                stmt.base.location(),
                 ErrorCode.UNREACHABLE_CODE,
                 "unreachable code",
                 .{},
@@ -44,7 +44,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                 }
                 // A module namespace is not a value and cannot be bound to a variable.
                 if (try declarations.reportNamespaceBinding(self, statements[i].data.VarDecl, stmt.base)) continue;
-                const location = getLocationFromBase(stmt.base);
+                const location = stmt.base.location();
                 // The annotation is resolved where it lives, so codegen
                 // reads the declared type's identity off the AST.
                 if (statements[i].data.VarDecl.type_info.base != .Nothing) {
@@ -99,7 +99,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                     type_ops.promoteMutableConstLiteralArray(type_info);
 
                     if (decl.initializer != null) {
-                        if (helpers.hasUninferredElement(type_info)) {
+                        if (completeness.hasUninferredElement(type_info)) {
                             self.reporter.reportCompileError(
                                 location,
                                 ErrorCode.CANNOT_INFER_ARRAY_ELEMENT_TYPE,
@@ -150,7 +150,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                     // Without an annotation the type is `nothing` too.
                     if (decl.type_info.base != .Nothing or decl.type_expr != null) {
                         var declared = decl.type_info;
-                        try helpers.unifyTypesExpr(self, &declared, init_type, init_expr, .{ .location = location });
+                        try unification.unifyTypesExpr(self, &declared, init_type, init_expr, .{ .location = location });
                     }
                 }
             },
@@ -172,7 +172,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                                 try returns.validateFunctionBodyWithStruct(
                                     self,
                                     method,
-                                    .{ .location = getLocationFromBase(expression.base) },
+                                    .{ .location = expression.base.location() },
                                     method.return_type_info,
                                     .{ .ref = ref, .has_this = !method.is_static },
                                 );
@@ -190,7 +190,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                             if (expression.data == .Unreachable) prev_was_terminator = true;
                             if (hasNoEffect(expression)) {
                                 self.reporter.reportWarning(
-                                    getLocationFromBase(expression.base),
+                                    expression.base.location(),
                                     ErrorCode.EXPRESSION_HAS_NO_EFFECT,
                                     "this expression has no effect, and its value is unused",
                                     .{},
@@ -202,9 +202,9 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
             },
             .Return => |return_stmt| {
                 if (return_stmt.value) |value| {
-                    _ = try self.checkReturnValue(value, getLocationFromBase(stmt.base));
+                    _ = try self.checkReturnValue(value, stmt.base.location());
                 } else {
-                    self.checkBareReturn(getLocationFromBase(stmt.base));
+                    self.checkBareReturn(stmt.base.location());
                 }
                 prev_was_terminator = true;
             },
@@ -213,7 +213,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                     try declarations.reportNestedDeclaration(self, "Function", func.name);
                     continue;
                 }
-                const location = ast.SourceSpan{ .location = getLocationFromBase(stmt.base) };
+                const location = ast.SourceSpan{ .location = stmt.base.location() };
                 if (self.function_return_types.get(stmt.base.id)) |return_type| {
                     try returns.validateFunctionBodyWithStruct(self, func, location, return_type.*, null);
                 } else {

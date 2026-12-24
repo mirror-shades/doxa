@@ -4,8 +4,6 @@ const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const errors = @import("../../../utils/errors.zig");
 const ErrorCode = errors.ErrorCode;
-const helpers = @import("../helpers.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
 const TypeRef = ast.TypeRef;
 const infer_type = @import("../infer_type.zig");
@@ -20,7 +18,7 @@ pub fn memberOfNamespace(self: *SemanticAnalyzer, expr: *ast.Expr, namespace: @i
         .symbol => |symbol| symbol,
         .namespace => {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.MODULE_NAMESPACE_NOT_A_VALUE,
                 "Module namespace '{s}' is not a value",
                 .{name.lexeme},
@@ -39,7 +37,7 @@ pub fn memberOfNamespace(self: *SemanticAnalyzer, expr: *ast.Expr, namespace: @i
         // The defining record bound the name but registered nothing under it:
         // its registration is still active (a declaration cycle).
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.CIRCULAR_IMPORT,
             "'{s}' is used before its module finished declaring it",
             .{name.lexeme},
@@ -98,7 +96,7 @@ pub fn methodOf(self: *SemanticAnalyzer, expr: *ast.Expr, owner: TypeRef, name: 
         false;
     if (!method.is_public and !reachable) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.PRIVATE_FIELD_ACCESS,
             "Cannot call private {s} '{s}' of struct '{s}' outside the struct",
             .{ if (method.is_static) "function" else "method", name, owner.name },

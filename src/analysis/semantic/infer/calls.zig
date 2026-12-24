@@ -6,8 +6,9 @@ const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const errors = @import("../../../utils/errors.zig");
 const ErrorCode = errors.ErrorCode;
 const TokenType = @import("../../../types/token.zig").TokenType;
-const helpers = @import("../helpers.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
+const equality = @import("../types/equality.zig");
+const formatting = @import("../types/formatting.zig");
+const unification = @import("../types/unification.zig");
 const names = @import("../names.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
@@ -44,7 +45,7 @@ pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
             type_info.* = func_type.return_type.*;
         } else {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.INVALID_FUNCTION_TYPE,
                 "Function type has no return type information",
                 .{},
@@ -54,10 +55,10 @@ pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
         }
     } else {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.INVALID_FUNCTION_CALL,
             "Cannot call non-function type {s}",
-            .{try helpers.typeSpelling(self, callee_type)},
+            .{try formatting.typeSpelling(self, callee_type)},
         );
         self.fatal_error = true;
         type_info.base = .Nothing;
@@ -73,7 +74,7 @@ pub fn functionCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
 fn calledSignature(self: *SemanticAnalyzer, callee: *ast.Expr, as_typed: ?*ast.FunctionType) SemanticError!??*ast.FunctionType {
     const target = (try names.functionNamed(self, callee)) orelse {
         self.reporter.reportCompileError(
-            getLocationFromBase(callee.base),
+            callee.base.location(),
             ErrorCode.INVALID_FUNCTION_CALL,
             "A function value cannot be called: call the function by its name, or bind it with `const`, which names that one function",
             .{},
@@ -118,7 +119,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
         try self.type_cache.put(callee.base.id, function_type);
         if (function_type.base != .Function or function_type.function_type == null) {
             if (function_type.base != .Nothing) {
-                self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.INVALID_FUNCTION_CALL, "'{s}' is not a function", .{method_name});
+                self.reporter.reportCompileError(expr.base.location(), ErrorCode.INVALID_FUNCTION_CALL, "'{s}' is not a function", .{method_name});
                 self.fatal_error = true;
             }
             type_info.base = .Nothing;
@@ -141,14 +142,14 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
         const method = (try member_mod.methodOf(self, expr, owner, method_name, null)) orelse {
             // A private one is already reported.
             if (self.reporter.firstErrorSince(start) == null) {
-                self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.UNKNOWN_METHOD, "Unknown method '{s}' on struct '{s}'", .{ method_name, owner.name });
+                self.reporter.reportCompileError(expr.base.location(), ErrorCode.UNKNOWN_METHOD, "Unknown method '{s}' on struct '{s}'", .{ method_name, owner.name });
                 self.fatal_error = true;
             }
             type_info.base = .Nothing;
             return type_info;
         };
         if (!method.is_static) {
-            self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.UNKNOWN_METHOD, "Method '{s}' of '{s}' needs a receiver; call it on a value", .{ method_name, owner.name });
+            self.reporter.reportCompileError(expr.base.location(), ErrorCode.UNKNOWN_METHOD, "Method '{s}' of '{s}' needs a receiver; call it on a value", .{ method_name, owner.name });
             self.fatal_error = true;
             type_info.base = .Nothing;
             return type_info;
@@ -169,7 +170,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
         // never one (docs/methods.md).
         .Array, .String => {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.UNKNOWN_METHOD,
                 "{s} has no method '{s}'; compiler methods are `@`-prefixed: `.@{s}(...)`",
                 .{ if (object_type.base == .Array) "An array" else "A string", method_name, method_name },
@@ -185,7 +186,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
                     // A struct's function called through `this` takes no
                     // receiver; any other value cannot stand in for the type.
                     if (method.is_static and field_access.object.data != .This) {
-                        self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.UNKNOWN_METHOD, "'{s}' is a function of '{s}'; call it as {s}.{s}()", .{ method_name, owner.name, owner.name, method_name });
+                        self.reporter.reportCompileError(expr.base.location(), ErrorCode.UNKNOWN_METHOD, "'{s}' is a function of '{s}'; call it as {s}.{s}()", .{ method_name, owner.name, owner.name, method_name });
                         self.fatal_error = true;
                         type_info.base = .Nothing;
                         return type_info;
@@ -200,7 +201,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
                             try self.guarded_receivers.append(self.allocator, .{
                                 .signature = method.signature,
                                 .method = method.name,
-                                .location = getLocationFromBase(expr.base),
+                                .location = expr.base.location(),
                                 .guard = .{ .constant = name },
                             });
                         }
@@ -208,7 +209,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
                             try self.guarded_receivers.append(self.allocator, .{
                                 .signature = method.signature,
                                 .method = method.name,
-                                .location = getLocationFromBase(expr.base),
+                                .location = expr.base.location(),
                                 .guard = .{ .borrow = .{ .receiver = field_access.object, .source = borrow.source } },
                             });
                         }
@@ -244,7 +245,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
 
             const display_name = if (object_type.custom_type) |custom| custom.displayName() else "<struct>";
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.UNKNOWN_METHOD,
                 "Unknown method '{s}' on struct '{s}'",
                 .{ method_name, display_name },
@@ -254,10 +255,10 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
         },
         else => {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.CANNOT_CALL_METHOD_ON_TYPE,
                 "Cannot call method '{s}' on type {s}",
-                .{ method_name, try helpers.typeSpelling(self, object_type) },
+                .{ method_name, try formatting.typeSpelling(self, object_type) },
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -283,7 +284,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
 
     if (arguments.len > expected_arg_count) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.TOO_MANY_ARGUMENTS,
             "Too many arguments: expected at most {}, got {}",
             .{ expected_arg_count, arguments.len },
@@ -294,7 +295,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
 
     if (provided_arg_count < expected_arg_count and !has_placeholders) {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.TOO_FEW_ARGUMENTS,
             "Too few arguments: expected {}, got {} (use ~ to explicitly skip parameters)",
             .{ expected_arg_count, provided_arg_count },
@@ -313,7 +314,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
 
         if (func_type.param_aliases != null and func_type.param_aliases.?[param_index] and !arg_expr_it.is_alias) {
             self.reporter.reportCompileError(
-                getLocationFromBase(arg_expr_it.expr.base),
+                arg_expr_it.expr.base.location(),
                 ErrorCode.ALIAS_PARAMETER_REQUIRED,
                 "Function parameter requires an alias argument (use ^ before the argument)",
                 .{},
@@ -326,7 +327,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
         const takes_alias = if (func_type.param_aliases) |aliases| aliases[param_index] else false;
         if (!takes_alias and arg_expr_it.is_alias) {
             self.reporter.reportCompileError(
-                getLocationFromBase(arg_expr_it.expr.base),
+                arg_expr_it.expr.base.location(),
                 ErrorCode.ALIAS_ARGUMENT_NOT_NEEDED,
                 "Function parameter does not require an alias argument (remove ^ before the argument)",
                 .{},
@@ -340,7 +341,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
             if (!try checkAliasArgument(self, arg_expr_it.expr, func_type, param_index)) return false;
         } else {
             var expected_type = func_type.params[param_index];
-            try helpers.unifyTypesExpr(self, &expected_type, arg_type, arg_expr_it.expr, .{ .location = getLocationFromBase(expr.base) });
+            try unification.unifyTypesExpr(self, &expected_type, arg_type, arg_expr_it.expr, .{ .location = expr.base.location() });
         }
         param_index += 1;
     }
@@ -359,7 +360,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
             // The parser admits only a name after `^`.
             const name = if (arg.expr.data == .Variable) arg.expr.data.Variable.lexeme else "this value";
             self.reporter.reportCompileError(
-                getLocationFromBase(arg.expr.base),
+                arg.expr.base.location(),
                 ErrorCode.BORROW_CONFLICT,
                 "this call already lends '{s}' to a ^ parameter; a value is lent to one ^ parameter at a time",
                 .{name},
@@ -381,7 +382,7 @@ fn checkReceiverLoans(self: *SemanticAnalyzer, receiver: *ast.Expr, arguments: [
         if (!arg.is_alias or arg.expr.data != .Variable) continue;
         const path = try borrows.receiverLent(self, receiver, arg.expr) orelse continue;
         self.reporter.reportCompileError(
-            getLocationFromBase(arg.expr.base),
+            arg.expr.base.location(),
             ErrorCode.BORROW_CONFLICT,
             "this lends '{s}' to a method called on '{s}', which would reach the same value through both `this` and the ^ parameter",
             .{ arg.expr.data.Variable.lexeme, path },
@@ -405,7 +406,7 @@ pub fn resizes(method: TokenType) bool {
 pub fn borrowSource(self: *SemanticAnalyzer, source: *ast.Expr, element: []const u8) !bool {
     const path = try borrows.sourcePath(self.allocator, source) orelse {
         self.reporter.reportCompileError(
-            getLocationFromBase(source.base),
+            source.base.location(),
             ErrorCode.INVALID_BORROW_SOURCE,
             "'each ... in ^' borrows a variable or a field of one, such as '^items' or '^game.players': bind this value to a variable first",
             .{},
@@ -433,7 +434,7 @@ pub fn checkAliasArgument(self: *SemanticAnalyzer, arg: *ast.Expr, signature: *c
     const target = self.getStoreTarget(arg.base.id) orelse return true;
     if (self.memory.scope_manager.value_storage.get(target.storage)) |storage| if (storage.constant) {
         self.reporter.reportCompileError(
-            getLocationFromBase(arg.base),
+            arg.base.location(),
             ErrorCode.INVALID_ASSIGNMENT_TARGET,
             "Cannot lend immutable variable '{s}' to a ^ parameter; copy it into a `var` first",
             .{if (arg.data == .Variable) arg.data.Variable.lexeme else "this value"},
@@ -442,7 +443,7 @@ pub fn checkAliasArgument(self: *SemanticAnalyzer, arg: *ast.Expr, signature: *c
         return false;
     };
     const lent_to: ParamRef = .{ .signature = signature, .index = @intCast(index) };
-    if (helpers.typesEqual(self, target.slot, param) and helpers.fixedLengthsAgree(self, target.slot, param)) {
+    if (equality.typesEqual(self, target.slot, param) and equality.fixedLengthsAgree(self, target.slot, param)) {
         // Lending a union `^` parameter on: it preserves its member only if
         // the parameter it is lent to does.
         if (self.union_alias_params.get(target.storage)) |from| {
@@ -452,16 +453,16 @@ pub fn checkAliasArgument(self: *SemanticAnalyzer, arg: *ast.Expr, signature: *c
     }
     if (param.base == .Union and target.slot.base != .Union) {
         for (param.union_type.?.types) |member| {
-            if (!helpers.typesEqual(self, target.slot, member) or !helpers.fixedLengthsAgree(self, target.slot, member)) continue;
-            try self.member_loans.append(self.allocator, .{ .param = lent_to, .location = getLocationFromBase(arg.base) });
+            if (!equality.typesEqual(self, target.slot, member) or !equality.fixedLengthsAgree(self, target.slot, member)) continue;
+            try self.member_loans.append(self.allocator, .{ .param = lent_to, .location = arg.base.location() });
             return true;
         }
     }
     self.reporter.reportCompileError(
-        getLocationFromBase(arg.base),
+        arg.base.location(),
         ErrorCode.INVALID_ALIAS_ARGUMENT,
         "An alias argument lends its storage, so its type must be exactly the parameter's: {s} is not {s}",
-        try helpers.typeLabels(self, target.slot, param),
+        try formatting.typeLabels(self, target.slot, param),
     );
     self.fatal_error = true;
     return false;

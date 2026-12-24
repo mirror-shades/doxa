@@ -5,9 +5,9 @@ const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const errors = @import("../../../utils/errors.zig");
 const ErrorCode = errors.ErrorCode;
-const helpers = @import("../helpers.zig");
+const formatting = @import("../types/formatting.zig");
+const unification = @import("../types/unification.zig");
 const type_ops = @import("../type_ops.zig");
-const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
@@ -35,7 +35,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
     switch (object_type.base) {
         .Union => {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.CANNOT_ACCESS_FIELD_ON_TYPE,
                 "Cannot access field '{s}' on union type; narrow it with 'as' or match first",
                 .{field.field.lexeme},
@@ -50,7 +50,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                 return;
             };
             const custom = (try self.customType(ref)) orelse {
-                self.reporter.reportCompileError(getLocationFromBase(expr.base), ErrorCode.TYPE_MISMATCH, "Undefined type '{s}'", .{ref.name});
+                self.reporter.reportCompileError(expr.base.location(), ErrorCode.TYPE_MISMATCH, "Undefined type '{s}'", .{ref.name});
                 self.fatal_error = true;
                 type_info.base = .Nothing;
                 return;
@@ -59,7 +59,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                 .Struct => {
                     const struct_field = findField(custom.struct_fields orelse &.{}, field.field.lexeme) orelse {
                         self.reporter.reportCompileError(
-                            getLocationFromBase(expr.base),
+                            expr.base.location(),
                             ErrorCode.FIELD_NOT_FOUND,
                             "Field '{s}' not found in struct '{s}'",
                             .{ field.field.lexeme, ref.name },
@@ -71,7 +71,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                     // A private field is read only through `this`.
                     if (!struct_field.is_public and field.object.data != .This) {
                         self.reporter.reportCompileError(
-                            getLocationFromBase(expr.base),
+                            expr.base.location(),
                             ErrorCode.PRIVATE_FIELD_ACCESS,
                             "Cannot access private field '{s}' of struct '{s}'; a private field is reached only through `this`",
                             .{ struct_field.name, ref.name },
@@ -90,7 +90,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                 .Enum, .Group => {
                     if (try member_mod.typeNamed(self, field.object) == null) {
                         self.reporter.reportCompileError(
-                            getLocationFromBase(expr.base),
+                            expr.base.location(),
                             ErrorCode.CANNOT_ACCESS_FIELD_ON_TYPE,
                             "A value of {s} '{s}' has no field '{s}'; compare it with '==' or match on it",
                             .{ if (custom.kind == .Enum) "enum" else "group", ref.name, field.field.lexeme },
@@ -101,7 +101,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                     }
                     if (custom.kind == .Enum and !try self.enumDeclares(ref, field.field.lexeme)) {
                         self.reporter.reportCompileError(
-                            getLocationFromBase(expr.base),
+                            expr.base.location(),
                             ErrorCode.VARIABLE_NOT_FOUND,
                             "Unknown enum variant '{s}' for enum '{s}'",
                             .{ field.field.lexeme, ref.name },
@@ -124,7 +124,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
                 }
             }
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.FIELD_NOT_FOUND,
                 "Field '{s}' not found in struct",
                 .{field.field.lexeme},
@@ -135,10 +135,10 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
         .Enum => type_info.* = .{ .base = .Custom, .custom_type = object_type.custom_type },
         else => {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.CANNOT_ACCESS_FIELD_ON_TYPE,
                 "Cannot access field on non-struct type {s}",
-                .{try helpers.typeSpelling(self, object_type)},
+                .{try formatting.typeSpelling(self, object_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -154,7 +154,7 @@ pub fn fieldAccess(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Typ
 /// is not written through a group.
 fn groupVariant(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo) SemanticError!bool {
     const field = expr.data.FieldAccess;
-    const location = getLocationFromBase(expr.base);
+    const location = expr.base.location();
     const member = qualified: {
         if (field.object.data == .FieldAccess) {
             const qualifier = field.object.data.FieldAccess;
@@ -224,10 +224,10 @@ pub fn fieldAssignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast
         },
         else => {
             self.reporter.reportCompileError(
-                getLocationFromBase(expr.base),
+                expr.base.location(),
                 ErrorCode.CANNOT_ACCESS_FIELD_ON_TYPE,
                 "Cannot assign to field of non-struct type {s}",
-                .{try helpers.typeSpelling(self, object_type)},
+                .{try formatting.typeSpelling(self, object_type)},
             );
             self.fatal_error = true;
             type_info.base = .Nothing;
@@ -240,7 +240,7 @@ pub fn fieldAssignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast
             // A private field is written only through `this`.
             if (!struct_field.is_public and field_assign.object.data != .This) {
                 self.reporter.reportCompileError(
-                    getLocationFromBase(expr.base),
+                    expr.base.location(),
                     ErrorCode.PRIVATE_FIELD_ACCESS,
                     "Cannot assign private field '{s}'; a private field is reached only through `this`",
                     .{struct_field.name},
@@ -249,12 +249,12 @@ pub fn fieldAssignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast
                 type_info.base = .Nothing;
                 return;
             }
-            try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, struct_field.type_info), value_type, field_assign.value, .{ .location = getLocationFromBase(expr.base) });
+            try unification.unifyTypesExpr(self, try type_ops.writtenForm(self, struct_field.type_info), value_type, field_assign.value, .{ .location = expr.base.location() });
             break;
         }
     } else {
         self.reporter.reportCompileError(
-            getLocationFromBase(expr.base),
+            expr.base.location(),
             ErrorCode.FIELD_NOT_FOUND,
             "Field '{s}' not found in struct",
             .{field_assign.field.lexeme},
@@ -326,7 +326,7 @@ pub fn structLiteral(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.T
                 self.fatal_error = true;
             }
             const lit_type = try infer_type.inferTypeFromExpr(self, lit_field.value);
-            try helpers.unifyTypesExpr(self, try type_ops.writtenForm(self, decl_field.type_info), lit_type, lit_field.value, ast.SourceSpan.fromToken(lit_field.name));
+            try unification.unifyTypesExpr(self, try type_ops.writtenForm(self, decl_field.type_info), lit_type, lit_field.value, ast.SourceSpan.fromToken(lit_field.name));
             break;
         } else {
             const declared_list = try declaredFieldList(self, decl_fields);
