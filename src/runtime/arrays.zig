@@ -516,12 +516,15 @@ pub export fn doxa_find_array_str(hdr: ?*ArrayHeader, n_ptr: ?[*]const u8, n_len
 /// Open a gap at `pos` by moving every element from `pos` on one place up.
 /// The caller has already grown `h.len` by one.
 fn shiftUp(h: *ArrayHeader, pos: u64, old_len: u64) void {
+    // A nothing[] has a length but no buffer to shift.
+    if (h.elem_size == 0) return;
     var i: u64 = old_len;
     while (i > pos) : (i -= 1) moveElement(h, i, i - 1);
 }
 
 /// Close the gap at `pos` by moving every later element one place down.
 fn shiftDown(h: *ArrayHeader, pos: u64) void {
+    if (h.elem_size == 0) return;
     var i: u64 = pos;
     while (i + 1 < h.len) : (i += 1) moveElement(h, i, i + 1);
 }
