@@ -36,10 +36,8 @@ fn holds(io: std.Io, allocator: std.mem.Allocator, path: []const u8, data: []con
     return std.mem.eql(u8, found, data);
 }
 
-/// Held while a build writes the files it names after the program
-/// (`<stem>.ll`, a `doxa run` binary and its side files), which another
-/// program of the same name would also write. The system drops it if the
-/// process dies.
+/// Serializes writers of a program's named outputs or one content-addressed
+/// object. The system drops the lock if the process dies.
 pub const Lock = struct {
     file: ?std.Io.File,
 

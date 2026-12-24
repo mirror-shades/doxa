@@ -1,8 +1,10 @@
-//! The final link: one `zig build-exe` over the runtime object, the program
-//! object and every inline-Zig shim.
+//! Reuse the last successful link or run `zig build-exe` over the runtime,
+//! program and inline-Zig objects and write the binary's debug information.
 
 const std = @import("std");
 const Build = @import("context.zig").Build;
+const link_cache = @import("link_cache.zig");
+const debug_info = @import("debug_info.zig");
 
 pub fn exec(
     build: *const Build,
@@ -10,22 +12,18 @@ pub fn exec(
     runtime_obj_path: []const u8,
     inline_zig_wrapper_paths: []const []const u8,
 ) !void {
-    build.profiler.begin("link");
-    defer build.profiler.end();
-
-    const allocator = build.allocator;
+    var arena = std.heap.ArenaAllocator.init(build.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
     var args_ln = std.array_list.Managed([]const u8).init(allocator);
-    defer args_ln.deinit();
     try args_ln.append(build.zig_exe_path);
     try args_ln.append("build-exe");
+    const objects_start = args_ln.items.len;
     try args_ln.append(runtime_obj_path);
     try args_ln.append(obj_path);
-    for (inline_zig_wrapper_paths) |p| {
-        try args_ln.append(p);
-    }
-    const emit_flag = try std.fmt.allocPrint(allocator, "-femit-bin={s}", .{build.exe});
-    defer allocator.free(emit_flag);
-    try args_ln.append(emit_flag);
+    try args_ln.appendSlice(inline_zig_wrapper_paths);
+    const objects_end = args_ln.items.len;
+    try args_ln.append(try std.fmt.allocPrint(allocator, "-femit-bin={s}", .{build.exe}));
     try build.target.appendTargetArg(&args_ln);
     try build.target.appendCpuArg(&args_ln);
     try args_ln.append(build.config.opt.zigFlag());
@@ -42,28 +40,37 @@ pub fn exec(
         try args_ln.appendSlice(&.{ "-lws2_32", "-lcrypt32" });
     }
 
-    var manifest_link_flags = std.array_list.Managed([]const u8).init(allocator);
-    defer {
-        for (manifest_link_flags.items) |f| allocator.free(f);
-        manifest_link_flags.deinit();
-    }
     for (build.lib_dirs) |dir| {
-        const flag = try std.fmt.allocPrint(allocator, "-L{s}", .{dir});
-        try manifest_link_flags.append(flag);
-        try args_ln.append(flag);
+        try args_ln.append(try std.fmt.allocPrint(allocator, "-L{s}", .{dir}));
     }
     for (build.config.link_libs.items) |lib| {
-        const flag = try std.fmt.allocPrint(allocator, "-l{s}", .{lib});
-        try manifest_link_flags.append(flag);
-        try args_ln.append(flag);
+        try args_ln.append(try std.fmt.allocPrint(allocator, "-l{s}", .{lib}));
     }
     for (build.config.frameworks.items) |fw| {
         try args_ln.append("-framework");
         try args_ln.append(fw);
     }
 
+    build.profiler.begin("link-cache");
+    const entry = link_cache.Entry.init(build, allocator, args_ln.items, args_ln.items[objects_start..objects_end]) catch null;
+    const hit = if (entry) |e| e.matches(build) else false;
+    build.profiler.end();
+    if (hit) {
+        // Still remove stale debug side files for --strip and Darwin runs.
+        if (!build.config.debug_info or build.target.isDarwin()) try debug_info.write(build);
+        return;
+    }
+
+    try runLinker(build, args_ln.items);
+    try debug_info.write(build);
+    if (entry) |e| e.save(build) catch {};
+}
+
+fn runLinker(build: *const Build, argv: []const []const u8) !void {
+    build.profiler.begin("link");
+    defer build.profiler.end();
     var child_ln = try std.process.spawn(build.io, .{
-        .argv = args_ln.items,
+        .argv = argv,
         .cwd = .{ .path = build.cache_dir },
         .environ_map = build.zig_environ,
         .stdout = .inherit,

@@ -111,6 +111,20 @@ pub const ArtifactCache = struct {
         return false;
     }
 
+    /// Return null for a hit. On a miss, only one producer should invoke Zig.
+    /// Recheck after waiting, and discard corrupt entries only under the lock
+    /// so a late reader cannot delete a newly published object.
+    pub fn lockMissingObject(self: *const ArtifactCache, key: hashing.Digest, ext: []const u8) !?shared_file.Lock {
+        const name = try self.nameAlloc(key, ext);
+        defer self.allocator.free(name);
+        if (object_file.isValidFile(self.io, self.dir, name)) return null;
+
+        var lock = try shared_file.Lock.acquire(self.io, self.allocator, self.dir_path, name);
+        if (!self.containsValidObject(key, ext)) return lock;
+        lock.release(self.io);
+        return null;
+    }
+
     /// Publish a staged object only if it starts with a recognized object
     /// header, discarding the staging file otherwise.
     pub fn publishObject(self: *const ArtifactCache, key: hashing.Digest, ext: []const u8) ![]u8 {
