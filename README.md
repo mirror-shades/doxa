@@ -99,6 +99,11 @@ moves beside Doxa's when it cannot be written, so a build needs no home
 directory. The shared cache is safe to delete, though on
 macOS the debug information of binaries already built is read from it.
 
+Doxa compiles missing standard-library Zig wrappers together. Projects importing
+the same modules in any order can reuse the resulting object. A project that
+adds modules can reuse the whole batch and compile just the additions. A project
+that needs only part of a batch may have to compile that part once.
+
 Run `doxa init` without a name to use the current directory. If it contains
 other files, confirm with `y` or `yes`. An existing `src` or `build.doxa`
 always stops initialization. From the project directory, build with
@@ -108,12 +113,17 @@ doxa run build.doxa
 ```
 
 The script declares artifacts against a `build.Context`, then terminates with
-`build.execute(c)`, which compiles every artifact and propagates the result
-through the process exit code. There is no up-to-date skip here: the build layer
-does not attempt to decide whether anything changed, because a check it cannot
-make soundly is worse than none — it reports a stale binary as a successful
-build. Deciding what is worth recompiling is the compiler's job, and the
-artifact cache already skips the unchanged backend steps.
+`build.execute(c)`, which invokes the compiler for each artifact and propagates
+the result through the process exit code. The compiler checks the program and
+its imports on every build. It keeps the program's object and its own inline
+Zig objects in `.doxa-cache` (or `--cache-dir`). Concurrent builds that need the
+same missing object wait for one compilation on filesystems with locking.
+
+For ordinary builds, the compiler also reuses an existing executable when the
+link inputs and output files still match. Deleting the binary or its separate
+debug file causes a fresh link. Builds with `--link`, `--libdir` or `--framework`
+always relink so changes to external libraries take effect. See
+[build profiling](docs/performance.md#build-profiling) to check what ran.
 
 Cross-compiling names the output for the target OS, not the host: `--os=windows`
 appends `.exe`, `--os=linux` does not. A cross target must name both its

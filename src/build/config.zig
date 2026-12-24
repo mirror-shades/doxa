@@ -123,9 +123,8 @@ pub const Config = struct {
     target_os: ?[]const u8 = null,
     target_abi: ?[]const u8 = null,
     opt: Opt,
-    // Native linking directives forwarded to the final `zig build-exe` link
-    // step (and the object `cc` step for includes). Each `--link/--libdir/
-    // --framework/--include` occurrence appends one entry.
+    // Native linking directives for the final `zig build-exe` step, plus
+    // include paths for Doxa module resolution and inline Zig headers.
     link_libs: std.array_list.Managed([]const u8),
     lib_dirs: std.array_list.Managed([]const u8),
     frameworks: std.array_list.Managed([]const u8),

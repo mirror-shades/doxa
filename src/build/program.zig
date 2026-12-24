@@ -6,21 +6,20 @@ const std = @import("std");
 const Build = @import("context.zig").Build;
 const hashing = @import("../utils/hashing.zig");
 
-// Cache key for the object produced from the emitted user IR.
+// Include directories affect module resolution and Zig's @cImport. At this
+// point the input is self-contained LLVM IR, with no headers to search.
 pub fn userObjectKey(
     ll_source: []const u8,
     toolchain: []const u8,
     target_arg: []const u8,
     cpu_key: []const u8,
     clang_flag: []const u8,
-    include_dirs: []const []const u8,
 ) hashing.Digest {
     var kb = hashing.KeyBuilder.init("doxa-user-object-v2");
     kb.addBytes(toolchain);
     kb.addBytes(target_arg);
     kb.addBytes(cpu_key);
     kb.addBytes(clang_flag);
-    for (include_dirs) |dir| kb.addBytes(dir);
     kb.addBytes(ll_source);
     return kb.finish();
 }
@@ -39,9 +38,10 @@ pub fn compile(build: *const Build) ![]u8 {
         build.target_arg,
         build.target.cpuKey(build.native_cpu_key.bytes()),
         build.config.opt.clangFlag(),
-        build.include_dirs,
     );
-    if (build.artifacts.containsValidObject(key, build.obj_ext)) return build.artifacts.pathAlloc(key, build.obj_ext);
+    var lock = try build.artifacts.lockMissingObject(key, build.obj_ext) orelse
+        return build.artifacts.pathAlloc(key, build.obj_ext);
+    defer lock.release(io);
 
     const staged = try build.artifacts.stagingPathAlloc(key, build.obj_ext);
     defer allocator.free(staged);
@@ -57,16 +57,6 @@ pub fn compile(build: *const Build) ![]u8 {
     // refusing contraction keeps float workloads bit-identical.
     try args.append("-ffp-contract=off");
     try args.append(build.config.opt.clangFlag());
-    var include_flags = std.array_list.Managed([]const u8).init(allocator);
-    defer {
-        for (include_flags.items) |f| allocator.free(f);
-        include_flags.deinit();
-    }
-    for (build.include_dirs) |dir| {
-        const flag = try std.fmt.allocPrint(allocator, "-I{s}", .{dir});
-        try include_flags.append(flag);
-        try args.append(flag);
-    }
     var child = try std.process.spawn(io, .{
         .argv = args.items,
         .cwd = .{ .path = build.cache_dir },

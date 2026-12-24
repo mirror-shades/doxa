@@ -531,10 +531,47 @@ SSE2 while its C twin gets AVX2 — the confound that, until 2026-09-28, biased 
 document. `doxa compile … --emit-opt-ir` writes the post-LLVM-optimization IR (`<stem>.opt.ll`) to the
 cache directory, which is the artifact the `struct` and `call` analyses in section 5 are based on.
 
-To see where compile time goes, `doxa compile … --profile` prints a per-phase span tree
-with the bytes each span drew and its peak, and one span per module record under each analysis
-stage (`--profile-out=<path>` also writes it as JSON). The bytes are arena growth, not logical
-allocations. The runtime object and the user `.ll` object are
-content-cached per (toolchain, target, optimizer level, source closure), so warm recompiles skip
-`zig cc` / `zig build-obj`; see `plan/artifact-cache.md`. When measuring compile time, note whether
-the cache is warm or cold.
+## Build profiling
+
+Run `doxa compile … --profile` or `doxa run … --profile` twice with the same options.
+The report shows time, allocated bytes and peak memory for each phase, including one span per
+module under each analysis stage. Bytes measure arena growth. Use `--profile-out=<path>` for JSON.
+
+| Profile span | When it runs |
+| --- | --- |
+| `cc-compile` | Zig compiles the emitted LLVM IR into a project object. |
+| `build-obj` | One Zig invocation to compile a project wrapper, a single standard-library wrapper or a batch of standard-library wrappers. |
+| `runtime-build` | Zig compiles a missing shared runtime variant. Instrumentation and `--large-array-kib` can each select a new variant. |
+| `link-cache` | Doxa checks whether it can reuse the previous link for this output path. |
+| `link` and `split-debug` | Zig links the binary. On ELF targets Doxa then separates the debug information unless given `--strip`. |
+
+Object keys include the toolchain, target, CPU, optimization settings and relevant source content.
+For instance, the default project builds its build script in debug mode and its application in
+speed mode, so their first builds need different runtime objects. A second project using the same
+modes can reuse both. Zig also keeps its own global cache for libc and compiler support libraries.
+Record which caches were warm when comparing build times.
+
+### Standard-library batches
+
+Doxa looks for an object covering the requested standard-library wrappers in any import order.
+It can also reuse smaller batches whose members are all needed, and individual objects from
+earlier builds. It compiles the remaining wrappers together, up to 12 per invocation. Each
+wrapper is a separate Zig module, so its names, imports and source locations stay independent.
+The runtime and each project's own Zig blocks compile separately.
+
+For example, a first build using `io` and `process` creates one shared object. A second project
+adding `time` can reuse that object and compile only `time`. A project using just `io` needs
+a separate object to avoid linking unrelated exports. Once built, that object is shared too.
+
+To measure a cold Doxa build, give it a fresh `DOXA_SHARED_CACHE_DIR` and a fresh
+`--cache-dir`. For the next project, keep the shared directory and use a new project cache.
+Keep the Zig global cache and optimization mode the same across trials. Compare the
+`build-obj` count and total time in the JSON profile alongside elapsed wall time.
+
+### Link reuse
+
+The project cache holds one small link record per output path. Doxa checks the ordered link
+command, object identities and checksums of the existing executable and any required `.debug` or
+`.pdb` file. It relinks when given native library or framework options, a custom `ZIG_LIBC`,
+`ZIG_LIB_DIR` or `SDKROOT`, or when compiling an Apple binary that may need a `.dSYM`.
+Requested inspection outputs such as `--emit-asm` still run their own Zig commands.

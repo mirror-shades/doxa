@@ -35,7 +35,9 @@ pub fn compile(build: *const Build) ![]u8 {
         build.target.cpuKey(build.native_cpu_key.bytes()),
         build.config.opt.zigFlag(),
     );
-    if (build.shared_artifacts.containsValidObject(key, build.obj_ext)) return build.shared_artifacts.pathAlloc(key, build.obj_ext);
+    var lock = try build.shared_artifacts.lockMissingObject(key, build.obj_ext) orelse
+        return build.shared_artifacts.pathAlloc(key, build.obj_ext);
+    defer lock.release(io);
 
     build.profiler.begin("runtime-stage");
     const root_path = try stageSources(io, allocator, runtime_sources, root_source, build.shared_dir);

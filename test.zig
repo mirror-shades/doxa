@@ -27,6 +27,7 @@ test {
     _ = @import("src/runtime/scope_arena.zig");
     _ = @import("src/runtime/clone.zig");
     _ = @import("src/runtime/fault.zig");
+    _ = @import("src/build/inline_zig.zig");
     _ = @import("src/build/paths.zig");
     _ = @import("src/build/shared_cache.zig");
     _ = @import("src/instrument/report.zig");
