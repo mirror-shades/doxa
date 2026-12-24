@@ -1,0 +1,3 @@
+module halves from "./zig_file_duplicate_function.zig"
+
+@print("{halves.half(4)}\n")

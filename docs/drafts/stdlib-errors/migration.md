@@ -1,8 +1,8 @@
 # Retire `std.zerr` and handle failures at the Zig boundary
 
 **Draft for review.** This replaces the earlier [domain enum proposal](README.md).
-The current [beta surface](../../supported-surface.md) still includes `std.zerr`
-and rejects inferred Zig error unions. Land the bridge change, the library
+`std.zerr` is gone from the [beta surface](../../supported-surface.md), which
+still rejects inferred Zig error unions. Land the bridge change, the library
 migration and the registry removal (steps 1 and 2) before the beta, so the beta
 does not freeze signatures that are about to break. Repeat the cutoff checks on
 the resulting revision. The fatal `!T` boundary (step 3) is post-beta.
@@ -252,20 +252,20 @@ The checks in the last column are required before switching each module.
 
 ### 2. Remove the registry and verify the release (before beta)
 
-- [ ] Delete `std/zerr/zerr.doxa`, its export, `scripts/gen_zerr.zig`, the
+- [x] Delete `std/zerr/zerr.doxa`, its export, `scripts/gen_zerr.zig`, the
       `.gitattributes` rule, `zig build zerr`, `check zerr` and the test
       dependency in `build.zig`. Keep host installation, Zig extraction
       and the generated stdlib docs check. Update the CI workflow comment.
       Clear the installed `std` before copying it. Zig's install step keeps
       deleted files, and a leftover `zerr.doxa` still compiles when imported by
       its path.
-- [ ] Replace the three registry tests with struct, group and user-defined
+- [x] Replace the three registry tests with struct, group and user-defined
       enum coverage. Update `test/cases.zig`, `test/answers.zig`, stdlib
       catalog tests, the `ZigError` text in `test/negative.zig` and the JSON,
       process, file, TUI and HTTP fixtures. Keep
       `test/misc/moddata/zerr/` and its group tests. They use a local module
       to exercise name collisions. Keep the compiler's `ZigErrorSet` support.
-- [ ] Audit examples, demos, templates, LSP examples and comments. Update
+- [x] Audit examples, demos, templates, LSP examples and comments. Update
       README, the beta plan and supported surface, the stdlib, Zig, group
       and function guides, `getstarted/1-hello.md` and the release notes, which
       should say to extract an upgrade into a new directory. Show how to narrow an

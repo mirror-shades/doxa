@@ -20,7 +20,7 @@ const process = @import("process.zig");
 /// Why a compile's ending was not clean, or null if it was: it compiled, or
 /// it failed with nothing but located diagnostics written for the user.
 /// `source` is the program and `public` the standard library's source: a
-/// message may repeat the names either declares (`ZigError`).
+/// message may repeat the names either declares (`StdError`).
 pub fn judge(capture: process.Capture, source: []const u8, public: []const u8) ?[]const u8 {
     const status = switch (capture.end) {
         .timed_out => return "it timed out",
@@ -565,7 +565,7 @@ test "negative corpus: every program is refused with located diagnostics" {
 
 fn expectJudged(expected: ?[]const u8, status: u8, stderr: []const u8) !void {
     const capture: process.Capture = .{ .stdout = &.{}, .stderr = @constCast(stderr), .end = .{ .exited = status }, .stuck = &.{} };
-    const found = judge(capture, "struct MyShape {}", "enum ZigError { FileNotFound }");
+    const found = judge(capture, "struct MyShape {}", "enum StdError { FileNotFound }");
     if (expected) |text| {
         try testing.expectEqualStrings(text, found orelse return error.TestExpectedEqual);
     } else if (found) |reason| {
@@ -593,7 +593,7 @@ test "negative: the judge passes located diagnostics and catches the rest" {
     // The `@panic` builtin named in a message is not a panic.
     try expectJudged(null, 1, located ++ "@panic: argument must be a string\n");
     // A standard library type is a public name.
-    try expectJudged(null, 1, located ++ "'float' is not a member of 'string | ZigError'\n");
+    try expectJudged(null, 1, located ++ "'float' is not a member of 'string | StdError'\n");
     try expectJudged("it reported an internal error or panicked", 0, "Doxa: [Internal][Internal] x.zig:3:0: oops\n");
     try expectJudged(null, 1, located ++ "expected an expression; found ','\n   5 | # (E8001) panic: in a comment\n     |     ^ Error: expected\n");
     try expectJudged("it exited with a status above 1", 3, "");

@@ -453,7 +453,7 @@ fn appendErrorSet(buf: *std.array_list.Managed(u8), variants: []const []const u8
 
 /// Append the identifier of the generated `name -> discriminant` switch for an
 /// error-set path: every character that cannot appear in an identifier becomes
-/// `_` (`zerr.ZigError` -> `__doxa_error_index_zerr_ZigError`).
+/// `_` (`error.Method` -> `__doxa_error_index_error_Method`).
 fn appendErrorIndexFn(buf: *std.array_list.Managed(u8), path: []const u8) !void {
     try buf.appendSlice("__doxa_error_index_");
     for (path) |c| try buf.append(if (std.ascii.isAlphanumeric(c)) c else '_');

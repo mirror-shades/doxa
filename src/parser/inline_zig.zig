@@ -2,6 +2,7 @@ const std = @import("std");
 const ast = @import("../ast/ast.zig");
 const errors = @import("../utils/errors.zig");
 const ErrorList = errors.ErrorList;
+const Location = @import("../utils/reporting.zig").Location;
 
 const TokenKind = enum {
     ident,
@@ -16,6 +17,17 @@ const Token = struct {
 
 /// Why a block was refused: `at` is the offset in its source.
 pub const Problem = struct { at: usize, message: []const u8 };
+
+/// The file location of `source[at..][0..len]`, where `source` begins at
+/// `origin`.
+pub fn locate(origin: Location, source: []const u8, at: usize, len: usize) Location {
+    const before = source[0..at];
+    const line = origin.range.start_line + std.mem.count(u8, before, "\n");
+    const col = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |newline| at - newline else origin.range.start_col + at;
+    var location = origin;
+    location.range = .{ .start_line = line, .start_col = col, .end_line = line, .end_col = col + len };
+    return location;
+}
 
 const Tokenizer = struct {
     input: []const u8,
@@ -522,6 +534,7 @@ fn parseTopLevelFnSig(allocator: std.mem.Allocator, ts: *Tokenizer) ErrorList!as
 
     return ast.ZigFnSig{
         .name = try allocator.dupe(u8, name.lexeme),
+        .name_at = @intFromPtr(name.lexeme.ptr) - @intFromPtr(ts.input.ptr),
         .param_types = try param_types.toOwnedSlice(),
         .return_type = ret_ti,
     };

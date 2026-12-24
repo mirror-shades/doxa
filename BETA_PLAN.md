@@ -9,24 +9,28 @@ New language features go to the post-beta list. Anything unfinished must be
 finished or explicitly marked experimental/deferred and removed from beta
 promises.
 
-**Phase 0 complete, Phase 2 complete but for one diagnostic, Phase 4 complete
-but for CI, Phases 1 and 3 in progress** · Last updated 2026-12-24
+**Phases 0, 2 and 4 complete, Phases 1 and 3 in progress** · Last updated 2026-12-24
 
 - Verified cutoff: [`d67ef634a4de7e76d6e58553ab14f2dadd98f5bb`](https://github.com/mirror-shades/doxa/commit/d67ef634a4de7e76d6e58553ab14f2dadd98f5bb) (master, Zig 0.16.0).
 - History after `39a577b0` was rewritten by 2026-12-24 to change commit emails.
   The contents did not change. Hashes here are the new ones. CI runs from before
   the rewrite show the old ones: the cutoff was `73956cf7`.
 - [Beta support](docs/supported-surface.md) records the frozen scope. One change
-  is approved and under way: `std.zerr` is replaced before the stdlib freeze
-  (Phase 3), which will need a new cutoff. PR #37 merged the replacement on
-  2026-12-24. Removing `std.zerr` itself has not started.
+  is approved and under way: `error.Err` replaces `std.zerr` before the stdlib
+  freeze (Phase 3), which will need a new cutoff. PR #37 merged the replacement
+  on 2026-12-24, and `std.zerr` was removed the same day.
 - PR #31 covered defaults, function values, shared-cache races and inline
   Zig diagnostics. PR #32 added string search and returned-array lifetime
   regressions in `test/misc/memory/`.
 - PRs #33 to #35 added `--large-array-kib` and made array and struct storage
   faster. PR #36, merged on 2026-12-24, batches stdlib Zig builds and reuses
-  links. All of it, and PR #37, is after the cutoff, so the next cutoff has to
-  cover it.
+  links.
+- PR #38 hardened the language server and bounded the compiler's stack use
+  (Phase 4). PR #39 made analysis decide each constant once and split the
+  largest compiler files. It rejects some programs that compiled before: an
+  overflow in an imported constant, or in one built from a fixed array's
+  `@length`, is now `E1024`. Both merged on 2026-12-24.
+- PRs #33 to #39 are all after the cutoff, so the next cutoff has to cover them.
 - The release rehearsal, archive checksums and installed-project smoke
   tests remain Phase 1 work.
 
@@ -345,7 +349,7 @@ Split into three independently verifiable tracks.
     or a message naming compiler internals. CI runs it on Linux x64 and logs
     the seed and count. A third of cases only swap a type name or a literal
     for one of another type, so they reach the checker and lowering instead
-    of stopping at a syntax error. Names `std/` declares (`ZigError`) are
+    of stopping at a syntax error. Names `std/` declares (`StdError`) are
     public, not internals.
   - Seeds 1 to 7 pass (2026-12-23, on `96387c9d`; 2 to 7 locally with the
     uncommitted `nothing[]` fixes, 1 in CI), at one to two and a half minutes
@@ -407,8 +411,10 @@ Split into three independently verifiable tracks.
       unreferenced/dead fixtures. Every fixture is now named by a test, imported
       by one, or part of the benchmark, build-script or negative corpus.
 - [x] Remaining unused/discarded warnings: explicitly deferred (see Deferred list).
-- [ ] Locate the `E1002` for a function declared twice in an imported `.zig` file.
-      It names no file or line. Found 2026-12-24; add a regression case.
+- [x] Locate the `E1002` for a function declared twice in an imported `.zig` file.
+      It named no file or line, and in a `zig` block it named the block. Both now
+      point at the second function and note the first
+      (`zig_file_duplicate_function_error.doxa`, `zig_duplicate_function_error.doxa`).
 - [x] Unused warnings name an unused struct, enum or group a "type" and come
       out in source order within each scope (`test/test_cli.zig`).
 
@@ -467,8 +473,12 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
         ([run 51529948595](https://github.com/mirror-shades/doxa/actions/runs/51529948595))
   - [x] merge PR #36 with its fix for batches: library wrappers now share
         `std/error.zig`, which Zig refused as the root of two modules (`08b70280`)
-- [ ] Remove `std.zerr`, its generator and its build steps. Update README,
-      [beta support](docs/supported-surface.md) and the stdlib docs.
+- [x] Remove `std.zerr`, its generator and its build steps. Update README,
+      [beta support](docs/supported-surface.md) and the stdlib docs. Importing it
+      is an ordinary `E7005`. `zig build` now deletes files an earlier install
+      left in `lib/std`, which could still be imported by path. The README and
+      release notes say to extract an upgrade into a new directory.
+  - [ ] pass CI on all five targets with it gone
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
       the new cutoff.
 - [ ] Freeze public stdlib signatures per module, after the error migration.
@@ -533,8 +543,10 @@ functions on the beta surface; TUI clearly experimental and tested.
 - [x] Integration tests cover malformed messages, large documents, repeated
       edits, missing stdlib, and multi-request sessions
       (`test/test_lsp_session.zig`, `test/test_lsp_server.zig`).
-- [ ] Pass CI with these changes on all five targets. So far they have run on
-      Linux x64 only (2026-12-24).
+- [x] Pass CI with these changes on all five targets, at `c6959e7d`
+      ([run 51614759181](https://github.com/mirror-shades/doxa/actions/runs/51614759181))
+      and on `master` with PR #39 at `92af63c5`
+      ([run 51667185738](https://github.com/mirror-shades/doxa/actions/runs/51667185738)).
 
 **Exit:** documented LSP subset covered by end-to-end tests on all CI platforms;
 malformed/large input does not crash or hang the server.

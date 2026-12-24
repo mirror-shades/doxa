@@ -73,7 +73,7 @@ for declarations.
 
 | Status | Modules |
 | --- | --- |
-| Supported | `std.io`, `std.process`, `std.file`, `std.host`, `std.time`, `std.random`, `std.build`, `std.error`, `std.methods`, `std.json`, `std.math`, `std.zerr` |
+| Supported | `std.io`, `std.process`, `std.file`, `std.host`, `std.time`, `std.random`, `std.build`, `std.error`, `std.methods`, `std.json`, `std.math` |
 | Supported with a limitation | [`std.http`](stdlib.md#http) supports server-side WebSockets. WebSocket clients are deferred. |
 | Experimental | [`std.tui`](stdlib.md#tui) provides headless sessions under pipes. If either stdin or stdout is a terminal, `tui.enter()` fails with `Kind.Unsupported`. |
 

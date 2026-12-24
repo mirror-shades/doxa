@@ -56,7 +56,7 @@ std.io.println("Hello World")
 Hello World
 Hello World
 ```
-If we peek at the values returned we can see that the intrinsic `@print()` method simply returns `nothing`, while `std.io.println` returns a union of `nothing | StdError`. This is what lets us unwrap a failed function call safely. We will learn more about this when we look at unions.
+If we peek at the values returned we can see that the intrinsic `@print()` method simply returns `nothing`, while `std.io.println` returns a union of `nothing | error.Err`. This is what lets us unwrap a failed function call safely. We will learn more about this when we look at unions.
 ```
 module std from @std()
 var intrinsic_result is @print("Hello World\n")
@@ -68,6 +68,6 @@ std_result?
 Hello World
 [my_file.doxa:3:17] intrinsic_result :: nothing is nothing
 Hello World
-[my_file.doxa:5:11] std_result :: >nothing | StdError is nothing
+[my_file.doxa:5:11] std_result :: Err | >nothing is nothing
 ```
 

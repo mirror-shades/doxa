@@ -71,8 +71,7 @@ jobs:
               ;;
           esac
 
-      # `zig build test` also checks that std/zerr/zerr.doxa and
-      # docs/stdlib-api.md are current.
+      # `zig build test` also checks that docs/stdlib-api.md is current.
       - name: Test
         shell: bash
         env:

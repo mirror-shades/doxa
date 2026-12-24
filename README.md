@@ -22,7 +22,8 @@ Windows x64 uses `.zip`. Linux and macOS each have `.tar.gz` builds for
 `shasum -a 256` on macOS.
 
 Extract the whole archive and add the extracted directory's `bin` to
-`PATH`. Keep `bin` and `lib` together when moving or upgrading Doxa.
+`PATH`. Keep `bin` and `lib` together when moving Doxa, and extract an upgrade
+into a new directory: files an older version left behind could still be imported.
 The compiler finds its standard library, runtime sources, and bundled Zig
 relative to its own executable. No separate Zig installation is needed.
 

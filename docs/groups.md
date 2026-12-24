@@ -97,9 +97,9 @@ no other member shares it. Members that share a bare name are named by their own
 paths, which always work:
 
 ```doxa
-group ZigErr { zerr.fs.File.OpenError, zerr.fs.Dir.OpenError }
-ZigErr.OpenError.AccessDenied    // ERROR: two members are named OpenError (E1039)
-zerr.fs.Dir.OpenError.NotDir     // OK: the member's own path
+group OpenErr { fs.File.OpenError, fs.Dir.OpenError }
+OpenErr.OpenError.AccessDenied   // ERROR: two members are named OpenError (E1039)
+fs.Dir.OpenError.NotDir          // OK: the member's own path
 ```
 
 Only the variants of a group's enum members count toward `Group.Variant`. A

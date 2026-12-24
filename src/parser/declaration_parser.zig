@@ -50,16 +50,7 @@ pub fn parseZigDecl(self: *Parser) ErrorList!ast.Stmt {
     var problem: ?inline_zig.Problem = null;
     const sigs = inline_zig.sanitizeAndExtract(self.allocator, source_owned, false, &problem) catch |err| {
         const found = problem orelse return err;
-        const before = source_owned[0..found.at];
-        const line = std.mem.count(u8, before, "\n");
-        const col = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |newline| found.at - newline else origin.range.start_col + found.at;
-        var at = origin;
-        at.range = .{
-            .start_line = origin.range.start_line + line,
-            .start_col = col,
-            .end_line = origin.range.start_line + line,
-            .end_col = col,
-        };
+        const at = inline_zig.locate(origin, source_owned, found.at, 0);
         self.reporter.reportCompileError(at, ErrorCode.INVALID_ZIG_BLOCK, "{s}", .{found.message});
         return err;
     };
