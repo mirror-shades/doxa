@@ -69,6 +69,9 @@ fn parsePlaceholderExpression(self: *Parser, placeholder: StringSegment.Placehol
     }
 
     var temp_parser = Parser.init(self.io, self.allocator, tokens.items, self.current_file, self.current_file_uri, self.reporter);
+    // A placeholder is as deep in the file as the string that holds it.
+    temp_parser.nesting = self.nesting;
+    defer self.height = @max(self.height, temp_parser.height);
 
     const expr = try expression_parser.parseExpression(&temp_parser) orelse {
         self.reporter.reportCompileError(

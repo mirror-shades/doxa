@@ -16,6 +16,7 @@ const Tetra = TypesImport.Tetra;
 const TokenLiteral = TypesImport.TokenLiteral;
 const StringSegment = TypesImport.StringSegment;
 
+const max_nesting = @import("../common/constants.zig").MAX_NESTING;
 const ident = @import("../common/ident.zig");
 const isAlpha = ident.isStart;
 
@@ -42,6 +43,8 @@ pub const LexicalAnalyzer = struct {
     /// Where `source` begins in its file, when it is a piece of one (a
     /// placeholder's text): a diagnostic's line 1, column 1 is there.
     origin: struct { line: usize = 1, column: usize = 1 } = .{},
+    /// How many placeholders enclose the one being skipped.
+    placeholder_nesting: u16 = 0,
     reporter: *Reporter,
 
     pub fn init(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file_path: []const u8, reporter: *Reporter) !LexicalAnalyzer {
@@ -496,6 +499,7 @@ pub const LexicalAnalyzer = struct {
             error.InvalidExponent => "exponent has no digits",
             error.InvalidEscapeSequence => "invalid escape sequence in string literal; the escapes are \\\" \\\\ \\n \\r \\t \\{ \\} and \\u{...}",
             error.UnclosedPlaceholder => "a placeholder's '{' is never closed on its line; write \\{ for a literal brace",
+            error.NestingTooDeep => std.fmt.comptimePrint("Nesting depth exceeds {d}", .{max_nesting}),
             error.InvalidUnicodeEscape => "invalid unicode escape; expected \\u{...} with 1-6 hex digits",
             error.CodepointTooLarge => "unicode escape is out of range (maximum U+10FFFF)",
             error.ByteValueTooLarge => "byte literal must be in the range 0..255 (two hex digits, e.g. 0xFF)",
@@ -508,7 +512,7 @@ pub const LexicalAnalyzer = struct {
     fn reportLexError(self: *LexicalAnalyzer, err: anyerror) void {
         self.reporter.reportCompileError(
             self.tokenLocation(),
-            ErrorCode.SYNTAX_ERROR,
+            if (err == error.NestingTooDeep) ErrorCode.NESTING_TOO_DEEP else ErrorCode.SYNTAX_ERROR,
             "{s}",
             .{lexErrorMessage(err)},
         );
@@ -769,7 +773,10 @@ pub const LexicalAnalyzer = struct {
     /// here only its extent matters: nested braces, and strings nested in it,
     /// whose own escapes and placeholders are skipped whole. A line break ends
     /// it unless the next line continues it with `...`.
-    fn skipPlaceholder(self: *LexicalAnalyzer) error{UnclosedPlaceholder}!void {
+    fn skipPlaceholder(self: *LexicalAnalyzer) error{ UnclosedPlaceholder, NestingTooDeep }!void {
+        if (self.placeholder_nesting == max_nesting) return error.NestingTooDeep;
+        self.placeholder_nesting += 1;
+        defer self.placeholder_nesting -= 1;
         var depth: usize = 0;
         while (!self.isAtEnd()) {
             switch (self.peekAt(0)) {
@@ -793,7 +800,7 @@ pub const LexicalAnalyzer = struct {
 
     /// Past a string nested in a placeholder, from just past its opening
     /// quote to just past its closing one. It ends on its own line.
-    fn skipNestedString(self: *LexicalAnalyzer) error{UnclosedPlaceholder}!void {
+    fn skipNestedString(self: *LexicalAnalyzer) error{ UnclosedPlaceholder, NestingTooDeep }!void {
         while (!self.isAtEnd()) {
             switch (self.peekAt(0)) {
                 '"' => {

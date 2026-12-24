@@ -73,7 +73,9 @@ overloading:
   and no method or function sharing a field's name (E1002).
 - Functions and types are declared at file scope only (E2029), so a function
   never hides another inside a body.
-- Expressions, blocks and type expressions nest at most 256 deep (E2031).
+- Expressions, blocks, type expressions and string placeholders nest at most
+  256 deep, and a chain such as `a + b + c`, `x.f().g()`, `m[0][1]` or
+  `else if` is at most 768 operations long (E2031).
 - Only an identifier names a declaration: a function, parameter, method,
   variable, field, type, enum variant or loop variable. A keyword (`to`, `at`,
   `exists`, …) is refused where it is declared (E2032), since no expression

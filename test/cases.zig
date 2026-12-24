@@ -370,6 +370,11 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_nesting_at_limit_results[0..],
     },
     .{
+        .name = "a chain of operations at the limit compiles and runs",
+        .path = "./test/misc/tree_height_at_limit.doxa",
+        .expected_print = answers.expected_tree_height_at_limit_results[0..],
+    },
+    .{
         .name = "std.math limits",
         .path = "./test/misc/std_math.doxa",
         .expected_print = answers.expected_std_math_results[0..],
@@ -3928,6 +3933,13 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E2031",
         .expect_stderr = "nesting_too_deep_error.doxa:3:268: Nesting depth exceeds 256",
+    },
+    .{
+        .name = "a chain of operations past the limit is rejected",
+        .path = "./test/syntax/tree_too_tall_error.doxa",
+        .mode = .reject,
+        .expect_error = "E2031",
+        .expect_stderr = "tree_too_tall_error.doxa:2:3084: Chained operations exceed 768",
     },
     .{
         .name = "a function declared inside a body is rejected",

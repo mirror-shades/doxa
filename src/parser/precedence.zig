@@ -248,6 +248,8 @@ pub fn getRule(token_type: token.TokenType) ParseRule {
 pub fn parsePrecedence(self: *Parser, precedence_level: Precedence) ErrorList!?*ast.Expr {
     try self.enterNesting();
     defer self.leaveNesting();
+    const outer = self.beginTree();
+    defer self.endTree(outer);
     const current_token = self.peek();
     const prefix_rule = getRule(current_token.type).prefix;
 
@@ -261,6 +263,7 @@ pub fn parsePrecedence(self: *Parser, precedence_level: Precedence) ErrorList!?*
         left.deinit(self.allocator);
         self.allocator.destroy(left);
     }
+    try self.growTree(1 + self.chained);
 
     while (true) {
         const next_rule = getRule(self.peek().type);
@@ -290,12 +293,18 @@ pub fn parsePrecedence(self: *Parser, precedence_level: Precedence) ErrorList!?*
             }
         }
 
+        // The operands sit side by side under the new node.
+        const left_height = self.height;
+        self.height = 0;
+        self.chained = 0;
         left = try next_rule.infix.?(self, left, new_precedence) orelse {
             left.deinit(self.allocator);
             self.allocator.destroy(left);
             return null;
         };
         left.base.span = self.spanFrom(current_token);
+        self.height = @max(self.height, left_height);
+        try self.growTree(1 + self.chained);
     }
 
     return left;

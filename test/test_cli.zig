@@ -1,6 +1,7 @@
 //! The command line's own endings. These drive the binary, so they run with
 //! the program suites (`suites.zig`).
 
+const builtin = @import("builtin");
 const std = @import("std");
 const testing = std.testing;
 
@@ -326,4 +327,40 @@ test "cli: unused declarations warn in source order, each by its kind" {
         from = std.mem.indexOfPos(u8, capture.stderr, from, warning) orelse return error.TestUnexpectedResult;
     }
     try testing.expect(std.mem.indexOf(u8, capture.stderr, "'Used'") == null);
+}
+
+test "cli: the deepest file compiles whatever stack the system gives a program" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    const io = testing.io;
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const tallest = try std.fs.path.join(arena.allocator(), &.{ doxa.root, "test/misc/tree_height_at_limit.doxa" });
+    // Nested `each` takes the most stack of any statement.
+    const levels = 250;
+    var nested: std.Io.Writer.Allocating = .init(arena.allocator());
+    try nested.writer.writeAll("const xs is [1]\n");
+    for (0..levels) |level| try nested.writer.print("each x{d} in xs {{ ", .{level});
+    try nested.writer.writeAll("@print(\"deep\\n\")" ++ " }" ** levels ++ "\n");
+    try tmp.dir.writeFile(io, .{ .sub_path = "nested.doxa", .data = nested.written() });
+
+    for ([_][]const u8{ tallest, "nested.doxa" }, [_][]const u8{ "766", "deep\n" }) |path, printed| {
+        // Both limits, so that Zig's startup code cannot raise the soft one to
+        // the 16 MiB it asks for on Linux. 8 MiB is what macOS gives.
+        const capture = try process.run(allocator, io, .{
+            .argv = &.{ "/bin/sh", "-c", "ulimit -s 8192 && exec \"$0\" run \"$1\"", doxa.exe, path },
+            .cwd = cwd,
+            .timeout = harness.timeout(),
+        });
+        defer capture.deinit(allocator);
+        try expectExit(capture, 0);
+        try testing.expectEqualStrings(printed, capture.stdout);
+    }
 }

@@ -555,6 +555,8 @@ pub fn forExpr(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr
 pub fn parseTypeExpr(self: *Parser) ErrorList!?*ast.TypeExpr {
     try self.enterNesting();
     defer self.leaveNesting();
+    const outer = self.beginTree();
+    defer self.endTree(outer);
     const type_token = self.peek();
     const type_name = type_token.lexeme;
 
@@ -680,6 +682,7 @@ pub fn parseTypeExpr(self: *Parser) ErrorList!?*ast.TypeExpr {
             try array_brackets.append(.{ .size = size, .span = ast.SourceSpan.fromToken(self.peek()) });
         }
 
+        try self.growTree(1 + array_brackets.items.len);
         var i: usize = array_brackets.items.len;
         while (i > 0) {
             i -= 1;
@@ -813,6 +816,8 @@ pub fn parseIfExpr(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.
     if (self.peek().type == .ELSE) {
         self.advance();
         if (self.peek().type == .IF) {
+            // A ladder of `else if` is a chain: each `if` holds the next.
+            try self.chainNode();
             else_expr = try parseIfExpr(self, null, .NONE);
         } else {
             var else_form: Parser.BranchForm = undefined;
@@ -1157,6 +1162,8 @@ pub fn parseArrayLiteral(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!
 }
 
 fn parseNonUnionTypeExpr(self: *Parser) ErrorList!?*ast.TypeExpr {
+    const outer = self.beginTree();
+    defer self.endTree(outer);
     const type_token = self.peek();
     const type_name = type_token.lexeme;
 
@@ -1235,6 +1242,7 @@ fn parseNonUnionTypeExpr(self: *Parser) ErrorList!?*ast.TypeExpr {
             try array_brackets.append(.{ .size = array_size, .span = ast.SourceSpan.fromToken(type_token) });
         }
 
+        try self.growTree(1 + array_brackets.items.len);
         var i: usize = array_brackets.items.len;
         while (i > 0) {
             i -= 1;
