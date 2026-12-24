@@ -8,6 +8,8 @@
 //! `<stem>.memory` is a header line, then one tab-separated row per fact:
 //!
 //! - `alloc  <function>  <site>  <type>  <arena>  <reclaimed>`
+//! - `frame  <function>  <site>  <type>  made|copied` — a struct that lives in
+//!   the function's frame (`frame.zig`), so in no arena
 //! - `copy  <function>  <site>  <type>  clone|rehome  <reason>` — kept
 //! - `removed  <function>  <site>  <type>  outlives|dead  <reason>`
 //! - `dropped  <function>  <site>  <role>` — an arena nothing allocates in
@@ -77,6 +79,8 @@ const Rows = struct {
                 switch (inst.op) {
                     .scope_enter => entered += 1,
                     .clone, .rehome => try self.copy(inst),
+                    .frame_new => try self.framed(inst, "made"),
+                    .frame_copy => try self.framed(inst, "copied"),
                     else => {},
                 }
                 if (loops.allocArena(inst.op)) |arena| try self.allocation(inst, arena);
@@ -239,6 +243,11 @@ const Rows = struct {
         };
     }
 
+    fn framed(self: Rows, inst: ir.Inst, how: []const u8) !void {
+        try self.row("frame", inst);
+        try self.w.print("\t{s}\n", .{how});
+    }
+
     fn copy(self: Rows, inst: ir.Inst) !void {
         try self.row("copy", inst);
         try self.w.print("\t{s}\t{s}\n", .{ @tagName(inst.op), @tagName(arenas.copyReason(self.f, inst.result.?)) });
@@ -266,6 +275,12 @@ pub fn writeText(w: *std.Io.Writer, rows: []const complexity.Finding, sites: ?[]
         try banner(w, "Allocations");
         for (rows) |r| if (eql(r.kind, "alloc") and r.fields.len == 4) {
             try w.print("  {s}\t{s}\t{s}\tin {s}; reclaimed {s}\n", .{ r.fields[0], r.function, r.fields[1], r.fields[2], r.fields[3] });
+        };
+    }
+    if (has(rows, "frame")) {
+        try banner(w, "Structs in frames");
+        for (rows) |r| if (eql(r.kind, "frame") and r.fields.len == 3) {
+            try w.print("  {s}\t{s}\t{s}\t{s} in the function's frame, which needs no arena\n", .{ r.fields[0], r.function, r.fields[1], r.fields[2] });
         };
     }
     if (has(rows, "copy")) {

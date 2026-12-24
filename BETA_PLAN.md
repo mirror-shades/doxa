@@ -9,7 +9,7 @@ New language features go to the post-beta list. Anything unfinished must be
 finished or explicitly marked experimental/deferred and removed from beta
 promises.
 
-**Phases 0 and 2 complete, Phase 1 in progress** · Last updated 2026-12-22
+**Phases 0 and 2 complete, Phase 1 in progress** · Last updated 2026-12-23
 
 - Verified cutoff: [`73956cf7c5569991f6d2458cb6493cc00fac8f94`](https://github.com/mirror-shades/doxa/commit/73956cf7c5569991f6d2458cb6493cc00fac8f94) (master, Zig 0.16.0).
 - [Beta support](docs/supported-surface.md) records the frozen scope. One change
@@ -204,7 +204,10 @@ Mostly verification of existing code; close gaps found in Phase 0.
       in [run 50969407567](https://github.com/mirror-shades/doxa/actions/runs/50969407567).
 - [x] CI green on all five targets at `04f787fe`
       ([run 50969407567](https://github.com/mirror-shades/doxa/actions/runs/50969407567)).
-      The Phase 2 changes after it still need a run.
+      Green again with the Phase 2 changes at `3bc86bdc`
+      ([run 51252568068](https://github.com/mirror-shades/doxa/actions/runs/51252568068)).
+      The red `master` runs on 2026-12-23 are macOS arm64 jobs that never got a
+      runner; every job that started passed.
 - [ ] Explain the `http_server` hang. Its compiled program timed out after 900s
       on Linux arm64 in [run 50894789475](https://github.com/mirror-shades/doxa/actions/runs/50894789475),
       in the 70-connection phase. The test's own 15s stall check never fired, so
@@ -328,9 +331,13 @@ Split into three independently verifiable tracks.
     for one of another type, so they reach the checker and lowering instead
     of stopping at a syntax error. Names `std/` declares (`ZigError`) are
     public, not internals.
-  - Seeds 1 to 7 pass on the current tree (2026-12-22, after the fixes below), at
-    about 40 seconds each on 4 cores. Adding a fixture reshuffles every seed.
-    Any new hit is a beta blocker.
+  - Seeds 1 to 7 pass (2026-12-23, on `62484cdc`; 2 to 7 locally with the
+    uncommitted `nothing[]` fixes, 1 in CI), at one to two and a half minutes
+    each on 4 cores. Adding a fixture reshuffles every seed. Any new hit is a
+    beta blocker.
+  - Seed 3 first reported a timeout that was no hang: the two swaps undid each
+    other, and `http_server.doxa` itself takes 33 seconds to build cold, more
+    beside three other jobs. The limit for one compile is now 240 seconds.
 - [x] Crashes the gate found, each with a regression case in `test/cases.zig`:
   - `x in xs` outside `each`/`exists`/`forall` panicked the parser. There is
     no membership operator, so it is refused (`E2001`, `in_operator_error.doxa`).

@@ -85,7 +85,7 @@ All heap values are allocated from the **current** scope arena:
 | --- | --- |
 | Arrays | `doxa_array_new` → `doxa_scope_alloc` (header + data) |
 | Strings | `doxa_str_clone`, `doxa_str_concat`, `doxa_substring`, … |
-| Structs | `doxa_scope_alloc` (contiguous `i64` field array) |
+| Structs | `doxa_scope_alloc` (contiguous `i64` field array); a small one nothing keeps is not allocated |
 
 Because a value can only be reached while its allocating scope is on the stack, values that escape a scope are **rehomed into the destination scope**:
 
@@ -94,6 +94,13 @@ Because a value can only be reached while its allocating scope is on the stack, 
   - **By-value parameters** a callee changes are copied on entry, so the caller's value is untouched. A change is any write through the parameter: a field or element store, an in-place intrinsic, `each … in ^p`, a method that writes its receiver, or lending it to a `^` parameter the callee writes through. Rebinding the parameter (`p is other`) is not a change. A parameter is also copied when the call can change the caller's value some other way, so the parameter never shows a change made during the call: the body, or a function it calls, writes a global array, struct or union, writes through a `^` parameter, or writes its receiver. Otherwise, a parameter the body only reads is not copied; nothing can tell the difference.
   - **Strings** have bytes that are written once, so a copy is observationally identical to keeping the original: the compiler decides every string store statically, with no runtime check. A string variable is a buffer, `(ptr, len, cap)`: an append writes only into its own spare room and moves to a bigger buffer in the variable's arena when full, leaving the old bytes for every value that still shows them. A by-value string parameter needs no copy on entry: its buffer starts with no spare room, so the callee's first append moves it into the callee's arena.
 
+- **Small structs live in the frame.** A struct of up to eight scalar fields
+  (`int`, `byte`, `float`, `tetra`, an enum) needs no arena when nothing keeps
+  it: it lives in the function's stack frame, where its fields can be registers.
+  A function that returns one returns the fields themselves, so the call
+  allocates nothing, and passing one passes its address. A struct goes to an
+  arena when an array, another struct, a union, a global or a variable lent as
+  `^` holds it (`src/codegen/hir/register/frame.zig`).
 - **Clone on return.** A function frees its body scope on `return`; a heap
   return value is placed in the caller's arena first. A struct or array
   literal written in the `return` is built there directly, with the literals
@@ -136,6 +143,8 @@ doxa report app
   function's, a loop's, a block's, the caller's, a `^` argument's, the root),
   and when that arena is reclaimed, with the line of each explicit `return`
   that closes it.
+- **Structs in frames:** each small struct made or copied in a function's stack
+  frame, which allocates nothing.
 - **Copies kept:** each copy the compiler placed, a `clone` it decided
   statically or a `rehome` it left to a runtime check, with what the copy is
   for (returned, stored to a longer-lived variable, carried out of a loop, …).

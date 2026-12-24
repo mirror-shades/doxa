@@ -393,7 +393,9 @@ const Fuzz = struct {
         const capture = try process.run(gpa, io, .{
             .argv = &.{ fuzz.doxa, "compile", name, "-o", output, cache, "--include=." },
             .cwd = fuzz.workspace,
-            .timeout = .fromSeconds(60),
+            // `http_server.doxa` compiles its own inline Zig, which takes over
+            // 30 seconds alone and several times that beside the other jobs.
+            .timeout = .fromSeconds(240),
         });
         defer capture.deinit(gpa);
         result.compiled = capture.succeeded();

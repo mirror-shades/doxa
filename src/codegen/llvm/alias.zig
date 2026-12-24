@@ -5,8 +5,9 @@
 //! Three kinds of access carry a tag, and LLVM takes two accesses with
 //! different tags to touch different memory:
 //!
-//! - `header`: a field of an `ArrayHeader`. The emitter only reads them; the
-//!   runtime alone writes them, inside calls LLVM cannot see into.
+//! - `header`: a field of an `ArrayHeader`. The emitter reads them and writes
+//!   one, the length, where a `@push` finds room; every other write is the
+//!   runtime's, inside calls LLVM cannot see into.
 //! - `element`: an element of an array's buffer, dynamic or fixed, which is an
 //!   allocation of its own.
 //! - `slot`: a binding's own storage, an alloca or a global, reached by name

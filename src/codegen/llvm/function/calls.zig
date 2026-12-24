@@ -22,10 +22,13 @@ pub fn callDoxa(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.Functio
     // `__doxa_enter`, where a backtrace ends (`Emitter.emitEnter`).
     const enters = self.e.backtraces() and self.id == self.e.module.init and callee == self.e.module.entry;
     const symbol = if (enters) "@__doxa_enter" else try self.e.functionSymbol(callee);
-    if (inst.result) |_| {
-        try self.def(inst, "call {s} {s}({s})", .{ layout.returnType(sig.ret), symbol, text.items });
+    const ret = try self.e.returnType(callee);
+    if (inst.result == null) {
+        try self.line("call {s} {s}({s})", .{ ret, symbol, text.items });
+    } else if (sig.by_value) {
+        try structs.frameResult(self, inst, try self.tmp("call {s} {s}({s})", .{ ret, symbol, text.items }));
     } else {
-        try self.line("call {s} {s}({s})", .{ layout.returnType(sig.ret), symbol, text.items });
+        try self.def(inst, "call {s} {s}({s})", .{ ret, symbol, text.items });
     }
 }
 

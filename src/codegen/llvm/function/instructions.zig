@@ -152,10 +152,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
                 try self.def(inst, "load i64, ptr {s}" ++ alias.header, .{slot});
             }
         },
-        .array_push => |a| {
-            const len = try arrays.arrayLen(self, self.name(a.array));
-            try arrays.arrayAppend(self, self.name(a.array), len, a.value);
-        },
+        .array_push => |a| try arrays.arrayPush(self, a.array, a.value),
         .array_pop => |u| try arrays.arrayPop(self, inst, u.operand),
         .array_insert => |a| try arrays.arrayInsert(self, a.array, a.index, a.value),
         .array_remove => |a| try arrays.arrayRemove(self, inst, a.array, a.index),
@@ -175,6 +172,8 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         },
 
         .struct_new => |s| try structs.structNew(self, inst, s.arena, s.fields),
+        .frame_new => |s| try structs.frameNew(self, inst, s.fields),
+        .frame_copy => |u| try structs.frameCopy(self, inst, u.operand),
         .field_get => |g| try structs.fieldGet(self, inst, g.object, g.index),
         .field_set => |s| try structs.fieldSet(self, s.object, s.index, s.value),
         .arena_of => |u| try copies.arenaOf(self, inst, u.operand),

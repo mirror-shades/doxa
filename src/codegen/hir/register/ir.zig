@@ -122,6 +122,17 @@ pub fn isHeapType(t: HIRType) bool {
     };
 }
 
+/// Whether every field of a struct is a scalar, one word each: such a struct is
+/// copied word for word, with nothing to re-home.
+pub fn allScalar(fields: []const HIRType) bool {
+    if (fields.len == 0) return false;
+    for (fields) |t| switch (t) {
+        .Int, .Byte, .Float, .Tetra, .Enum, .Nothing => {},
+        else => return false,
+    };
+    return true;
+}
+
 pub const Tetra = enum(u2) { false = 0, true = 1, both = 2, neither = 3 };
 
 pub const Constant = union(enum) {
@@ -260,6 +271,10 @@ pub const Op = union(enum) {
 
     // ── Structs ──
     struct_new: struct { arena: ValueId, fields: []const ValueId },
+    /// A struct in this function's frame, and a copy of one there: made in the
+    /// same storage every time the instruction runs (`frame.zig`).
+    frame_new: struct { fields: []const ValueId },
+    frame_copy: Unary,
     /// The arena a dynamic array or a described struct lives in, read from
     /// its header: where a value stored into it must live. The container
     /// may have come from a caller whose arena this function cannot name;
@@ -476,6 +491,12 @@ pub const Signature = struct {
     /// The member of `ret` that is a fallible Zig function's error: its
     /// payload may be an enum too.
     zig_error: ?HIRType = null,
+    /// `ret` is a struct returned as its words. The result is a struct in the
+    /// caller's frame (`frame.zig`).
+    by_value: bool = false,
+    /// By parameter: a struct the callee keeps no pointer to, so the caller
+    /// may pass one from its frame. Empty when it borrows none.
+    borrows: []const bool = &.{},
 
     pub fn callerArena(self: Signature) ?u32 {
         for (self.roles, 0..) |role, i| {
@@ -661,6 +682,8 @@ pub fn mayShrinkArray(op: *const Op) bool {
         .array_concat,
         .array_find,
         .struct_new,
+        .frame_new,
+        .frame_copy,
         .arena_of,
         .field_get,
         .field_set,

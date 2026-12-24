@@ -181,7 +181,7 @@ pub const Emitter = struct {
         if (!self.backtraces()) return;
         const entry = self.module.entry orelse return;
         const sig = self.module.program.functions[@intFromEnum(entry)];
-        const ret = layout_mod.returnType(sig.ret);
+        const ret = try self.returnType(entry);
         var params: std.ArrayListUnmanaged(u8) = .empty;
         var args: std.ArrayListUnmanaged(u8) = .empty;
         for (sig.params, 0..) |param, i| {
@@ -197,6 +197,14 @@ pub const Emitter = struct {
         } else {
             try w.print("  %r = call {s} {s}({s}) noinline\n  ret {s} %r\n}}\n", .{ ret, callee, args.items, ret });
         }
+    }
+
+    /// What the function `id` returns: a struct returned by value is its words
+    /// (`frame.zig`).
+    pub fn returnType(self: *Emitter, id: ir.FunctionId) Error![]const u8 {
+        const sig = self.module.program.functions[@intFromEnum(id)];
+        if (sig.by_value) return self.layout.structType(self.alloc, sig.ret.Struct);
+        return if (sig.ret == .Nothing) "void" else layout_mod.doxaType(sig.ret);
     }
 
     // ── Instrumentation ──

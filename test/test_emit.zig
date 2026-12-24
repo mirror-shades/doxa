@@ -862,25 +862,26 @@ test "emit: a constant reached through a binding is still a constant" {
 // the skip predicate (it is reflected *and* a dynamic-array element), so the
 // shipped clone path was previously unexercised.
 
-/// A local scalar struct re-homed out of a loop arena. The loop-fresh literal
-/// is `Deep`, so `b is a` must clone into the function body — through the typed
-/// path, since `Q` needs no descriptor.
+/// A scalar struct made in a loop and kept by an array outside it: `bs[0] is a`
+/// must clone it into the array's arena — through the typed path, since `Q`
+/// needs no descriptor. One that nothing keeps is in the frame, and needs
+/// neither (`structs: a small one nothing keeps is not allocated`).
 const descriptorFreeSource =
     \\struct Q {
     \\    public x :: int,
     \\    public y :: int,
     \\}
     \\public entry function main() {
-    \\    var b is $Q { x is 0, y is 0 }
+    \\    var bs is [$Q { x is 0, y is 0 }]
     \\    for i while i < 3 do i += 1 {
     \\        const a is $Q { x is i, y is i + 1 }
-    \\        b is a
+    \\        bs[0] is a
     \\    }
-    \\    @print("{b.x} {b.y}\n")
+    \\    @print("{bs[0].x} {bs[0].y}\n")
     \\}
 ;
 
-test "descriptor skip: a local scalar struct clones with the typed word copy" {
+test "descriptor skip: a kept scalar struct clones with the typed word copy" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const allocator = testing.allocator;
@@ -905,8 +906,8 @@ const reflectedSource =
     \\    public y :: int,
     \\}
     \\public entry function main() {
-    \\    const r is $R { x is 7, y is 8 }
-    \\    @print(@string(r) + "\n")
+    \\    const rs is [$R { x is 7, y is 8 }]
+    \\    @print(@string(rs[0]) + "\n")
     \\}
 ;
 
@@ -1095,10 +1096,12 @@ test "param effects: a read-only heap parameter is not copied, a written one is"
     const ir_text = try emitIrFor(allocator, &tmp, paramWriteSource, "--opt=0");
     defer allocator.free(ir_text);
 
+    // A copy of a `C` is one word in the frame.
     const reader = functionBody(ir_text, "reads") orelse return error.FunctionNotEmitted;
     try testing.expect(std.mem.indexOf(u8, reader, "_clone") == null);
+    try testing.expect(std.mem.indexOf(u8, reader, "alloca [1 x i64]") == null);
     const helper = functionBody(ir_text, "writesThroughHelper") orelse return error.FunctionNotEmitted;
-    try testing.expect(std.mem.indexOf(u8, helper, "@doxa_struct_clone") != null);
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, helper, "alloca [1 x i64]"));
     const pusher = functionBody(ir_text, "pushes") orelse return error.FunctionNotEmitted;
     try testing.expect(std.mem.indexOf(u8, pusher, "@doxa_array_clone") != null);
 }
@@ -1307,6 +1310,104 @@ test "arrays: an element store checks its index only where it could fail" {
     try testing.expectEqual(@as(usize, 1), try indexChecks(ir_text, "compound"));
     try testing.expectEqual(@as(usize, 2), try indexChecks(ir_text, "across"));
     try testing.expectEqual(@as(usize, 0), try indexChecks(ir_text, "literal"));
+}
+
+const push_program =
+    \\function add(^ns :: int[], ^ws :: string[], i :: int, w :: string) {
+    \\    @push(ns, i)
+    \\    @push(ws, w)
+    \\}
+    \\var ints is [1]
+    \\var words is ["a"]
+    \\add(^ints, ^words, 2, "b")
+    \\@print("{ints} {words}\n")
+    \\
+;
+
+test "arrays: a push calls the runtime only to grow" {
+    const allocator = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const ir_text = try compileProbe(allocator, &tmp, &.{
+        .{ .path = "probe.doxa", .data = push_program },
+    }, &.{}, "ll");
+    defer allocator.free(ir_text);
+
+    const body = functionBody(ir_text, "add") orelse return error.TestUnexpectedResult;
+    for ([_][]const u8{ "i64", "str" }) |kind| {
+        const call = try std.fmt.allocPrint(allocator, "call void @doxa_array_set_{s}(", .{kind});
+        defer allocator.free(call);
+        const at = std.mem.indexOf(u8, body, call) orelse return error.TestUnexpectedResult;
+        const label = std.mem.lastIndexOf(u8, body[0..at], ":\n").?;
+        const start = std.mem.lastIndexOfScalar(u8, body[0..label], '\n').? + 1;
+        try expectContains(body[start..label], "push.grow");
+        try testing.expectEqual(null, std.mem.indexOfPos(u8, body, at + 1, call));
+    }
+    // Room: the length is below the capacity, unsigned, so nothing else is asked.
+    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, body, "icmp ult i64"));
+}
+
+const frame_program =
+    \\struct V {
+    \\    public x :: int,
+    \\    public y :: int,
+    \\    public z :: int,
+    \\}
+    \\struct Shown {
+    \\    public n :: int,
+    \\}
+    \\function make(i :: int) returns V {
+    \\    return $V { x is i, y is 1, z is 2 }
+    \\}
+    \\function step(a :: V, i :: int) returns V {
+    \\    var v is a
+    \\    v.x is a.x + i
+    \\    return v
+    \\}
+    \\function run(n :: int) returns int {
+    \\    var acc is make(0)
+    \\    each i in 1 to n { acc is step(acc, i) }
+    \\    return acc.x
+    \\}
+    \\function keep(^vs :: V[], i :: int) {
+    \\    @push(vs, make(i))
+    \\}
+    \\function shown(n :: int) returns Shown {
+    \\    return $Shown { n is n }
+    \\}
+    \\var kept :: V[] is []
+    \\keep(^kept, 4)
+    \\const s is shown(3)
+    \\@print("{run(3)} {kept[0].x} {s}\n")
+    \\
+;
+
+test "structs: a small one nothing keeps is not allocated" {
+    const allocator = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const ir_text = try compileProbe(allocator, &tmp, &.{
+        .{ .path = "probe.doxa", .data = frame_program },
+    }, &.{}, "ll");
+    defer allocator.free(ir_text);
+
+    // No arena either: these call nothing in the runtime but the overflow fault.
+    for ([_][]const u8{ "make", "step", "run" }) |name| {
+        const body = functionBody(ir_text, name) orelse return error.TestUnexpectedResult;
+        try testing.expect(std.mem.indexOf(u8, body, "@doxa_scope") == null);
+        try testing.expect(std.mem.indexOf(u8, body, "@doxa_struct") == null);
+    }
+    try expectContains(functionBody(ir_text, "make").?, "ret [3 x i64] ");
+    // An array keeps its element: one copy, straight to the array's arena.
+    const keep = functionBody(ir_text, "keep") orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, keep, "call ptr @doxa_struct_clone"));
+    try testing.expect(std.mem.indexOf(u8, keep, "@doxa_struct_rehome") == null);
+    // A printed struct has a descriptor, in the frame too.
+    const shown = functionBody(ir_text, "shown") orelse return error.TestUnexpectedResult;
+    try expectContains(shown, "alloca { ptr, ptr, [1 x i64] }");
+    try testing.expect(std.mem.indexOf(u8, shown, "@doxa_struct_new") == null);
 }
 
 const alias_program =
