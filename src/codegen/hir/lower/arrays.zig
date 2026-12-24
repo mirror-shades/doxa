@@ -63,7 +63,7 @@ pub fn indexAssign(l: *Lowering, array: *ast.Expr, at: *ast.Expr, value: *ast.Ex
             const i = try l.exprAs(at, .Int) orelse return null;
             // TODO(flat literal store): a struct literal stored into a flat
             // element is built in this arena and copied; it should write the
-            // element's fields in place (plan/register-hir.md, stage 2 notes).
+            // element's fields in place.
             const row = (try l.g.typeInfoOf(array)).array_type;
             const fixed = if (row) |info| try conversions.checkedForm(l, value, a.element.*, info) else null;
             const v = if (fixed) |form|

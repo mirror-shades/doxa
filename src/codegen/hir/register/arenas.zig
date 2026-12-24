@@ -1,5 +1,5 @@
 //! Arena refinement over the register HIR, run between generation and
-//! verification (`plan/register-hir.md`, "Arenas"). The generator places
+//! verification (`docs/architecture.md`, "Arenas"). The generator places
 //! every heap value that may cross into a longer-lived home with a `rehome`;
 //! this pass decides what a static region already settles, and drops the
 //! arenas nothing allocates in:

@@ -622,13 +622,13 @@ const TestWiring = struct {
 };
 
 /// Fails `zig build test` when codegen grows a second derivation of a type
-/// (plan/type-authority.md). The analyzer types every expression once; codegen
+/// (docs/architecture.md). The analyzer types every expression once; codegen
 /// lowers that answer. So under `src/codegen/` no function is named `infer…`,
 /// and each of the analyzer's per-node tables is read in exactly one place —
 /// the accessor that fails the compile when the analyzer has no answer.
 ///
 /// The emitter (`src/codegen/llvm/`) lowers register HIR one value per
-/// `ValueId`, so it keeps no simulation of its own (plan/register-hir.md,
+/// `ValueId`, so it keeps no simulation of its own (docs/architecture.md,
 /// "The emitter"): it declares no `…Stack…` or `…Merge…` state and no
 /// `push…`/`pop…` function.
 ///

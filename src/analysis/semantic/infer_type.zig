@@ -25,7 +25,7 @@ pub const SemanticError = std.mem.Allocator.Error || ErrorList;
 /// expression's node id, whichever arm of the inference produced it and
 /// whether or not that arm reported an error: later stages read an
 /// expression's type from the cache instead of deriving it again
-/// (plan/type-authority.md), so an arm that returned without recording would
+/// (docs/architecture.md), so an arm that returned without recording would
 /// leave them nothing to read.
 /// The type of `expr` in a position that expects `expected`. An array literal
 /// there is typed by it, element by element: each element is checked against

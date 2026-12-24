@@ -1,4 +1,4 @@
-//! Lowers the analyzed program to the register HIR (`plan/register-hir.md`).
+//! Lowers the analyzed program to the register HIR (`docs/architecture.md`).
 //!
 //! The generator walks each function's analyzed AST once and emits into a
 //! `FunctionBuilder`. A local is an SSA variable unless it is lent as `^`, in
@@ -9,7 +9,7 @@
 //! `clone`); the arena pass (`register/arenas.zig`) decides which of those a
 //! static region makes unnecessary.
 //!
-//! Types are the analyzer's (`plan/type-authority.md`): an expression's type
+//! Types are the analyzer's (`docs/architecture.md`): an expression's type
 //! is read through `typeOf`, a store's through `bindingTypeOf`, and every
 //! value is brought to the type of its destination by `convert`.
 

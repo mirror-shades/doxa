@@ -1,5 +1,5 @@
 //! The register HIR's builder, textual form and verifier, on functions built
-//! by hand (`plan/register-hir.md`). Each well-formed function is pinned by
+//! by hand (`docs/architecture.md`). Each well-formed function is pinned by
 //! its exact text; each verifier rule by a function that breaks it.
 
 const std = @import("std");

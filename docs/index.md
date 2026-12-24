@@ -35,3 +35,4 @@ Doxa is a simple to write, highly readible language based on four corned logical
 - [Zig blocks](zig.md) — embedded Zig modules and the inline Zig ABI
 - [Performance](performance.md) — the arena and type model, its structural advantages, and the measured state of the lowering
 - [Debugging](debugging.md) — debug info, backtraces, and what an external debugger or sampling profiler sees
+- [Compiler architecture](architecture.md) — for contributors: what each compiler stage does and which file owns it

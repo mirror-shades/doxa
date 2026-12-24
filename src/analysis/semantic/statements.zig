@@ -225,7 +225,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
             },
             // A deferred expression runs at scope exit like any other
             // statement, so it is type-checked like one. Lowering reads its
-            // operand types from this pass (plan/type-authority.md).
+            // operand types from this pass (docs/architecture.md).
             .Defer => |deferred| {
                 _ = try infer_type.inferTypeFromExpr(self, deferred);
             },

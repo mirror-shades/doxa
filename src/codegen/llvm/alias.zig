@@ -18,7 +18,7 @@
 //! the emitter does, keep these true, or drop the tag:
 //!
 //! - A ref never points at an element, a field or a header. An `each` element
-//!   lent as `^` goes through a temporary slot (`lower_expr.zig`).
+//!   lent as `^` goes through a temporary slot (`lower/calls.zig`).
 //! - A fixed array's slot holds a pointer to its buffer, never the buffer.
 //! - Memory an arena takes back changes kind only inside a runtime call. An
 //!   arena operation emitted inline, or a runtime declaration with a `memory`

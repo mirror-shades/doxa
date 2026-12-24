@@ -1,4 +1,4 @@
-//! Integer value ranges over the register HIR (`plan/register-hir.md`,
+//! Integer value ranges over the register HIR (`docs/architecture.md`,
 //! "The emitter"): a forward pass over a function's values. A block
 //! parameter's range is the hull of what every jump passes it, iterated to a
 //! fixpoint and widened so a loop-carried accumulator settles on a one-sided
