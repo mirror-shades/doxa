@@ -100,12 +100,18 @@ pub const default_max_header_count: usize = 64;
 /// buffer).
 pub const max_header_line_bytes: usize = 1024;
 
+/// The longest payload over the limit that is skipped to reach the frame after
+/// it. A length past this is taken as a broken header.
+const max_skipped_bytes: usize = 1024 * 1024 * 1024;
+
 pub const ReadLimits = struct {
     max_message_bytes: usize = default_max_message_bytes,
     max_header_bytes: usize = default_max_header_bytes,
     max_header_count: usize = default_max_header_count,
 };
 
+/// Read one frame's payload. After `error.MessageTooLarge` the reader is at the
+/// next frame; after any other error it can no longer be read as frames.
 pub fn readMessage(allocator: std.mem.Allocator, trace_io: bool, reader: anytype) ![]u8 {
     return readMessageWithLimits(allocator, trace_io, reader, .{});
 }
@@ -198,7 +204,15 @@ pub fn readMessageWithLimits(
 
     if (invalid) return error.InvalidMessage;
     const length = content_length orelse return error.InvalidMessage;
-    if (length > limits.max_message_bytes) return error.MessageTooLarge;
+    if (length > limits.max_message_bytes) {
+        if (length > max_skipped_bytes) return error.InvalidMessage;
+        std.Io.Reader.discardAll(@constCast(reader), length) catch |err| switch (err) {
+            // The next read finds the end.
+            error.EndOfStream => {},
+            error.ReadFailed => return error.ReadFailed,
+        };
+        return error.MessageTooLarge;
+    }
     if (trace_io) {
         std.debug.print("[lsp-io] reading payload ({d} bytes)\n", .{length});
     }

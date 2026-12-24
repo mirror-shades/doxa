@@ -90,6 +90,14 @@ Send the entire document on every change. All methods below use the
 | Editing | `completion`, `hover`, `signatureHelp`, `inlayHint` |
 | Outline | `documentSymbol` |
 
-Documents over 4 MiB receive a size diagnostic and skip analysis.
+Documents over 4 MiB receive a size diagnostic and skip analysis. A message
+over 32 MiB is skipped and answered with an error. Edits that arrive faster
+than they can be analyzed share one analysis of the latest text, and
+`$/cancelRequest` drops a request that is still waiting.
+
+Imports are read from disk, so save an imported file to see its changes. An
+error in one is shown at the import. An unsaved `untitled:` document is not
+analyzed.
+
 Go-to-definition, references, rename, code actions and semantic tokens
 are deferred. Requests for those methods return `Method not found` (`-32601`).

@@ -375,6 +375,70 @@ test "lsp session: malformed JSON and invalid requests do not end the session" {
     try testing.expect(std.mem.indexOf(u8, shutdown_body, "\"result\":null") != null);
 }
 
+// One session is given every program of the negative corpus, which holds what
+// once crashed the compiler. Each must get an error, and none may end it.
+test "lsp session: the negative corpus is diagnosed in one session" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+
+    var dir = try std.Io.Dir.cwd().openDir(io, "test/negative", .{ .iterate = true });
+    defer dir.close(io);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var uris = std.array_list.Managed([]u8).init(allocator);
+    defer {
+        for (uris.items) |uri| allocator.free(uri);
+        uris.deinit();
+    }
+    var input = std.Io.Writer.Allocating.init(allocator);
+    defer input.deinit();
+    var files = dir.iterate();
+    while (try files.next(io)) |file| {
+        if (!std.mem.endsWith(u8, file.name, ".doxa")) continue;
+        const source = try dir.readFileAlloc(io, file.name, allocator, .limited(1024 * 1024));
+        defer allocator.free(source);
+        // A client sends text, so a file that is not UTF-8 cannot reach here.
+        if (!std.unicode.utf8ValidateSlice(source)) continue;
+        try uris.append(try writeTempDocument(allocator, io, &tmp, file.name, source));
+        const uri = uris.items[uris.items.len - 1];
+        try appendJsonFrame(allocator, &input.writer, .{
+            .jsonrpc = "2.0",
+            .method = "textDocument/didOpen",
+            .params = .{ .textDocument = .{ .uri = uri, .languageId = "doxa", .version = @as(i64, 1), .text = source } },
+        });
+        // A request forces the analysis before the next document arrives.
+        try appendJsonFrame(allocator, &input.writer, .{
+            .jsonrpc = "2.0",
+            .id = @as(i64, @intCast(uris.items.len)),
+            .method = "textDocument/hover",
+            .params = .{ .textDocument = .{ .uri = uri }, .position = .{ .line = @as(i64, 0), .character = @as(i64, 1) } },
+        });
+    }
+    try testing.expect(uris.items.len >= 20);
+    try frame(&input.writer, "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"shutdown\"}");
+    try frame(&input.writer, "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    const capture = try doxa.run(allocator, io, .{ .args = &.{"--lsp"}, .stdin = input.written() });
+    defer capture.deinit(allocator);
+    try testing.expectEqualStrings("", capture.stderr);
+    try testing.expect(capture.succeeded());
+
+    var frames = try collectFrameBodies(allocator, capture.stdout);
+    defer frames.deinit();
+    for (uris.items) |uri| {
+        const has_error = for (frames.items) |body| {
+            if (std.mem.indexOf(u8, body, uri) != null and std.mem.indexOf(u8, body, "\"severity\":1") != null) break true;
+        } else false;
+        if (!has_error) {
+            std.debug.print("no error was published for {s}\n", .{uri});
+            return error.NoDiagnosticsPublished;
+        }
+    }
+}
+
 test "lsp session: malformed framing exits cleanly without crashing" {
     const allocator = testing.allocator;
     const io = testing.io;
@@ -470,7 +534,9 @@ test "lsp session: repeated edits stay bounded and the session recovers" {
     const last_publish = (try lastMessageWithMethod(allocator, capture.stdout, "textDocument/publishDiagnostics")) orelse return error.NoDiagnosticsPublished;
     defer allocator.free(last_publish);
     try testing.expect(std.mem.indexOf(u8, last_publish, "\"severity\":1") == null);
-    try testing.expect((try countMessagesWithMethod(allocator, capture.stdout, "textDocument/publishDiagnostics")) >= 20);
+    // Edits that wait behind one another share an analysis, so how many are
+    // published depends on timing; the last always is.
+    try testing.expect((try countMessagesWithMethod(allocator, capture.stdout, "textDocument/publishDiagnostics")) <= 22);
 }
 
 test "lsp session: large documents are analyzed" {

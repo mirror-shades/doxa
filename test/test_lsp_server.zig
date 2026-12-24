@@ -13,7 +13,7 @@ const render_mod = @import("../src/lsp/render.zig");
 
 const Reporter = reporting.Reporter;
 const CaptureSink = transport.CaptureSink;
-const Document = model.Document;
+const Inbox = @import("../src/lsp/inbox.zig").Inbox;
 const CachedField = model.CachedField;
 const CompletionEdit = model.CompletionEdit;
 const CompletionKind = model.CompletionKind;
@@ -21,6 +21,16 @@ const JsonValue = model.JsonValue;
 
 /// The repository's standard library; tests run from the repository root.
 const test_std_dir = "std";
+
+/// The document of a test that has only one. It is not on disk.
+const test_uri = if (@import("builtin").os.tag == .windows) "file:///C:/test.doxa" else "file:///test.doxa";
+
+/// The test document, opened empty if it is not open yet.
+fn testDocument(server: *server_mod.Server) !*model.Document {
+    if (server.documents.getPtr(test_uri)) |doc| return doc;
+    try server.storeDocument(test_uri, "");
+    return server.documents.getPtr(test_uri).?;
+}
 
 test "completion context captures a dotted object path" {
     const ctx = lsp_text.computeCompletionAtOffset("std.http.ge", "std.http.ge".len);
@@ -140,7 +150,7 @@ test "signature help describes an intrinsic in progress" {
 
     var out = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer out.deinit();
-    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(), &out.writer, call));
+    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(test_uri), &out.writer, call));
 
     const rendered = out.written();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "\"@insert(collection: array | string, index: int, value: any) -> nothing\"") != null);
@@ -168,7 +178,7 @@ test "signature help resolves a stdlib call through the catalog" {
 
     var out = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer out.deinit();
-    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(), &out.writer, call));
+    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(test_uri), &out.writer, call));
 
     const rendered = out.written();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "get(url: string, timeout: int) -> int") != null);
@@ -196,10 +206,10 @@ test "word completion offers in-scope symbols and collapses duplicates" {
     var server = server_mod.Server.init(std.testing.allocator, &reporter, test_std_dir, sink.asResponseSink(), false);
     defer server.deinit();
 
-    const alloc = server.symbol_index.arena.allocator();
-    try server.symbol_index.addVariable("count", "int");
-    try server.symbol_index.addModule("mymod");
-    try server.symbol_index.types.put(try alloc.dupe(u8, "Node"), .{
+    const alloc = (try testDocument(&server)).index.arena.allocator();
+    try (try testDocument(&server)).index.addVariable("count", "int");
+    try (try testDocument(&server)).index.addModule("mymod");
+    try (try testDocument(&server)).index.types.put(try alloc.dupe(u8, "Node"), .{
         .name = try alloc.dupe(u8, "Node"),
         .kind = .Struct,
         .fields = &.{},
@@ -207,7 +217,7 @@ test "word completion offers in-scope symbols and collapses duplicates" {
         .enum_variants = &.{},
     });
     // A declaration entry with the same name as the variable must not duplicate.
-    try server.symbol_index.symbols.append(.{
+    try (try testDocument(&server)).index.symbols.append(.{
         .name = try alloc.dupe(u8, "count"),
         .kind = 13,
         .start_line = 0,
@@ -218,7 +228,7 @@ test "word completion offers in-scope symbols and collapses duplicates" {
 
     var out = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer out.deinit();
-    try lsp_completion.writeWordCompletions(server.features(), &out.writer, "", dummyEdit());
+    try lsp_completion.writeWordCompletions(server.features(test_uri), &out.writer, "", dummyEdit());
 
     const rendered = out.written();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "\"label\":\"std\"") != null);
@@ -243,10 +253,8 @@ const USER_SOURCE =
 /// Runs the real lexer/parser/analyzer over `src` so the symbol index is
 /// populated exactly as it would be for an open document.
 fn analyzeInto(server: *server_mod.Server, src: []const u8) !void {
-    const copied = try std.testing.allocator.dupe(u8, src);
-    defer std.testing.allocator.free(copied);
-    var doc = Document{ .path = "test/misc/lazy/direct.doxa", .text = copied };
-    try server.performAnalysis(std.testing.io, &doc, "file:///test.doxa");
+    try server.storeDocument(test_uri, src);
+    try server.performAnalysis(std.testing.io, server.documents.getPtr(test_uri).?, test_uri);
 }
 
 test "a missing standard library is reported on the document" {
@@ -262,7 +270,7 @@ test "a missing standard library is reported on the document" {
     const diagnostic = reporter.diagnostics.items[0];
     try std.testing.expectEqualStrings("E7012", diagnostic.code.?);
     try std.testing.expect(std.mem.indexOf(u8, diagnostic.message, "'no-such-std'") != null);
-    try std.testing.expectEqualStrings("file:///test.doxa", diagnostic.loc.?.file_uri.?);
+    try std.testing.expectEqualStrings(test_uri, diagnostic.loc.?.file_uri.?);
 }
 
 test "AST collection captures user function and method signatures" {
@@ -275,7 +283,7 @@ test "AST collection captures user function and method signatures" {
 
     try analyzeInto(&server, USER_SOURCE);
 
-    const add = server.symbol_index.findCallable("add") orelse return error.MissingCallable;
+    const add = (try testDocument(&server)).index.findCallable("add") orelse return error.MissingCallable;
     try std.testing.expectEqual(@as(usize, 2), add.params.len);
     try std.testing.expectEqualStrings("a", add.params[0].name);
     try std.testing.expectEqualStrings("int", add.params[0].type_text);
@@ -284,7 +292,7 @@ test "AST collection captures user function and method signatures" {
     try std.testing.expectEqualStrings("string", add.params[1].type_text);
     try std.testing.expectEqualStrings("int", add.return_type);
 
-    const kind = server.symbol_index.findMethod("Node", "kind") orelse return error.MissingMethod;
+    const kind = (try testDocument(&server)).index.findMethod("Node", "kind") orelse return error.MissingMethod;
     try std.testing.expectEqual(@as(usize, 1), kind.params.len);
     try std.testing.expectEqualStrings("level", kind.params[0].name);
     try std.testing.expectEqualStrings("int", kind.params[0].type_text);
@@ -306,7 +314,7 @@ test "a signature spells array types with their dimensions (B083)" {
         \\
     );
 
-    const corner = server.symbol_index.findCallable("corner") orelse return error.MissingCallable;
+    const corner = (try testDocument(&server)).index.findCallable("corner") orelse return error.MissingCallable;
     try std.testing.expectEqualStrings("int[3][2]", corner.params[0].type_text);
     try std.testing.expectEqualStrings("int[2][]", corner.params[1].type_text);
     try std.testing.expectEqualStrings("int[2]", corner.return_type);
@@ -327,7 +335,7 @@ test "word completion snippets user functions" {
 
     var out = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer out.deinit();
-    try lsp_completion.writeWordCompletions(server.features(), &out.writer, "", dummyEdit());
+    try lsp_completion.writeWordCompletions(server.features(test_uri), &out.writer, "", dummyEdit());
 
     const rendered = out.written();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "\"label\":\"add\"") != null);
@@ -348,7 +356,7 @@ test "member completion offers user method signatures and snippets" {
     const ctx = lsp_text.computeCompletionAtOffset("Node.", "Node.".len);
     var out = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer out.deinit();
-    try lsp_completion.writeMemberCompletions(server.features(), &out.writer, ctx, dummyEdit());
+    try lsp_completion.writeMemberCompletions(server.features(test_uri), &out.writer, ctx, dummyEdit());
 
     const rendered = out.written();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "\"label\":\"kind\"") != null);
@@ -372,7 +380,7 @@ test "signature help covers user functions" {
 
     var out = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer out.deinit();
-    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(), &out.writer, call));
+    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(test_uri), &out.writer, call));
 
     const rendered = out.written();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "add(a: int, ^b: string) -> int") != null);
@@ -401,12 +409,12 @@ test "std catalog-typed values get member completion and signature help" {
     const decls = try stdlib.parseSource(arena.allocator(), STDLIB_TYPE_SOURCE);
     const modules = [_]stdlib.Module{.{ .name = "http", .decls = decls }};
     server.stdlib = .{ .modules = &modules };
-    try server.symbol_index.addVariable("resp", "Response");
+    try (try testDocument(&server)).index.addVariable("resp", "Response");
 
     const ctx = lsp_text.computeCompletionAtOffset("resp.", "resp.".len);
     var completion = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer completion.deinit();
-    try lsp_completion.writeMemberCompletions(server.features(), &completion.writer, ctx, dummyEdit());
+    try lsp_completion.writeMemberCompletions(server.features(test_uri), &completion.writer, ctx, dummyEdit());
 
     const rendered = completion.written();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "\"label\":\"statusCode\"") != null);
@@ -419,7 +427,7 @@ test "std catalog-typed values get member completion and signature help" {
 
     var help = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer help.deinit();
-    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(), &help.writer, call));
+    try std.testing.expect(try lsp_signature.writeSignatureHelp(server.features(test_uri), &help.writer, call));
     try std.testing.expect(std.mem.indexOf(u8, help.written(), "statusCode(code: int) -> int") != null);
     try std.testing.expect(std.mem.indexOf(u8, help.written(), "\"label\":\"code: int\"") != null);
 }
@@ -434,7 +442,7 @@ fn expectValidHover(server: *server_mod.Server, uri: []const u8, character: usiz
     var parsed_params = try std.json.parseFromSlice(JsonValue, std.testing.allocator, params_json, .{});
     defer parsed_params.deinit();
 
-    const payload = try lsp_hover.buildHoverPayload(server.features(), .{ .integer = 1 }, parsed_params.value);
+    const payload = try lsp_hover.buildHoverPayload(server.features(test_uri), .{ .integer = 1 }, parsed_params.value);
     errdefer std.testing.allocator.free(payload);
 
     // A malformed payload must fail here rather than silently reaching a client.
@@ -505,11 +513,11 @@ test "dot-field hover payload is valid JSON" {
     var server = server_mod.Server.init(std.testing.allocator, &reporter, test_std_dir, sink.asResponseSink(), false);
     defer server.deinit();
 
-    const alloc = server.symbol_index.arena.allocator();
-    try server.symbol_index.addVariable("node", "Node");
+    const alloc = (try testDocument(&server)).index.arena.allocator();
+    try (try testDocument(&server)).index.addVariable("node", "Node");
     const fields = try alloc.alloc(CachedField, 1);
     fields[0] = .{ .name = try alloc.dupe(u8, "x"), .type_name = "int", .is_public = true };
-    try server.symbol_index.types.put(try alloc.dupe(u8, "Node"), .{
+    try (try testDocument(&server)).index.types.put(try alloc.dupe(u8, "Node"), .{
         .name = try alloc.dupe(u8, "Node"),
         .kind = .Struct,
         .fields = fields,
@@ -522,7 +530,7 @@ test "dot-field hover payload is valid JSON" {
     var parsed_params = try std.json.parseFromSlice(JsonValue, std.testing.allocator, params, .{});
     defer parsed_params.deinit();
 
-    const payload = try lsp_hover.buildHoverPayload(server.features(), .{ .integer = 1 }, parsed_params.value);
+    const payload = try lsp_hover.buildHoverPayload(server.features(test_uri), .{ .integer = 1 }, parsed_params.value);
     defer std.testing.allocator.free(payload);
 
     var parsed = try std.json.parseFromSlice(JsonValue, std.testing.allocator, payload, .{});
@@ -540,7 +548,7 @@ test "document symbol ranges are well-formed and selection is contained" {
 
     try analyzeInto(&server, USER_SOURCE);
 
-    const payload = try lsp_symbols.buildDocumentSymbolsPayload(server.features(), .{ .integer = 1 });
+    const payload = try lsp_symbols.buildDocumentSymbolsPayload(server.features(test_uri), .{ .integer = 1 });
     defer std.testing.allocator.free(payload);
 
     var parsed = try std.json.parseFromSlice(JsonValue, std.testing.allocator, payload, .{});
@@ -589,7 +597,7 @@ test "inlay hints describe inferred variable types only" {
 
     try analyzeInto(&server, INLAY_SOURCE);
 
-    const hints = server.symbol_index.inlay_hints.items;
+    const hints = (try testDocument(&server)).index.inlay_hints.items;
     try std.testing.expectEqual(@as(usize, 2), hints.len);
 
     try std.testing.expectEqual(@as(usize, 0), hints[0].line);
@@ -615,7 +623,7 @@ test "inlay hint payload is valid JSON and honors the requested range" {
     var parsed_params = try std.json.parseFromSlice(JsonValue, std.testing.allocator, params_json, .{});
     defer parsed_params.deinit();
 
-    const payload = try lsp_symbols.buildInlayHintPayload(server.features(), .{ .integer = 1 }, parsed_params.value);
+    const payload = try lsp_symbols.buildInlayHintPayload(server.features(test_uri), .{ .integer = 1 }, parsed_params.value);
     defer std.testing.allocator.free(payload);
 
     var parsed = try std.json.parseFromSlice(JsonValue, std.testing.allocator, payload, .{});
@@ -680,6 +688,20 @@ test "transport rejects malformed, oversized, and truncated frames" {
         error.MessageTooLarge,
         transport.readMessageWithLimits(std.testing.allocator, false, &too_large, .{ .max_message_bytes = 8 }),
     );
+
+    // An oversized payload is skipped, so the next frame is still read.
+    var skipped = std.Io.Reader.fixed("Content-Length: 20\r\n\r\n01234567890123456789Content-Length: 2\r\n\r\nok");
+    try std.testing.expectError(
+        error.MessageTooLarge,
+        transport.readMessageWithLimits(std.testing.allocator, false, &skipped, .{ .max_message_bytes = 8 }),
+    );
+    const next = try transport.readMessage(std.testing.allocator, false, &skipped);
+    defer std.testing.allocator.free(next);
+    try std.testing.expectEqualStrings("ok", next);
+
+    // No client sends this length: the header is broken, not the payload big.
+    var absurd = std.Io.Reader.fixed("Content-Length: 1099511627776\r\n\r\n");
+    try std.testing.expectError(error.InvalidMessage, transport.readMessage(std.testing.allocator, false, &absurd));
 
     var truncated = std.Io.Reader.fixed("Content-Length: 5\r\n\r\nabc");
     try std.testing.expectError(error.EndOfStream, transport.readMessage(std.testing.allocator, false, &truncated));
@@ -930,4 +952,266 @@ test "missing stdlib reports E7012 and still handles requests" {
 
     try server.handlePayload(io, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}");
     try std.testing.expect(std.mem.indexOf(u8, sink.responses.items[sink.responses.items.len - 1], "\"result\":null") != null);
+}
+
+/// A server whose replies are captured, and the messages a client sends it.
+const Session = struct {
+    allocator: std.mem.Allocator = std.testing.allocator,
+    io: std.Io = std.testing.io,
+    reporter: Reporter,
+    sink: CaptureSink,
+    server: server_mod.Server,
+
+    fn start(session: *Session) void {
+        session.* = .{ .reporter = undefined, .sink = undefined, .server = undefined };
+        session.reporter = Reporter.init(session.io, session.allocator, .{ .log_to_stderr = false }, null);
+        session.sink = CaptureSink.init(session.allocator);
+        session.server = server_mod.Server.init(session.allocator, &session.reporter, test_std_dir, session.sink.asResponseSink(), false);
+    }
+
+    fn stop(session: *Session) void {
+        session.server.deinit();
+        session.sink.deinit();
+        session.reporter.deinit();
+    }
+
+    fn send(session: *Session, value: anytype) !void {
+        const payload = try stringifyJson(session.allocator, value);
+        defer session.allocator.free(payload);
+        try session.server.handlePayload(session.io, payload);
+    }
+
+    fn open(session: *Session, uri: []const u8, text: []const u8) !void {
+        try session.send(didOpen(uri, text));
+    }
+
+    fn symbols(session: *Session, uri: []const u8) ![]const u8 {
+        try session.send(askAbout(1, "textDocument/documentSymbol", uri));
+        return session.last();
+    }
+
+    fn last(session: *Session) []const u8 {
+        return session.sink.responses.items[session.sink.responses.items.len - 1];
+    }
+
+    fn expectLast(session: *Session, needle: []const u8) !void {
+        if (std.mem.indexOf(u8, session.last(), needle) != null) return;
+        std.debug.print("expected `{s}` in: {s}\n", .{ needle, session.last() });
+        return error.UnexpectedReply;
+    }
+};
+
+const Identifier = struct { uri: []const u8, languageId: []const u8 = "doxa", version: i64 = 1, text: []const u8 = "" };
+
+fn didOpen(uri: []const u8, text: []const u8) struct { jsonrpc: []const u8 = "2.0", method: []const u8 = "textDocument/didOpen", params: struct { textDocument: Identifier } } {
+    return .{ .params = .{ .textDocument = .{ .uri = uri, .text = text } } };
+}
+
+fn askAbout(id: i64, method: []const u8, uri: []const u8) struct { jsonrpc: []const u8 = "2.0", id: i64, method: []const u8, params: struct { textDocument: Identifier } } {
+    return .{ .id = id, .method = method, .params = .{ .textDocument = .{ .uri = uri } } };
+}
+
+test "each open document keeps its own symbols" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const first = try tmpDocumentUri(std.testing.allocator, std.testing.io, &tmp, "first.doxa");
+    defer std.testing.allocator.free(first);
+    const second = try tmpDocumentUri(std.testing.allocator, std.testing.io, &tmp, "second.doxa");
+    defer std.testing.allocator.free(second);
+
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    try session.open(first, "const alpha is 1\n");
+    try session.open(second, "const beta is 2\n");
+
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(first), "\"name\":\"alpha\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(first), "beta") == null);
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(second), "\"name\":\"beta\"") != null);
+
+    try session.send(.{ .jsonrpc = "2.0", .method = "textDocument/didClose", .params = .{ .textDocument = .{ .uri = second } } });
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(second), "\"result\":[]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(first), "\"name\":\"alpha\"") != null);
+}
+
+test "enum variant hover payload is valid JSON" {
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    try session.open(test_uri, "enum Color {\n    Red,\n    Blue,\n}\nconst c is Color.Red\n");
+    try session.send(.{
+        .jsonrpc = "2.0",
+        .id = @as(i64, 1),
+        .method = "textDocument/hover",
+        .params = .{ .textDocument = .{ .uri = test_uri }, .position = .{ .line = @as(i64, 4), .character = @as(i64, 20) } },
+    });
+    const parsed = try std.json.parseFromSlice(JsonValue, session.allocator, session.last(), .{});
+    defer parsed.deinit();
+    const contents = parsed.value.object.get("result").?.object.get("contents").?.object;
+    try std.testing.expectEqualStrings("`enum Color.Red`", contents.get("value").?.string);
+}
+
+test "documents with imports survive others opening and closing" {
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    var buffer: [64]u8 = undefined;
+    // Enough documents for the table that holds them to move them.
+    for (0..40) |i| {
+        const uri = try std.fmt.bufPrint(&buffer, "{s}{d}", .{ test_uri, i });
+        try session.open(uri, "module std from @std()\nconst now is std.time.monotonic()\n");
+        try std.testing.expect(session.server.documents.getPtr(uri).?.index.module_members.count() > 0);
+    }
+    for (0..20) |i| {
+        const uri = try std.fmt.bufPrint(&buffer, "{s}{d}", .{ test_uri, i });
+        try session.send(.{ .jsonrpc = "2.0", .method = "textDocument/didClose", .params = .{ .textDocument = .{ .uri = uri } } });
+    }
+    const kept = try std.fmt.bufPrint(&buffer, "{s}{d}", .{ test_uri, 39 });
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(kept), "\"name\":\"now\"") != null);
+}
+
+test "a syntax error the parser only returns is published where it is" {
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    try session.open(test_uri, "const a is 1\nfunction f( {\n}\n");
+    try session.expectLast("\"code\":\"E2001\"");
+    try session.expectLast("\"start\":{\"line\":1,");
+}
+
+test "an error in an imported file is published at the import" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const uri = try tmpDocumentUri(std.testing.allocator, io, &tmp, "main.doxa");
+    defer std.testing.allocator.free(uri);
+    try tmp.dir.writeFile(io, .{ .sub_path = "typed.doxa", .data = "public const n :: int is \"x\"\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "broken.doxa", .data = "public const n is (\n" });
+
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    // Repeated, as edits are: errors in other files must not pile up.
+    for (0..3) |_| {
+        try session.open(uri, "\nmodule m from \"typed.doxa\"\nconst k is m.n\n");
+        try session.expectLast("\"code\":\"E1003\"");
+        try session.expectLast("Error in the imported file 'typed.doxa', line 1: ");
+        try session.expectLast("\"start\":{\"line\":1,");
+        try session.expectLast("\"relatedInformation\"");
+        try session.expectLast("/typed.doxa\"");
+        try std.testing.expectEqual(@as(usize, 1), session.reporter.diagnostics.items.len);
+    }
+    try session.open(uri, "module m from \"broken.doxa\"\nconst k is m.n\n");
+    try session.expectLast("Error in the imported file 'broken.doxa'");
+}
+
+test "documents that are not saved files are answered" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const saved = try tmpDocumentUri(std.testing.allocator, std.testing.io, &tmp, "saved.doxa");
+    defer std.testing.allocator.free(saved);
+    const unsaved = try std.mem.replaceOwned(u8, std.testing.allocator, saved, "saved.doxa", "not-yet.doxa");
+    defer std.testing.allocator.free(unsaved);
+
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    // Its directory exists, so it is analyzed.
+    try session.open(unsaved, "const x :: int is \"s\"\n");
+    try session.expectLast("\"code\":\"E1003\"");
+    // It has no directory, so it is not.
+    try session.open("untitled:Untitled-1", "const x :: int is \"s\"\n");
+    try session.expectLast("\"uri\":\"untitled:Untitled-1\"");
+    try session.expectLast("This document is not a file");
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols("untitled:Untitled-1"), "\"result\":[]") != null);
+}
+
+test "requests that are invalid, or sent after shutdown, are refused" {
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    const invalid = [_][]const u8{
+        "{\"jsonrpc\":\"2.0\",\"id\":1}",
+        "{\"jsonrpc\":\"2.0\",\"id\":[[1]],\"method\":\"shutdown\"}",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":7}",
+    };
+    for (invalid) |payload| {
+        try session.server.handlePayload(session.io, payload);
+        try session.expectLast("\"code\":-32600");
+    }
+    // Deeper than any message nests: refused before it is built.
+    try session.server.handlePayload(session.io, "[" ** 4096);
+    try session.expectLast("\"code\":-32700");
+
+    try session.server.handlePayload(session.io, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\"}");
+    try session.expectLast("\"result\":null");
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(test_uri), "-32600") != null);
+}
+
+/// Serve `messages` as a client that sent them all before the server looked.
+fn serveAll(session: *Session, messages: []const []const u8) !void {
+    var stream = std.Io.Writer.Allocating.init(session.allocator);
+    defer stream.deinit();
+    for (messages) |payload| try stream.writer.print("Content-Length: {d}\r\n\r\n{s}", .{ payload.len, payload });
+    var reader = std.Io.Reader.fixed(stream.written());
+    var inbox = Inbox.init(session.io, session.allocator);
+    defer inbox.deinit();
+    inbox.fill(&reader, false);
+    session.server.serve(session.io, &inbox);
+}
+
+test "a burst of edits is analyzed once, and a request sees the latest" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+
+    var messages = std.array_list.Managed([]const u8).init(arena);
+    for (0..40) |i| {
+        try messages.append(try stringifyJson(arena, didOpen(test_uri, try std.fmt.allocPrint(arena, "const edit{d} is 1\n", .{i}))));
+        // A request in the middle is answered from the text before it.
+        if (i == 19) try messages.append(try stringifyJson(arena, askAbout(7, "textDocument/documentSymbol", test_uri)));
+    }
+    try serveAll(&session, messages.items);
+
+    // One publish for the request, its answer, and one for the final text.
+    const replies = session.sink.responses.items;
+    try std.testing.expectEqual(@as(usize, 3), replies.len);
+    try std.testing.expect(std.mem.indexOf(u8, replies[1], "\"name\":\"edit19\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, replies[2], "publishDiagnostics") != null);
+    try std.testing.expect(std.mem.indexOf(u8, try session.symbols(test_uri), "\"name\":\"edit39\"") != null);
+}
+
+test "shutdown publishes the edits that were waiting" {
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    const open = try stringifyJson(session.allocator, didOpen(test_uri, "const x :: int is \"s\"\n"));
+    defer session.allocator.free(open);
+    try serveAll(&session, &.{
+        open,
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"shutdown\"}",
+        "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}",
+    });
+    const replies = session.sink.responses.items;
+    try std.testing.expectEqual(@as(usize, 2), replies.len);
+    try std.testing.expect(std.mem.indexOf(u8, replies[0], "\"code\":\"E1003\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, replies[1], "\"result\":null") != null);
+}
+
+test "a request cancelled before its turn is not computed" {
+    var session: Session = undefined;
+    session.start();
+    defer session.stop();
+    try serveAll(&session, &.{
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"textDocument/documentSymbol\",\"params\":{}}",
+        "{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"method\":\"textDocument/documentSymbol\",\"params\":{}}",
+        "{\"jsonrpc\":\"2.0\",\"method\":\"$/cancelRequest\",\"params\":{\"id\":\"b\"}}",
+    });
+    const replies = session.sink.responses.items;
+    try std.testing.expectEqual(@as(usize, 2), replies.len);
+    try std.testing.expect(std.mem.indexOf(u8, replies[0], "\"result\":[]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, replies[1], "\"code\":-32800") != null);
 }

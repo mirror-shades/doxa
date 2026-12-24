@@ -285,9 +285,9 @@ fn addModuleMember(index: *model.SymbolIndex, module_name: []const u8, member_na
     const alloc = index.arena.allocator();
     const gop = try index.module_members.getOrPut(try alloc.dupe(u8, module_name));
     if (!gop.found_existing) {
-        gop.value_ptr.* = std.array_list.Managed([]const u8).init(alloc);
+        gop.value_ptr.* = .empty;
     }
-    try gop.value_ptr.append(try alloc.dupe(u8, member_name));
+    try gop.value_ptr.append(alloc, try alloc.dupe(u8, member_name));
 }
 
 fn populateSymbolIndexFromScope(index: *model.SymbolIndex, memory_manager: *MemoryManager) !void {
