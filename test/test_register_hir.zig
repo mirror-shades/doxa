@@ -9,6 +9,7 @@ const ir = @import("../src/codegen/hir/register/ir.zig");
 const builder_mod = @import("../src/codegen/hir/register/builder.zig");
 const print = @import("../src/codegen/hir/register/print.zig");
 const verify = @import("../src/codegen/hir/register/verify.zig");
+const arenas = @import("../src/codegen/hir/register/arenas.zig");
 const frame = @import("../src/codegen/hir/register/frame.zig");
 
 const FunctionBuilder = builder_mod.FunctionBuilder;
@@ -512,6 +513,91 @@ test "register hir verifier: a loop arena's values do not survive its reset" {
         } else {
             try expectValid(a, &no_program, &f);
         }
+    }
+}
+
+// ── Returned calls (`arenas.zig`) ──
+
+/// A function that returns what `make` gives it, as lowering writes one: the
+/// result is made in an arena opened here and placed in `@caller`.
+const Returning = enum {
+    /// It does nothing else.
+    only,
+    /// The same, from inside a block.
+    in_a_block,
+    /// It returns the result as a member of a union.
+    as_a_member,
+    /// It prints the result first.
+    read_first,
+    /// It makes another string too.
+    beside_another,
+    /// It called `make` before a branch, as a loop would once per iteration.
+    from_an_earlier_block,
+
+    fn function(how: Returning, a: std.mem.Allocator, ret: ir.HIRType) !ir.Function {
+        var fx = try ArenaFixture.init(a, "f", ret);
+        const b = &fx.b;
+        const made_in = if (how == .in_a_block) try b.define(.{ .scope_enter = .{ .parent = fx.body } }, .arena) else fx.body;
+        if (how == .beside_another) try b.effect(.{ .print = .{ .operand = try fx.greeting(fx.body) } });
+        const made = try b.define(.{ .call = .{ .callee = @enumFromInt(0), .args = try a.dupe(ir.ValueId, &.{made_in}) } }, string);
+        if (how == .read_first) try b.effect(.{ .print = .{ .operand = made } });
+        if (how == .from_an_earlier_block) {
+            const next = try b.createBlock();
+            try b.jump(.{ .block = next });
+            try b.seal(next);
+            b.switchTo(next);
+        }
+        const result = if (how == .as_a_member) try b.define(.{ .box = .{ .operand = made } }, .of(ret)) else made;
+        const placed = try b.define(.{ .rehome = .{ .arena = fx.caller, .operand = result } }, .of(ret));
+        if (how == .in_a_block) try b.effect(.{ .scope_exit = .{ .arena = made_in } });
+        try b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+        try b.ret(placed);
+        return b.finish();
+    }
+};
+
+test "register hir: a call's result that is only returned is made in the caller's arena" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const nothing_t: ir.HIRType = .Nothing;
+    const string_t: ir.HIRType = .String;
+    const either: ir.HIRType = .{ .Union = .{ .id = 0, .members = &.{ &nothing_t, &string_t } } };
+
+    for (std.enums.values(Returning)) |how| {
+        var make = try FunctionBuilder.init(a, "make", .String, here);
+        const caller = try make.addParam(.arena, .caller_arena);
+        const n = try make.define(.{ .constant = .{ .int = 7 } }, int);
+        try make.ret(try make.define(.{ .to_string = .{ .arena = caller, .operand = n } }, string));
+
+        const ret: ir.HIRType = if (how == .as_a_member) either else .String;
+        var program = no_program;
+        program.functions = &.{
+            .{ .params = &.{.arena}, .roles = &.{.caller_arena}, .ret = .String },
+            .{ .params = &.{.arena}, .roles = &.{.caller_arena}, .ret = ret },
+        };
+        program.function_names = &.{ "make", "f" };
+        var module = ir.Module{
+            .program = program,
+            .functions = &.{ try make.finish(), try how.function(a, ret) },
+            .zig_takes_arena = &.{},
+            .init = @enumFromInt(1),
+            .reflected_structs = &.{},
+            .force_struct_descriptors = false,
+        };
+        for (module.functions) |*f| try expectValid(a, &module.program, f);
+        try arenas.run(a, &module);
+        for (module.functions) |*f| try expectValid(a, &module.program, f);
+
+        const after = try text(a, &module.program, &module.functions[1]);
+        errdefer std.debug.print("{t}:\n{s}", .{ how, after });
+        const moves = switch (how) {
+            .only, .in_a_block, .as_a_member => true,
+            .read_first, .beside_another, .from_an_earlier_block => false,
+        };
+        try testing.expectEqual(moves, std.mem.indexOf(u8, after, "call make %0") != null);
+        try testing.expectEqual(!moves, std.mem.indexOf(u8, after, "scope.enter") != null);
+        try testing.expectEqual(!moves, std.mem.indexOf(u8, after, "clone %0, ") != null);
     }
 }
 

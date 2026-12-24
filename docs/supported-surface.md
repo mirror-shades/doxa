@@ -58,8 +58,9 @@ direct `.zig` imports. Zig runs as native code with the program's privileges.
   the boundary. A Zig `bool` loses the extra states of a `tetra`.
   Use `[]const u8` for text and `[]const DoxaByte` for byte arrays.
 - `void` and `DoxaError_Name!T` are result forms. A fallible result becomes
-  a union of its payload and the named error enum. An enum payload must
-  differ from the error enum.
+  a union of its payload and the named error: an enum, which is a closed set
+  of errors, or a struct of an enum and a `string`, which takes any Zig error
+  and keeps its name. The payload's type must differ from the error's.
 - Pointers, mutable slices, arrays of structs and nested error unions are
   outside the signature matrix. Unsupported inline signatures produce a
   located diagnostic (`E7016`). Invalid Doxa type bindings use `E8002`.
@@ -74,7 +75,7 @@ for declarations.
 | --- | --- |
 | Supported | `std.io`, `std.process`, `std.file`, `std.host`, `std.time`, `std.random`, `std.build`, `std.error`, `std.methods`, `std.json`, `std.math`, `std.zerr` |
 | Supported with a limitation | [`std.http`](stdlib.md#http) supports server-side WebSockets. WebSocket clients are deferred. |
-| Experimental | [`std.tui`](stdlib.md#tui) provides headless sessions under pipes. If either stdin or stdout is a terminal, `tui.enter()` returns `ZigError.Unsupported`. |
+| Experimental | [`std.tui`](stdlib.md#tui) provides headless sessions under pipes. If either stdin or stdout is a terminal, `tui.enter()` fails with `Kind.Unsupported`. |
 
 ## Language server preview
 

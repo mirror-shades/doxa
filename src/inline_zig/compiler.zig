@@ -30,6 +30,7 @@ const GeneratedModule = struct {
     pub fn deinit(self: *GeneratedModule, allocator: std.mem.Allocator) void {
         allocator.free(self.zig_path);
         allocator.free(self.source_map.cuts);
+        allocator.free(self.source_map.kind_calls);
         for (self.imported) |file| {
             allocator.free(file.path);
             allocator.free(file.source);
@@ -102,8 +103,22 @@ const SourceMap = struct {
     cuts: []const Cut,
     /// The copy's length in the wrapper; everything after it is generated.
     source_len: usize,
+    /// Where the generated code calls the block's `kindOf`, and where the block
+    /// declares it. An error in a call is about the function's signature, so it
+    /// is reported there.
+    kind_calls: []const usize,
+    kind_of: usize,
 
     const Cut = struct { at: usize, len: usize };
+
+    /// The unit-source range of a wrapper span, or null for generated code.
+    fn toRange(self: SourceMap, main: usize, end: usize) ?struct { start: usize, end: usize } {
+        for (self.kind_calls) |call| {
+            if (main >= call and main < call + kind_of_call.len) return .{ .start = self.kind_of, .end = self.kind_of + kind_of_name.len };
+        }
+        const start = self.toSource(main) orelse return null;
+        return .{ .start = start, .end = self.toSource(@max(main, end)) orelse start };
+    }
 
     /// The unit-source offset of a wrapper offset, or null for generated code.
     fn toSource(self: SourceMap, wrapper_offset: usize) ?usize {
@@ -116,6 +131,11 @@ const SourceMap = struct {
         return offset;
     }
 };
+
+/// The function a block declares to sort the errors of a `DoxaError_<path>`
+/// that names a struct, and the wrapper's call of it.
+const kind_of_name = "kindOf";
+const kind_of_call = kind_of_name ++ "(__doxa_e)";
 
 fn appendZigSourceSanitized(buf: *std.array_list.Managed(u8), cuts: *std.array_list.Managed(SourceMap.Cut), source: []const u8) !void {
     var i: usize = 0;
@@ -226,13 +246,21 @@ fn errorUnionRef(t: ast.TypeInfo) ?ast.TypeRef {
 }
 
 /// Whether the wrapper for `sig` takes the caller's arena as a hidden first
-/// argument: it does exactly when its result — or a fallible result's payload
-/// — is a heap value, which the wrapper builds in that arena
+/// argument: it does exactly when its result — a fallible result's payload or
+/// error included — is a heap value, which the wrapper builds in that arena
 /// (`docs/zig.md`, "ABI"). The emitter passes it by the same rule.
 pub fn takesArena(sig: *const ast.ZigFnSig) bool {
+    if (keepsErrorName(sig.return_type)) return true;
     const result = resultType(sig) orelse return false;
     // A struct result is built in that arena by the caller, whatever it holds.
     return result.base == .String or result.base == .Array or result.base == .Custom;
+}
+
+/// Whether a return's error is a struct, which holds the Zig error's name
+/// (`ZigErrorSet.keeps_name`).
+fn keepsErrorName(t: ast.TypeInfo) bool {
+    const parts = t.zigFallible() orelse return false;
+    return parts.failure.base == .Custom;
 }
 
 /// What a signature's result carries: the return type, or a fallible
@@ -410,6 +438,17 @@ fn errorSetPathFor(error_sets: []const module_graph.ZigErrorSet, ref: ast.TypeRe
         if (error_set.ref.eql(ref)) return error_set.path;
     }
     return null;
+}
+
+/// Append the Zig error set whose errors are named as an enum's variants are.
+fn appendErrorSet(buf: *std.array_list.Managed(u8), variants: []const []const u8) !void {
+    try buf.appendSlice("error{");
+    for (variants, 0..) |variant, i| {
+        if (i > 0) try buf.appendSlice(",");
+        try buf.appendSlice(" ");
+        try buf.appendSlice(variant);
+    }
+    try buf.appendSlice(" }");
 }
 
 /// Append the identifier of the generated `name -> discriminant` switch for an
@@ -598,27 +637,41 @@ fn generateWrapperZigFile(
     // the enum and carrying its variant names, and an index switch carries the
     // caught error back across the ABI. Analysis resolved each set's variants
     // and identity, so this is the only place the names are needed.
+    //
+    // A path that names a struct admits any error, and the index is the
+    // variant of the struct's enum: the one the block's `kindOf` names, if it
+    // declares that function, else the one named as the error is, else the
+    // first.
+    const kind_of = try inline_zig.functionOffset(allocator, unit.source, kind_of_name);
+    var kind_calls = std.array_list.Managed(usize).init(allocator);
+    defer kind_calls.deinit();
     for (unit.error_sets) |error_set| {
         try file_buf.appendSlice("const @\"DoxaError_");
         try file_buf.appendSlice(error_set.path);
-        try file_buf.appendSlice("\" = error{");
-        for (error_set.variants, 0..) |variant, i| {
-            if (i > 0) try file_buf.appendSlice(",");
-            try file_buf.appendSlice(" ");
-            try file_buf.appendSlice(variant);
-        }
-        try file_buf.appendSlice(" };\n");
+        try file_buf.appendSlice("\" = ");
+        if (error_set.keeps_name) try file_buf.appendSlice("anyerror") else try appendErrorSet(&file_buf, error_set.variants);
+        try file_buf.appendSlice(";\n");
 
         try file_buf.appendSlice("fn ");
         try appendErrorIndexFn(&file_buf, error_set.path);
-        try file_buf.appendSlice("(e: @\"DoxaError_");
+        try file_buf.appendSlice("(__doxa_e: @\"DoxaError_");
         try file_buf.appendSlice(error_set.path);
-        try file_buf.appendSlice("\") i64 {\n    return switch (e) {\n");
+        try file_buf.appendSlice("\") i64 {\n");
+        if (error_set.keeps_name and kind_of != null) {
+            try file_buf.appendSlice("    const __doxa_kind: ");
+            try appendErrorSet(&file_buf, error_set.variants);
+            try file_buf.appendSlice(" = ");
+            try kind_calls.append(file_buf.items.len);
+            try file_buf.appendSlice(kind_of_call ++ ";\n    return switch (__doxa_kind) {\n");
+        } else {
+            try file_buf.appendSlice("    return switch (__doxa_e) {\n");
+        }
         for (error_set.variants, 0..) |variant, i| {
             const arm = try std.fmt.allocPrint(allocator, "        error.{s} => {d},\n", .{ variant, i });
             defer allocator.free(arm);
             try file_buf.appendSlice(arm);
         }
+        if (error_set.keeps_name and kind_of == null) try file_buf.appendSlice("        else => 0,\n");
         try file_buf.appendSlice("    };\n}\n");
     }
 
@@ -785,12 +838,14 @@ fn generateWrapperZigFile(
             defer struct_params.deinit();
             // The caller builds the struct in its arena; the bridge uses the
             // arena itself only for a string or array leaf.
-            if (!structHoldsHeap(&unit, structIndex(&unit, result))) try struct_writes.appendSlice("    _ = __doxa_scope;\n");
+            if (!keepsErrorName(sig.return_type) and !structHoldsHeap(&unit, structIndex(&unit, result))) try struct_writes.appendSlice("    _ = __doxa_scope;\n");
             var leaf: usize = 0;
             try appendStructLeaves(allocator, &unit, structIndex(&unit, result), "__doxa_out", &leaf, &struct_params, &struct_writes);
             // Each leaf's declaration leads with its separator.
             try native_buf.appendSlice(if (has_params) struct_params.items else struct_params.items[@min(2, struct_params.items.len)..]);
         };
+        // Such a bridge takes the arena, so a parameter always precedes these.
+        if (keepsErrorName(sig.return_type)) try native_buf.appendSlice(", __doxa_name_ptr: *?[*]u8, __doxa_name_len: *u64");
         try native_buf.appendSlice(") callconv(.c) ");
         try native_buf.appendSlice(native_ret_zig);
         try native_buf.appendSlice(" {\n");
@@ -805,7 +860,8 @@ fn generateWrapperZigFile(
             try native_buf.appendSlice("    doxa_str_clone(__doxa_scope, __doxa_out.ptr, __doxa_out.len, out_ptr, out_len);\n");
         } else if (errorUnionRef(sig.return_type)) |ref| {
             // Success crosses as -1 (`nothing`), a caught error as its variant
-            // discriminant; a payload, if any, is written to the out-params.
+            // discriminant; a payload, if any, is written to the out-params, as
+            // is the name of an error that keeps it.
             const path = errorSetPathFor(unit.error_sets, ref) orelse {
                 reporter.reportInternal("inline zig: unresolved error set for '{s}.{s}'. The signature check should have refused it", .{ unit.name, sig.name }, @src());
                 return error.NotImplemented;
@@ -817,9 +873,18 @@ fn generateWrapperZigFile(
                 try native_buf.appendSlice("    const __doxa_out = ");
             }
             try native_buf.appendSlice(native_call.items);
-            try native_buf.appendSlice(" catch |__doxa_e| return ");
+            const keeps_name = keepsErrorName(sig.return_type);
+            try native_buf.appendSlice(" catch |__doxa_e| ");
+            if (keeps_name) {
+                try native_buf.appendSlice("{\n" ++
+                    "        const __doxa_name = @errorName(__doxa_e);\n" ++
+                    "        doxa_str_clone(__doxa_scope, __doxa_name.ptr, __doxa_name.len, __doxa_name_ptr, __doxa_name_len);\n" ++
+                    "        ");
+            }
+            try native_buf.appendSlice("return ");
             try appendErrorIndexFn(&native_buf, path);
             try native_buf.appendSlice("(__doxa_e);\n");
+            if (keeps_name) try native_buf.appendSlice("    };\n");
 
             switch (payload.base) {
                 .Nothing => {},
@@ -900,7 +965,12 @@ fn generateWrapperZigFile(
 
     return .{
         .zig_path = zig_path,
-        .source_map = .{ .cuts = try cuts.toOwnedSlice(), .source_len = source_len },
+        .source_map = .{
+            .cuts = try cuts.toOwnedSlice(),
+            .source_len = source_len,
+            .kind_calls = try kind_calls.toOwnedSlice(),
+            .kind_of = kind_of orelse 0,
+        },
         .imported = imported,
         .build_dir = build_dir,
     };
@@ -1024,6 +1094,14 @@ fn batchRoot(io: std.Io, arena: std.mem.Allocator, store: ShimStore, count: usiz
     return path;
 }
 
+/// The position of `path` in `files`, added if no wrapper has imported it yet.
+fn fileIndex(files: *std.array_list.Managed([]const u8), path: []const u8) !usize {
+    const resolved = try std.fs.path.resolve(files.allocator, &.{path});
+    for (files.items, 0..) |file, n| if (samePath(file, resolved)) return n;
+    try files.append(resolved);
+    return files.items.len - 1;
+}
+
 /// A single project or library shim, or a batch of library shims. Keep a
 /// single lock and publish one complete object for the whole invocation.
 pub fn compileObject(build: *const Build, store: ShimStore, shims: []const Shim, obj_path: []const u8) !void {
@@ -1065,20 +1143,28 @@ pub fn compileObject(build: *const Build, store: ShimStore, shims: []const Shim,
         for (0..shims.len) |i| try args.appendSlice(&.{ "--dep", try std.fmt.allocPrint(arena, "shim{d}", .{i}) });
         try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ stem, root }));
     }
+    // Zig refuses a file that is the root of two modules, and the library's
+    // wrappers share `std/error.zig`, so a batch declares each file once.
+    var files = std.array_list.Managed([]const u8).init(arena);
     for (shims, 0..) |shim, i| {
         try args.appendSlice(flags.items);
         // Preserve the import spelling in each wrapper, even when another
         // wrapper uses that spelling for a different file.
-        for (shim.unit.imports, 0..) |imp, j| {
-            const dep = if (batch) try std.fmt.allocPrint(arena, "{s}=file{d}_{d}", .{ imp.spelling, i, j }) else imp.spelling;
+        const known = files.items.len;
+        for (shim.unit.imports) |imp| {
+            const dep = if (batch) try std.fmt.allocPrint(arena, "{s}=file{d}", .{ imp.spelling, try fileIndex(&files, imp.path) }) else imp.spelling;
             try args.appendSlice(&.{ "--dep", dep });
         }
         const name = if (batch) try std.fmt.allocPrint(arena, "shim{d}", .{i}) else stem;
         try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ name, shim.gen.zig_path }));
-        for (shim.unit.imports, 0..) |imp, j| {
+        if (batch) {
+            for (files.items[known..], known..) |path, n| {
+                try args.appendSlice(flags.items);
+                try args.append(try std.fmt.allocPrint(arena, "-Mfile{d}={s}", .{ n, path }));
+            }
+        } else for (shim.unit.imports) |imp| {
             try args.appendSlice(flags.items);
-            const dep = if (batch) try std.fmt.allocPrint(arena, "file{d}_{d}", .{ i, j }) else imp.spelling;
-            try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ dep, imp.path }));
+            try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ imp.spelling, imp.path }));
         }
     }
     // std.Thread must use libc's initialized TLS, just like the runtime.
@@ -1292,14 +1378,12 @@ fn zigLocation(
     for (shims) |shim| {
         if (!samePath(std.fs.path.basename(path), std.fs.path.basename(shim.gen.zig_path))) continue;
         const unit = shim.unit;
-        const map = shim.gen.source_map;
-        const start = map.toSource(loc.span_main) orelse
+        const range = shim.gen.source_map.toRange(loc.span_main, loc.span_end) orelse
             return .{ .kind = .generated, .generated_unit = unit, .location = unit.location orelse unit.origin };
-        const end = map.toSource(@max(loc.span_main, loc.span_end)) orelse start;
         return .{ .kind = .unit, .location = .{
             .file = unit.origin.file,
             .file_uri = unit.origin.file_uri,
-            .range = rangeIn(unit.*, start, end),
+            .range = rangeIn(unit.*, range.start, range.end),
         } };
     }
 

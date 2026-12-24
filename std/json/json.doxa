@@ -1,6 +1,7 @@
-module zerr from "../zerr/zerr.doxa"
+module error from "../error.doxa"
 
 zig JSON {
+    const errors = @import("../error.zig");
     const std = @import("std");
 
     fn frameRecord() type {
@@ -30,7 +31,7 @@ zig JSON {
             var buffer: std.ArrayList(u8) = .empty;
             var stack: std.ArrayList(frameRecord()) = .empty;
             var root_written = false;
-            var failure: ?@"DoxaError_zerr.ZigError" = null;
+            var failure: ?@"DoxaError_error.Err" = null;
             var finished = false;
         };
     }
@@ -63,7 +64,7 @@ zig JSON {
 
     /// The first refusal holds for the rest of its document: every later write
     /// in it, and its `finish`, return that refusal.
-    fn write(result: @"DoxaError_zerr.ZigError"!void) @"DoxaError_zerr.ZigError"!void {
+    fn write(result: @"DoxaError_error.Err"!void) @"DoxaError_error.Err"!void {
         try guard();
         result catch |err| {
             writerStateType().failure = err;
@@ -71,20 +72,20 @@ zig JSON {
         };
     }
 
-    fn guard() @"DoxaError_zerr.ZigError"!void {
+    fn guard() @"DoxaError_error.Err"!void {
         if (writerStateType().failure) |err| return err;
     }
 
-    fn appendSlice(s: []const u8) @"DoxaError_zerr.ZigError"!void {
+    fn appendSlice(s: []const u8) @"DoxaError_error.Err"!void {
         try writerStateType().buffer.appendSlice(std.heap.page_allocator, s);
     }
 
-    fn appendNumber(comptime fmt: []const u8, args: anytype) @"DoxaError_zerr.ZigError"!void {
+    fn appendNumber(comptime fmt: []const u8, args: anytype) @"DoxaError_error.Err"!void {
         try writerStateType().buffer.print(std.heap.page_allocator, fmt, args);
     }
 
     // String escaping derived from Para (MIT), Copyright 2025 mirror-shades
-    fn appendQuoted(bytes: []const u8) @"DoxaError_zerr.ZigError"!void {
+    fn appendQuoted(bytes: []const u8) @"DoxaError_error.Err"!void {
         if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
         try appendSlice("\"");
         for (bytes) |c| {
@@ -110,7 +111,7 @@ zig JSON {
         try appendSlice("\"");
     }
 
-    fn beforeValue() @"DoxaError_zerr.ZigError"!void {
+    fn beforeValue() @"DoxaError_error.Err"!void {
         const w = writerStateType();
         if (w.stack.items.len > 0) {
             const top = &w.stack.items[w.stack.items.len - 1];
@@ -127,13 +128,13 @@ zig JSON {
         }
     }
 
-    fn open(in_object: bool) @"DoxaError_zerr.ZigError"!void {
+    fn open(in_object: bool) @"DoxaError_error.Err"!void {
         try beforeValue();
         try appendSlice(if (in_object) "{" else "[");
         try writerStateType().stack.append(std.heap.page_allocator, .{ .in_object = in_object });
     }
 
-    fn key(name: []const u8) @"DoxaError_zerr.ZigError"!void {
+    fn key(name: []const u8) @"DoxaError_error.Err"!void {
         const w = writerStateType();
         if (w.stack.items.len == 0) return error.SyntaxError;
         const top = &w.stack.items[w.stack.items.len - 1];
@@ -144,29 +145,29 @@ zig JSON {
         top.expect_value = true;
     }
 
-    fn text(value: []const u8) @"DoxaError_zerr.ZigError"!void {
+    fn text(value: []const u8) @"DoxaError_error.Err"!void {
         try beforeValue();
         try appendQuoted(value);
     }
 
-    fn int(value: i64) @"DoxaError_zerr.ZigError"!void {
+    fn int(value: i64) @"DoxaError_error.Err"!void {
         try beforeValue();
         try appendNumber("{d}", .{value});
     }
 
     // JSON has no NaN or infinity.
-    fn float(value: f64) @"DoxaError_zerr.ZigError"!void {
+    fn float(value: f64) @"DoxaError_error.Err"!void {
         if (std.math.isNan(value) or std.math.isInf(value)) return error.SyntaxError;
         try beforeValue();
         try appendNumber("{d}", .{value});
     }
 
-    fn literal(word: []const u8) @"DoxaError_zerr.ZigError"!void {
+    fn literal(word: []const u8) @"DoxaError_error.Err"!void {
         try beforeValue();
         try appendSlice(word);
     }
 
-    fn close() @"DoxaError_zerr.ZigError"!void {
+    fn close() @"DoxaError_error.Err"!void {
         const w = writerStateType();
         if (w.stack.items.len == 0) return error.SyntaxError;
         const top = w.stack.items[w.stack.items.len - 1];
@@ -175,54 +176,54 @@ zig JSON {
         try appendSlice(if (top.in_object) "}" else "]");
     }
 
-    fn complete() @"DoxaError_zerr.ZigError"!void {
+    fn complete() @"DoxaError_error.Err"!void {
         const w = writerStateType();
         if (w.stack.items.len != 0 or !w.root_written) return error.UnexpectedEndOfInput;
     }
 
-    pub fn writerBeginObject() @"DoxaError_zerr.ZigError"!void {
+    pub fn writerBeginObject() @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(open(true));
     }
 
-    pub fn writerBeginArray() @"DoxaError_zerr.ZigError"!void {
+    pub fn writerBeginArray() @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(open(false));
     }
 
-    pub fn writerKey(name: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn writerKey(name: []const u8) @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(key(name));
     }
 
-    pub fn writerText(value: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn writerText(value: []const u8) @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(text(value));
     }
 
-    pub fn writerInt(value: i64) @"DoxaError_zerr.ZigError"!void {
+    pub fn writerInt(value: i64) @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(int(value));
     }
 
-    pub fn writerFloat(value: f64) @"DoxaError_zerr.ZigError"!void {
+    pub fn writerFloat(value: f64) @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(float(value));
     }
 
-    pub fn writerBoolean(value: bool) @"DoxaError_zerr.ZigError"!void {
+    pub fn writerBoolean(value: bool) @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(literal(if (value) "true" else "false"));
     }
 
-    pub fn writerNull() @"DoxaError_zerr.ZigError"!void {
+    pub fn writerNull() @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(literal("null"));
@@ -230,18 +231,18 @@ zig JSON {
 
     // A value Doxa can hold but JSON cannot write (a tetra's `both` or
     // `neither`).
-    pub fn writerRefuse() @"DoxaError_zerr.ZigError"!void {
+    pub fn writerRefuse() @"DoxaError_error.Err"!void {
         ensureFresh();
         return write(error.SyntaxError);
     }
 
-    pub fn writerEnd() @"DoxaError_zerr.ZigError"!void {
+    pub fn writerEnd() @"DoxaError_error.Err"!void {
         ensureFresh();
         try guard();
         return write(close());
     }
 
-    pub fn writerFinish() @"DoxaError_zerr.ZigError"![]const u8 {
+    pub fn writerFinish() @"DoxaError_error.Err"![]const u8 {
         ensureFresh();
         const w = writerStateType();
         defer w.finished = true;
@@ -302,14 +303,14 @@ zig JSON {
     }
 
     // A handle packs a node's index into 32 bits.
-    fn addNode(node: nodeRecord()) @"DoxaError_zerr.ZigError"!usize {
+    fn addNode(node: nodeRecord()) @"DoxaError_error.Err"!usize {
         const state = domStateType();
         if (state.nodes.items.len > std.math.maxInt(u32)) return error.Overflow;
         try state.nodes.append(std.heap.page_allocator, node);
         return state.nodes.items.len - 1;
     }
 
-    fn buildDocument(root: std.json.Value) @"DoxaError_zerr.ZigError"!void {
+    fn buildDocument(root: std.json.Value) @"DoxaError_error.Err"!void {
         const Work = struct {
             node_index: usize,
             value: std.json.Value,
@@ -350,7 +351,7 @@ zig JSON {
         }
     }
 
-    pub fn parseDocument(source: []const u8) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn parseDocument(source: []const u8) @"DoxaError_error.Err"!i64 {
         const parsed = try std.json.parseFromSlice(std.json.Value, std.heap.page_allocator, source, .{
             .allocate = .alloc_always,
         });
@@ -430,6 +431,10 @@ zig JSON {
         const node = resolveNode(handle) orelse return false;
         return node.bool_value;
     }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
 }
 
 public enum Kind {
@@ -454,7 +459,7 @@ public struct Node {
 
     # Parse `text` as one JSON document. A node of an earlier document reads
     # as `Kind.Invalid` once another is parsed.
-    public function parse(text :: string) returns Node | zerr.ZigError {
+    public function parse(text :: string) returns Node | error.Err {
         const root is JSON.parseDocument(text) as int else {
             return root
         }
@@ -526,45 +531,45 @@ public struct Node {
     }
 }
 
-public function beginObject() returns nothing | zerr.ZigError {
+public function beginObject() returns nothing | error.Err {
     return JSON.writerBeginObject()
 }
 
-public function beginArray() returns nothing | zerr.ZigError {
+public function beginArray() returns nothing | error.Err {
     return JSON.writerBeginArray()
 }
 
-public function end() returns nothing | zerr.ZigError {
+public function end() returns nothing | error.Err {
     return JSON.writerEnd()
 }
 
-public function writeKey(name :: string) returns nothing | zerr.ZigError {
+public function writeKey(name :: string) returns nothing | error.Err {
     return JSON.writerKey(name)
 }
 
-public function writeText(text :: string) returns nothing | zerr.ZigError {
+public function writeText(text :: string) returns nothing | error.Err {
     return JSON.writerText(text)
 }
 
-public function writeInt(value :: int) returns nothing | zerr.ZigError {
+public function writeInt(value :: int) returns nothing | error.Err {
     return JSON.writerInt(value)
 }
 
-public function writeFloat(value :: float) returns nothing | zerr.ZigError {
+public function writeFloat(value :: float) returns nothing | error.Err {
     return JSON.writerFloat(value)
 }
 
-public function writeBoolean(value :: tetra) returns nothing | zerr.ZigError {
+public function writeBoolean(value :: tetra) returns nothing | error.Err {
     if value == both or value == neither then return JSON.writerRefuse()
     return JSON.writerBoolean(value == true)
 }
 
-public function writeNull() returns nothing | zerr.ZigError {
+public function writeNull() returns nothing | error.Err {
     return JSON.writerNull()
 }
 
 # End the document: its text, or the first refusal it met. The next write
 # starts a new document either way.
-public function finish() returns string | zerr.ZigError {
+public function finish() returns string | error.Err {
     return JSON.writerFinish()
 }

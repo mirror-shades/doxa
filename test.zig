@@ -17,6 +17,7 @@ test {
     _ = @import("test/test_counters.zig");
     _ = @import("test/test_register_hir.zig");
     _ = @import("test/test_stdlib_catalog.zig");
+    _ = @import("test/test_std_error.zig");
     _ = @import("test/test_module_graph.zig");
     _ = @import("src/lsp/internal_methods.zig");
     _ = @import("test/test_lsp_server.zig");

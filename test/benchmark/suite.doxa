@@ -23,7 +23,9 @@ const tests is [
     "strfmt",
     "strscan",
     "strsplit",
-    "strpop"
+    "strpop",
+    # std.json's writer, and with it what a fallible Zig call costs
+    "json"
 ]
 
 # One workload's measurements, one entry per run, in run order.

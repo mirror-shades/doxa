@@ -1,0 +1,10 @@
+enum Kind { }
+struct Err {
+    kind :: Kind,
+    name :: string,
+}
+zig Z {
+    pub fn f() DoxaError_Err!i64 {
+        return error.Other;
+    }
+}

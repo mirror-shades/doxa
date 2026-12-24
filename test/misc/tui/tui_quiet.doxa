@@ -1,16 +1,16 @@
 # The calls that do nothing, and the ones that need a session, outside one and
 # in one. Text is measured with no session at all.
 import tui from @std()
-import zerr from @std()
+import error from @std()
 
-function outcome(result :: nothing | zerr.ZigError) returns string {
-    result as zerr.ZigError then return "{result}" else {}
+function outcome(result :: nothing | error.Err) returns string {
+    result as error.Err then return "{result}" else {}
     return "nothing"
 }
 
-function polled(result :: tui.Event[] | nothing | zerr.ZigError) returns string {
+function polled(result :: tui.Event[] | nothing | error.Err) returns string {
     result as tui.Event[] then return "{@length(result)} events" else {}
-    result as zerr.ZigError then return "{result}" else {}
+    result as error.Err then return "{result}" else {}
     return "nothing"
 }
 

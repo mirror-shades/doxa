@@ -156,11 +156,11 @@ pub fn textIn(l: *Lowering, e: *ast.Expr, arena: ValueId) Error!?ValueId {
 
 const Parts = std.ArrayListUnmanaged(ValueId);
 
-/// One string of `parts`, in `arena`: `""` for none, the part itself for a
-/// single string, else one `str_concat`.
+/// One string of `parts`, in `arena`: `""` for none, the part itself, placed
+/// there, for a single string, else one `str_concat`.
 fn joinIn(l: *Lowering, parts: []const ValueId, arena: ValueId) Error!ValueId {
     if (parts.len == 0) return l.constant(.{ .string = "" }, .String);
-    if (parts.len == 1 and l.b.values.items[@intFromEnum(parts[0])].ty.doxa == .String) return parts[0];
+    if (parts.len == 1 and l.b.values.items[@intFromEnum(parts[0])].ty.doxa == .String) return l.rehome(arena, parts[0], .String);
     return l.define(.{ .str_concat = .{ .arena = arena, .parts = try l.g.alloc.dupe(ValueId, parts) } }, .String);
 }
 

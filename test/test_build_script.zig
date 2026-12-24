@@ -1,3 +1,4 @@
+const builtin = @import("builtin");
 const std = @import("std");
 const testing = std.testing;
 
@@ -93,6 +94,63 @@ test "build script: an artifact's large_array_kib reaches the compiler" {
     errdefer std.debug.print("stderr:\n{s}\n", .{capture.stderr});
     try testing.expect(!capture.succeeded());
     try testing.expect(std.mem.indexOf(u8, capture.stderr, "invalid --large-array-kib (expected 1 to 1048576): 0") != null);
+}
+
+test "build script: a build that cannot start says why, and a failed one is the last" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const doxa: harness.Doxa = try .init(gpa, io);
+    defer doxa.deinit(gpa);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.writeFile(io, .{ .sub_path = "app.doxa", .data = "@print(\"ran\\n\")\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "build.doxa", .data =
+        \\import build from @std()
+        \\
+        \\entry function main() {
+        \\    const nothing_to_do is build.Context.host()
+        \\    @print("no artifacts: {build.run(nothing_to_do)}\n")
+        \\    const nowhere is build.Context.new(build.Target.cross("x86_64", "", ""))
+        \\    @print("no OS: {build.run(nowhere)}\n")
+        \\    var c is build.Context.host()
+        \\    c.addArtifact(build.Executable.new("first", "missing.doxa", "first"))
+        \\    c.addArtifact(build.Executable.new("second", "app.doxa", "second"))
+        \\    build.execute(c)
+        \\}
+        \\
+    });
+
+    const failed = try doxa.run(gpa, io, .{ .args = &.{ "run", "build.doxa" }, .cwd = cwd });
+    defer failed.deinit(gpa);
+    errdefer std.debug.print("stdout:\n{s}\nstderr:\n{s}\n", .{ failed.stdout, failed.stderr });
+    try testing.expect(!failed.succeeded());
+    try testing.expectStringStartsWith(failed.stdout,
+        \\no artifacts: { kind: .Exited, code: 0 }
+        \\no OS: { kind: .InvalidInput, res: "MissingOperatingSystem" }
+        \\build exit code: 1
+        \\
+    );
+    for ([_][]const u8{ "second", "second.exe" }) |output| {
+        try testing.expectError(error.FileNotFound, tmp.dir.access(io, output, .{}));
+    }
+
+    // `DOXA_BIN` is the compiler a build script runs. `doxa run` names itself
+    // there, so this runs the script as a program.
+    const compiled = try doxa.run(gpa, io, .{ .args = &.{ "compile", "build.doxa", "-o", "script" }, .cwd = cwd });
+    defer compiled.deinit(gpa);
+    try testing.expect(compiled.succeeded());
+    var environ = try testing.environ.createMap(gpa);
+    defer environ.deinit();
+    try environ.put("DOXA_BIN", "./no-such-doxa");
+    const program = try std.fs.path.join(gpa, &.{ cwd, "script" ++ comptime builtin.target.exeFileExt() });
+    defer gpa.free(program);
+    const unavailable = try process.run(gpa, io, .{ .argv = &.{program}, .cwd = cwd, .environ_map = &environ, .timeout = harness.timeout() });
+    defer unavailable.deinit(gpa);
+    errdefer std.debug.print("without a compiler:\n{s}\n", .{unavailable.stderr});
+    try testing.expect(!unavailable.succeeded());
+    try testing.expect(std.mem.indexOf(u8, unavailable.stderr, "Build failed: FileNotFound") != null);
 }
 
 /// The fixture's three builds: clean, with `src/lib.doxa` broken, and with it

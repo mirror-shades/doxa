@@ -1,6 +1,6 @@
 module std from @std()
 import Response from "std//http/http.doxa"
-module zerr from "std//zerr/zerr.doxa"
+module error from "std//error.doxa"
 
 zig Fixture {
     const std = @import("std");
@@ -400,7 +400,7 @@ timeout_result as Response then @print("timeout returned a response\n")
 else if timeout_elapsed_ms >= 30 and timeout_elapsed_ms < 200 and server_finished_before_join == false and timeout_server_error == 0 then @print("timeout ok\n")
 else @print("timeout too slow {timeout_elapsed_ms}ms done={server_finished_before_join}\n")
 
-function responseMatches(result :: Response | zerr.ZigError, expected_status :: int, expected_body :: string) returns tetra {
+function responseMatches(result :: Response | error.Err, expected_status :: int, expected_body :: string) returns tetra {
     result as Response then {
         const response is result
         const replies is response.header("x-reply")
@@ -415,7 +415,7 @@ function responseMatches(result :: Response | zerr.ZigError, expected_status :: 
     return false
 }
 
-function responseStatusBody(result :: Response | zerr.ZigError, expected_status :: int, expected_body :: string) returns tetra {
+function responseStatusBody(result :: Response | error.Err, expected_status :: int, expected_body :: string) returns tetra {
     result as Response then {
         const response is result
         if response.statusCode() != expected_status then return false
@@ -491,7 +491,7 @@ if limit_ok then @print("redirect limit ok\n")
 else @print("redirect limit failed\n")
 
 # A download returns the response status; -1 when it failed.
-function downloadStatus(result :: int | zerr.ZigError) returns int {
+function downloadStatus(result :: int | error.Err) returns int {
     return result as int else -1
 }
 

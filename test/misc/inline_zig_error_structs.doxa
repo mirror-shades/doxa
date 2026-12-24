@@ -1,0 +1,142 @@
+# A `DoxaError_<path>` that names a struct of an enum and a `string` lets a Zig
+# function fail with any error. The string keeps the error's name, and the
+# block's `kindOf` picks the enum's variant. The struct is built in the caller's
+# arena, and only on failure.
+module Files from "./moddata/zig_error_struct.doxa"
+
+enum Level { Low, High }
+enum Kind { Other, NotFound, Denied }
+
+struct Err {
+    public kind :: Kind,
+    # Private: the struct is declared beside the `zig` blocks, so their wrappers
+    # set it on this file's behalf.
+    name :: string,
+
+    public method text() returns string {
+        return "{this.kind} {this.name}"
+    }
+}
+
+# Only scalars: on success nothing but these fields is written.
+struct Point {
+    public x :: int,
+    public y :: int,
+}
+
+struct Page {
+    public title :: string,
+    public lines :: string[],
+    public corner :: Point,
+}
+
+zig Z {
+    fn kindOf(err: anyerror) error{ NotFound, Denied, Other } {
+        return switch (err) {
+            error.FileNotFound => error.NotFound,
+            error.AccessDenied, error.PermissionDenied => error.Denied,
+            else => error.Other,
+        };
+    }
+
+    // 1 and 2 are listed above. 3 is not, and no enum anywhere declares it.
+    fn check(n: i64) !void {
+        return switch (n) {
+            0 => {},
+            1 => error.FileNotFound,
+            2 => error.PermissionDenied,
+            else => error.InventedHere,
+        };
+    }
+
+    pub fn done(n: i64) DoxaError_Err!void {
+        return check(n);
+    }
+    pub fn count(n: i64) DoxaError_Err!i64 {
+        try check(n);
+        return 7;
+    }
+    pub fn ratio(n: i64) DoxaError_Err!f64 {
+        try check(n);
+        return 2.5;
+    }
+    pub fn octet(n: i64) DoxaError_Err!u8 {
+        try check(n);
+        return 7;
+    }
+    pub fn holds(n: i64) DoxaError_Err!bool {
+        try check(n);
+        return true;
+    }
+    pub fn level(n: i64) DoxaError_Err!DoxaEnum_Level {
+        try check(n);
+        return 1;
+    }
+    // A result that reads like an error's name is still a result.
+    pub fn text(n: i64) DoxaError_Err![]const u8 {
+        try check(n);
+        return "FileNotFound";
+    }
+    pub fn blank() DoxaError_Err![]const u8 {
+        return "";
+    }
+    pub fn names(n: i64) DoxaError_Err![]const []const u8 {
+        try check(n);
+        return &.{ "a", "b" };
+    }
+    pub fn grid(n: i64) DoxaError_Err![]const []const i64 {
+        try check(n);
+        return &.{ &.{ 1, 2 }, &.{3} };
+    }
+    pub fn point(n: i64) DoxaError_Err!DoxaStruct_Point {
+        try check(n);
+        return .{ .x = 1, .y = 2 };
+    }
+    pub fn page(title: []const u8, corner: DoxaStruct_Point, n: i64) DoxaError_Err!DoxaStruct_Page {
+        try check(n);
+        return .{ .title = title, .lines = &.{ "l1", "l2" }, .corner = corner };
+    }
+    pub fn never() DoxaError_Err!i64 {
+        return error.NoParameters;
+    }
+}
+
+# Without a `kindOf`, the variant is the one named as the error is, else the
+# first. The struct and its enum may be another file's.
+zig Plain {
+    pub fn open(n: i64) @"DoxaError_Files.Err"!i64 {
+        return switch (n) {
+            0 => 5,
+            1 => error.NotFound,
+            else => error.NotDir,
+        };
+    }
+}
+
+@print("done {Z.done(0)} {Z.done(1)}\n")
+@print("count {Z.count(0)} {Z.count(1)} {Z.count(2)} {Z.count(3)}\n")
+@print("ratio {Z.ratio(0)} {Z.ratio(2)}\n")
+@print("octet {Z.octet(0)} {Z.octet(2)}\n")
+@print("holds {Z.holds(0)} {Z.holds(2)}\n")
+@print("level {Z.level(0)} {Z.level(2)}\n")
+@print("text {Z.text(0)} {Z.text(1)}\n")
+@print("blank [{Z.blank()}]\n")
+@print("names {Z.names(0)} {Z.names(3)}\n")
+@print("grid {Z.grid(0)} {Z.grid(3)}\n")
+@print("point {Z.point(0)} {Z.point(3)}\n")
+@print("page {Z.page("t", $Point { x is 3, y is 4 }, 0)} {Z.page("t", $Point { x is 3, y is 4 }, 3)}\n")
+@print("never {Z.never()}\n")
+@print("plain {Plain.open(0)} {Plain.open(1)} {Plain.open(2)}\n")
+
+# A failure outlives the call, the calls after it and the function that made it.
+function kept(n :: int) returns string | Err {
+    const made is Z.text(n)
+    const after is Z.text(3)
+    after as Err then @print("after {after.text()}\n") else @print("after none\n")
+    return made
+}
+
+for n while n < 3 do n += 1 {
+    const got is kept(n)
+    got as Err then @print("kept {got.text()}\n") else @print("kept {got}\n")
+}

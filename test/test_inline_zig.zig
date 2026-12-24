@@ -76,6 +76,26 @@ test "inline zig: accepts multiline signatures" {
     try testing.expectEqual(ast.Type.Float, sigs[0].param_types[1].base);
 }
 
+test "inline zig: finds a top-level function by name" {
+    const Search = struct {
+        fn expectAt(source: []const u8, before: []const u8) !void {
+            const at = (try inline_zig.functionOffset(testing.allocator, source, "kindOf")).?;
+            try testing.expect(std.mem.endsWith(u8, source[0..at], before));
+            try testing.expect(std.mem.startsWith(u8, source[at..], "kindOf"));
+        }
+
+        fn expectNone(source: []const u8) !void {
+            try testing.expectEqual(null, try inline_zig.functionOffset(testing.allocator, source, "kindOf"));
+        }
+    };
+    try Search.expectAt("fn kindOf(err: anyerror) error{A} { return error.A; }", "fn ");
+    try Search.expectAt("inline fn @\"kindOf\"(err: anyerror) error{A} { return error.A; }", "fn @\"");
+    try Search.expectAt("// fn kindOf(first)\nfn other() error{A}!void {}\n fn kindOf() void {}", "\n fn ");
+    try Search.expectNone("fn kindOfFile() void {}");
+    try Search.expectNone("const kindOf = @import(\"kind.zig\"); fn f(kindOf: *const fn () void) void {}");
+    try Search.expectNone("fn f() void { const S = struct { fn kindOf() void {} }; S.kindOf(); }");
+}
+
 test "inline zig: rejects non-import const at top level" {
     const src = "const x = 123;";
     try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false, null));
@@ -366,10 +386,12 @@ test "inline zig: only the zig units a program reaches are compiled" {
     try testing.expect(graph_store.findStable("pkg//std/http/http.zig") == null);
 
     // Reaching into `std.http` loads it. Its `zig HTTP` block imports the
-    // engine, which is a build input of the block, never a module of its own.
+    // engine and the table of error kinds, which are build inputs of the block,
+    // never modules of their own.
     _ = try loader.ensureDeclarations(http);
     try testing.expect(graph_store.findStable("pkg//std/http/http.zig") == null);
-    const block = graph_store.findStable("pkg//std/http/http.doxa//zig/HTTP").?;
-    try testing.expectEqual(@as(usize, 1), block.zig.?.imports.len);
-    try testing.expectEqualStrings("http.zig", block.zig.?.imports[0].spelling);
+    const imports = graph_store.findStable("pkg//std/http/http.doxa//zig/HTTP").?.zig.?.imports;
+    try testing.expectEqual(@as(usize, 2), imports.len);
+    try testing.expectEqualStrings("../error.zig", imports[0].spelling);
+    try testing.expectEqualStrings("http.zig", imports[1].spelling);
 }

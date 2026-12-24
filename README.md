@@ -214,8 +214,8 @@ See [Beta support](docs/supported-surface.md) for the platform, language,
 standard library and editor support matrix.
 
 - `std.tui` is **experimental** in beta. Only headless sessions under pipes
-  are supported; when stdin or stdout is a real terminal, `tui.enter()` returns
-  `ZigError.Unsupported` because the POSIX and Windows terminal backends are
+  are supported; when stdin or stdout is a real terminal, `tui.enter()` fails with
+  `Kind.Unsupported` because the POSIX and Windows terminal backends are
   deferred. See [Standard Library](docs/stdlib.md#tui).
 - The LSP server is a **beta preview** supporting full-document sync, completion,
   hover, signature help, inlay hints, and document symbols. Definition,

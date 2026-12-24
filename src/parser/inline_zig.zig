@@ -740,6 +740,21 @@ fn validateAndExtract(allocator: std.mem.Allocator, input: []const u8, lenient: 
     return try out.toOwnedSlice();
 }
 
+/// The offset in `source`, a block's, of the name its top-level function `name`
+/// is declared with. Null when the block declares no such function.
+pub fn functionOffset(allocator: std.mem.Allocator, source: []const u8, name: []const u8) ErrorList!?usize {
+    var ts = Tokenizer.init(allocator, source, null);
+    var depth: usize = 0;
+    while (try ts.next()) |tok| {
+        if (tokenIs(tok, .symbol, "{")) depth += 1;
+        if (tokenIs(tok, .symbol, "}")) depth -|= 1;
+        if (depth != 0 or !tokenIs(tok, .ident, "fn")) continue;
+        const declared = (try ts.next()) orelse return null;
+        if (tokenIs(declared, .ident, name)) return @intFromPtr(declared.lexeme.ptr) - @intFromPtr(source.ptr);
+    }
+    return null;
+}
+
 /// Every `DoxaEnum_<path>` identifier `source` spells, plain or quoted, once
 /// each, in order of first appearance. The wrapper declares each as `i64`.
 pub fn doxaEnumSpellings(allocator: std.mem.Allocator, source: []const u8) ErrorList![]const []const u8 {

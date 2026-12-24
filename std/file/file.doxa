@@ -1,6 +1,7 @@
-module zerr from "../zerr/zerr.doxa"
+module error from "../error.doxa"
 
 zig File {
+    const errors = @import("../error.zig");
     const std = @import("std");
 
     fn io() std.Io {
@@ -20,28 +21,28 @@ zig File {
 
     // Zig asserts on an empty path in some calls; report it as the path Zig
     // cannot use.
-    fn checkPath(path: []const u8) @"DoxaError_zerr.ZigError"!void {
+    fn checkPath(path: []const u8) @"DoxaError_error.Err"!void {
         if (path.len == 0) return error.BadPathName;
     }
 
-    pub fn makeDir(path: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn makeDir(path: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(path);
         try std.Io.Dir.cwd().createDir(io(), path, .default_dir);
     }
 
-    pub fn makePath(path: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn makePath(path: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(path);
         try std.Io.Dir.cwd().createDirPath(io(), path);
     }
 
-    pub fn copyFile(source: []const u8, destination: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn copyFile(source: []const u8, destination: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(source);
         try checkPath(destination);
         const cwd = std.Io.Dir.cwd();
         try std.Io.Dir.copyFile(cwd, source, cwd, destination, io(), .{});
     }
 
-    pub fn delete(path: []const u8, recursive: bool) @"DoxaError_zerr.ZigError"!void {
+    pub fn delete(path: []const u8, recursive: bool) @"DoxaError_error.Err"!void {
         try checkPath(path);
         const cwd = std.Io.Dir.cwd();
         cwd.deleteFile(io(), path) catch |err| switch (err) {
@@ -50,7 +51,7 @@ zig File {
         };
     }
 
-    pub fn copyDir(source: []const u8, destination: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn copyDir(source: []const u8, destination: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(source);
         try checkPath(destination);
         const alloc = scratch();
@@ -86,7 +87,7 @@ zig File {
         }
     }
 
-    pub fn unzipFile(zip_path: []const u8, out_dir_path: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn unzipFile(zip_path: []const u8, out_dir_path: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(zip_path);
         try checkPath(out_dir_path);
         const cwd = std.Io.Dir.cwd();
@@ -109,28 +110,24 @@ zig File {
         return true;
     }
 
-    pub fn rename(old_path: []const u8, new_path: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn rename(old_path: []const u8, new_path: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(old_path);
         try checkPath(new_path);
         const cwd = std.Io.Dir.cwd();
         try std.Io.Dir.rename(cwd, old_path, cwd, new_path, io());
     }
 
-    pub fn read(path: []const u8) @"DoxaError_zerr.ZigError"![]const u8 {
+    pub fn read(path: []const u8) @"DoxaError_error.Err"![]const u8 {
         try checkPath(path);
-        const file = try std.Io.Dir.cwd().openFile(io(), path, .{});
-        defer file.close(io());
-        var read_buf: [4096]u8 = undefined;
-        var file_reader = file.reader(io(), &read_buf);
-        return file_reader.interface.allocRemaining(scratch(), .unlimited);
+        return std.Io.Dir.cwd().readFileAlloc(io(), path, scratch(), .unlimited);
     }
 
-    pub fn write(path: []const u8, content: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn write(path: []const u8, content: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(path);
         try std.Io.Dir.cwd().writeFile(io(), .{ .sub_path = path, .data = content });
     }
 
-    pub fn append(path: []const u8, content: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn append(path: []const u8, content: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(path);
         var file = try std.Io.Dir.cwd().createFile(io(), path, .{ .read = true, .truncate = false });
         defer file.close(io());
@@ -148,7 +145,7 @@ zig File {
         return true;
     }
 
-    pub fn list(path: []const u8) @"DoxaError_zerr.ZigError"![]const []const u8 {
+    pub fn list(path: []const u8) @"DoxaError_error.Err"![]const []const u8 {
         try checkPath(path);
         const alloc = scratch();
         var names: std.ArrayList([]const u8) = .empty;
@@ -163,34 +160,38 @@ zig File {
         return names.items;
     }
 
-    pub fn touch(path: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn touch(path: []const u8) @"DoxaError_error.Err"!void {
         try checkPath(path);
         const file = try std.Io.Dir.cwd().createFile(io(), path, .{ .truncate = false });
         file.close(io());
     }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
 }
 
-public function makeDir(path :: string) returns nothing | zerr.ZigError {
+public function makeDir(path :: string) returns nothing | error.Err {
     return File.makeDir(path)
 }
 
-public function makePath(path :: string) returns nothing | zerr.ZigError {
+public function makePath(path :: string) returns nothing | error.Err {
     return File.makePath(path)
 }
 
-public function copyFile(source :: string, destination :: string) returns nothing | zerr.ZigError {
+public function copyFile(source :: string, destination :: string) returns nothing | error.Err {
     return File.copyFile(source, destination)
 }
 
-public function delete(path :: string, recursive :: tetra) returns nothing | zerr.ZigError {
+public function delete(path :: string, recursive :: tetra) returns nothing | error.Err {
     return File.delete(path, recursive)
 }
 
-public function copyDir(source :: string, destination :: string) returns nothing | zerr.ZigError {
+public function copyDir(source :: string, destination :: string) returns nothing | error.Err {
     return File.copyDir(source, destination)
 }
 
-public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | zerr.ZigError {
+public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | error.Err {
     return File.unzipFile(zip_path, unzip_path)
 }
 
@@ -198,23 +199,23 @@ public function isDir(path :: string) returns tetra {
     return File.isDir(path)
 }
 
-public function renameDir(old_folder :: string, new_folder :: string) returns nothing | zerr.ZigError {
+public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err {
     return File.rename(old_folder, new_folder)
 }
 
-public function rename(old_path :: string, new_path :: string) returns nothing | zerr.ZigError {
+public function rename(old_path :: string, new_path :: string) returns nothing | error.Err {
     return File.rename(old_path, new_path)
 }
 
-public function read(path :: string) returns string | zerr.ZigError {
+public function read(path :: string) returns string | error.Err {
     return File.read(path)
 }
 
-public function write(path :: string, content :: string) returns nothing | zerr.ZigError {
+public function write(path :: string, content :: string) returns nothing | error.Err {
     return File.write(path, content)
 }
 
-public function append(path :: string, content :: string) returns nothing | zerr.ZigError {
+public function append(path :: string, content :: string) returns nothing | error.Err {
     return File.append(path, content)
 }
 
@@ -226,10 +227,10 @@ public function isFile(path :: string) returns tetra {
     return File.isFile(path)
 }
 
-public function list(path :: string) returns string[] | zerr.ZigError {
+public function list(path :: string) returns string[] | error.Err {
     return File.list(path)
 }
 
-public function touch(path :: string) returns nothing | zerr.ZigError {
+public function touch(path :: string) returns nothing | error.Err {
     return File.touch(path)
 }

@@ -1,5 +1,4 @@
 module error from "../error.doxa"
-module zerr from "../zerr/zerr.doxa"
 
 # How a child process ended, as Zig's `std.process.Child.Term` reports it.
 public enum TermKind {
@@ -35,6 +34,7 @@ struct EnvValue {
 }
 
 zig Process {
+    const errors = @import("../error.zig");
     const std = @import("std");
     const builtin = @import("builtin");
 
@@ -155,22 +155,22 @@ zig Process {
         return .{ .term = termOf(result.term), .stdout = result.stdout, .stderr = result.stderr };
     }
 
-    pub fn exec(input: []const u8) @"DoxaError_zerr.ZigError"!DoxaStruct_Term {
+    pub fn exec(input: []const u8) @"DoxaError_error.Err"!DoxaStruct_Term {
         const alloc = scratch();
         return wait(try shellArgv(alloc, input), try shellEnviron(alloc, input));
     }
 
-    pub fn execArgs(program: []const u8, args: []const []const u8, env_keys: []const []const u8, env_values: []const []const u8) @"DoxaError_zerr.ZigError"!DoxaStruct_Term {
+    pub fn execArgs(program: []const u8, args: []const []const u8, env_keys: []const []const u8, env_values: []const []const u8) @"DoxaError_error.Err"!DoxaStruct_Term {
         const alloc = scratch();
         return wait(try argvOf(alloc, program, args), try environOf(alloc, env_keys, env_values));
     }
 
-    pub fn capture(input: []const u8) @"DoxaError_zerr.ZigError"!DoxaStruct_Run {
+    pub fn capture(input: []const u8) @"DoxaError_error.Err"!DoxaStruct_Run {
         const alloc = scratch();
         return run(alloc, try shellArgv(alloc, input), try shellEnviron(alloc, input));
     }
 
-    pub fn captureArgs(program: []const u8, args: []const []const u8, env_keys: []const []const u8, env_values: []const []const u8) @"DoxaError_zerr.ZigError"!DoxaStruct_Run {
+    pub fn captureArgs(program: []const u8, args: []const []const u8, env_keys: []const []const u8, env_values: []const []const u8) @"DoxaError_error.Err"!DoxaStruct_Run {
         const alloc = scratch();
         return run(alloc, try argvOf(alloc, program, args), try environOf(alloc, env_keys, env_values));
     }
@@ -189,7 +189,7 @@ zig Process {
         std.process.exit(@truncate(@as(u64, @bitCast(code))));
     }
 
-    pub fn cwd() @"DoxaError_zerr.ZigError"![]const u8 {
+    pub fn cwd() @"DoxaError_error.Err"![]const u8 {
         return std.process.currentPathAlloc(processIo(), scratch());
     }
 
@@ -198,23 +198,27 @@ zig Process {
         const value = doxa_getenv(name.ptr, name.len, &len) orelse return .{ .found = false, .value = "" };
         return .{ .found = true, .value = value[0..@intCast(len)] };
     }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
 }
 
 # Run `command` through the system shell (`sh -c`, or `cmd /c` on Windows).
 # The child shares this process's stdout and stderr.
-public function exec(command :: string) returns Term | zerr.ZigError {
+public function exec(command :: string) returns Term | error.Err {
     return Process.exec(command)
 }
 
 # Run `program` with `arguments`, no shell. The child shares this process's
 # stdout and stderr.
-public function execArgs(program :: string, arguments :: string[]) returns Term | zerr.ZigError {
+public function execArgs(program :: string, arguments :: string[]) returns Term | error.Err {
     return Process.execArgs(program, arguments, [], [])
 }
 
 # `execArgs` with `env_keys[i]` set to `env_values[i]` in the child's
 # environment, over this process's own.
-public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | zerr.ZigError {
+public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | error.Err {
     return Process.execArgs(program, arguments, env_keys, env_values)
 }
 
@@ -227,18 +231,18 @@ public function execOk(command :: string) returns tetra {
 }
 
 # Run `command` through the system shell and capture what it writes.
-public function execCapture(command :: string) returns Run | zerr.ZigError {
+public function execCapture(command :: string) returns Run | error.Err {
     return Process.capture(command)
 }
 
 # Run `program` with `arguments`, no shell, and capture what it writes.
-public function execCaptureArgs(program :: string, arguments :: string[]) returns Run | zerr.ZigError {
+public function execCaptureArgs(program :: string, arguments :: string[]) returns Run | error.Err {
     return Process.captureArgs(program, arguments, [], [])
 }
 
 # `execCaptureArgs` with `env_keys[i]` set to `env_values[i]` in the child's
 # environment, over this process's own.
-public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | zerr.ZigError {
+public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | error.Err {
     return Process.captureArgs(program, arguments, env_keys, env_values)
 }
 
@@ -266,7 +270,7 @@ public function exit(code :: int) {
     Process.exit(code)
 }
 
-public function cwd() returns string | zerr.ZigError {
+public function cwd() returns string | error.Err {
     return Process.cwd()
 }
 

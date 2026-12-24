@@ -1,6 +1,7 @@
-module zerr from "../zerr/zerr.doxa"
+module error from "../error.doxa"
 
 zig Host {
+    const errors = @import("../error.zig");
     const std = @import("std");
     const builtin = @import("builtin");
 
@@ -20,7 +21,7 @@ zig Host {
     /// `builtin.cpu`: that is the CPU the program was compiled for, which a
     /// baseline or cross build leaves generic and a binary moved between
     /// machines makes stale.
-    pub fn cpuName() @"DoxaError_zerr.ZigError"![]const u8 {
+    pub fn cpuName() @"DoxaError_error.Err"![]const u8 {
         const query: std.Target.Query = .{ .cpu_model = .native };
         const resolved = try std.zig.system.resolveTargetQuery(std.Io.Threaded.global_single_threaded.io(), query);
         return resolved.cpu.model.name;
@@ -37,6 +38,10 @@ zig Host {
     pub fn isMac() bool {
         return builtin.os.tag == .macos;
     }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
 }
 
 public function os() returns string {
@@ -52,9 +57,9 @@ public function abi() returns string {
 }
 
 # The model of the CPU running the program (e.g. `"znver4"`), detected when
-# called rather than fixed when compiled; the `ZigError` Zig's target
-# detection reports when the host cannot be probed.
-public function cpu() returns string | zerr.ZigError {
+# called rather than fixed when compiled; an `error.Err` with what Zig's target
+# detection ran into when the host cannot be probed.
+public function cpu() returns string | error.Err {
     return Host.cpuName()
 }
 

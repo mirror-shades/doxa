@@ -1,0 +1,170 @@
+# A function that only passes a call's result on, or that returns a literal as
+# a member of a union, makes the value in its caller's arena. Every value here
+# is read after the arenas it could wrongly have been left in are reused, and
+# is its own: a later change to what it was made from does not show in it.
+
+enum Kind { Other, Empty }
+struct Err { public kind :: Kind, public res :: string }
+struct Box {
+    public label :: string,
+    public items :: string[],
+
+    public method labelled() returns string { return this.label }
+    public method relabelled() returns string { return this.labelled() }
+}
+struct Holder { public held :: string | nothing, public box :: Box | nothing }
+group Found { Box, Err }
+
+var shared :: string[] is ["shared {1}", "global"]
+
+zig Z {
+    pub fn repeat(n: i64) DoxaError_Err![]const u8 {
+        if (n < 0) return error.Empty;
+        return ("z" ** 64)[0..@intCast(n)];
+    }
+}
+
+# Fills an arena's reused pages, so a value left behind there would change.
+function churn() {
+    for i while i < 50 do i += 1 {
+        const junk is ["junk {i} junk junk junk", "more junk {i} {i} {i}"]
+        @length(junk)
+    }
+}
+
+function text(n :: int) returns string { return "text {n}" }
+function pass(n :: int) returns string { return text(n) }
+function member(n :: int) returns string | Err { return pass(n) }
+function wider(n :: int) returns string | Err | nothing { return member(n) }
+
+# A callee that returns what it was lent still gives back a copy.
+function echo(s :: string) returns string { return s }
+function echoed(s :: string) returns string { return echo(s) }
+function same(xs :: string[]) returns string[] { return xs }
+function passSame(xs :: string[]) returns string[] { return same(xs) }
+function global() returns string[] { return shared }
+function passGlobal() returns string[] { return global() }
+function field(b :: Box) returns string[] { return b.items }
+function passField(b :: Box) returns string[] | Err { return field(b) }
+
+# What the callee is lent, or what else the function makes, stays in its scope.
+function madeHere(n :: int) returns string { return echo("made {n}") }
+function readFirst(n :: int) returns string {
+    const t is text(n)
+    @print("[{@length(t)}] ")
+    return t
+}
+function last(^xs :: string[]) returns string { return @pop(xs) }
+function passLast(^xs :: string[]) returns string { return last(^xs) }
+function ownLast(n :: int) returns string {
+    var xs is ["first {n}", "last {n}"]
+    return last(^xs)
+}
+function deferred(n :: int) returns string {
+    defer @print("<{text(n)}> ")
+    return text(n + 1)
+}
+
+# Literals, as the result and as a member of it.
+function fail(name :: string) returns string | Err {
+    if name == "" then {
+        return $Err { kind is Kind.Empty, res is "no name" }
+    }
+    return $Err { kind is Kind.Other, res is name }
+}
+function quoted(name :: string) returns Err { return $Err { kind is Kind.Other, res is "{name}" } }
+function listed(name :: string) returns string[] | nothing { return ["{name}", name, name + "!"] }
+function joined(name :: string) returns string | Err { return "<" + name + ">" }
+function held(name :: string, xs :: string[]) returns Holder | Err {
+    return $Holder { held is "{name}", box is $Box { label is name, items is xs } }
+}
+function found(name :: string) returns Found {
+    if name == "" then return $Err { kind is Kind.Empty, res is "none" }
+    return $Box { label is name, items is [name] }
+}
+
+# Returned from a nested block, from a loop, and up through a recursion.
+function picked(n :: int) returns string | Err {
+    if n < 0 then {
+        if n < -1 then {
+            return fail("negative {n}")
+        }
+        return fail("")
+    }
+    for i while i < 10 do i += 1 {
+        if i == n then return pass(i)
+    }
+    return member(n)
+}
+function within(n :: int) returns string | Err {
+    for i while i < 10 do i += 1 {
+        if i == n then return pass(i)
+    }
+    return fail("")
+}
+function down(n :: int, s :: string) returns string {
+    if n == 0 then return s + "."
+    return down(n - 1, s)
+}
+
+function repeated(n :: int) returns string | Err { return Z.repeat(n) }
+function passRepeated(n :: int) returns string | Err { return repeated(n) }
+
+entry function main() {
+    const a is pass(1)
+    const b is member(2)
+    const c is wider(3)
+    churn()
+    @print("{a}, {b}, {c}\n")
+
+    var name is "name {4}"
+    const d is echoed(name)
+    @push(name, " changed")
+    var xs is ["x {5}", "y"]
+    const e is passSame(xs)
+    xs[0] is "changed"
+    const f is passGlobal()
+    shared[0] is "changed"
+    var box is $Box { label is "label {6}", items is ["item {7}"] }
+    const g is passField(box)
+    const h is box.relabelled()
+    box.items[0] is "changed"
+    box.label is "changed"
+    churn()
+    @print("{d}, {e}, {f}, {g}, {h}\n")
+
+    const i is madeHere(8)
+    const j is readFirst(9)
+    var ys is ["one {10}", "two {11}"]
+    const k is passLast(^ys)
+    const l is ownLast(12)
+    const m is deferred(13)
+    churn()
+    @print("{i}, {j}, {k}, {ys}, {l}, {m}\n")
+
+    name is "who {15}"
+    const n is fail(name)
+    const o is fail("")
+    const p is quoted(name)
+    const q is listed(name)
+    const r is joined(name)
+    const s is held(name, xs)
+    const t is found(name)
+    const u is found("")
+    @push(name, " changed")
+    xs[1] is "changed too"
+    churn()
+    @print("{n}\n{o}\n{p}\n{q}\n{r}\n{s}\n{t}\n{u}\n")
+
+    const v is [picked(-2), picked(-1), picked(3), picked(16)]
+    const w is [passRepeated(5), passRepeated(-1), within(4), within(17)]
+    churn()
+    @print("{v}\n{w}\n")
+
+    # Two hundred calls deep, the string is still made once.
+    var long is ""
+    for x while x < 1000 do x += 1 { @push(long, "0123456789") }
+    var total is 0
+    for x while x < 20 do x += 1 { total += @length(down(200, long)) }
+    @print("{total}\n")
+}

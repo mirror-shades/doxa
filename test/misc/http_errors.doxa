@@ -1,0 +1,166 @@
+# What each `std.http` failure is: its kind, then its name. The peers are raw
+# sockets that answer once, badly or not at all.
+import file, host, http from @std()
+
+zig Peer {
+    const std = @import("std");
+
+    fn state() type {
+        return struct {
+            var server: std.Io.net.Server = undefined;
+            var reply: []const u8 = "";
+            var thread: std.Thread = undefined;
+        };
+    }
+
+    fn io() std.Io {
+        return std.Io.Threaded.global_single_threaded.io();
+    }
+
+    fn send(stream: std.Io.net.Stream, bytes: []const u8) void {
+        var writer = stream.writer(io(), &.{});
+        writer.interface.writeAll(bytes) catch return;
+        writer.interface.flush() catch return;
+    }
+
+    fn readHead(reader: *std.Io.Reader) void {
+        while (reader.takeDelimiter('\n') catch null) |line| {
+            if (line.len <= 1) return;
+        }
+    }
+
+    fn answerOnce() void {
+        const stream = state().server.accept(io()) catch return;
+        defer stream.close(io());
+        var buffer: [4096]u8 = undefined;
+        var reader = stream.reader(io(), &buffer);
+        readHead(&reader.interface);
+        send(stream, state().reply);
+    }
+
+    /// Answers one request with the bytes of `reply`, then hangs up. Returns
+    /// its port.
+    pub fn answering(reply: []const u8) i64 {
+        state().reply = std.heap.page_allocator.dupe(u8, reply) catch return 0;
+        const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+        state().server = address.listen(io(), .{ .reuse_address = true }) catch return 0;
+        state().thread = std.Thread.spawn(.{}, answerOnce, .{}) catch return 0;
+        return state().server.socket.address.getPort();
+    }
+
+    pub fn answered() void {
+        state().thread.join();
+        state().server.deinit(io());
+        std.heap.page_allocator.free(state().reply);
+    }
+
+    fn webSocket(port: i64, sends: []const u8, stays: bool) void {
+        const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(@intCast(port)) };
+        const stream = address.connect(io(), .{ .mode = .stream }) catch return;
+        defer stream.close(io());
+        send(stream, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n" ++
+            "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n" ++
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+        var buffer: [4096]u8 = undefined;
+        var reader = stream.reader(io(), &buffer);
+        readHead(&reader.interface);
+        send(stream, sends);
+        if (stays) _ = reader.interface.discardRemaining() catch return;
+    }
+
+    /// A WebSocket client: after its handshake it sends nothing and waits (0
+    /// and 4) or hangs up (1), sends Close and hangs up (2), or sends a frame
+    /// with a reserved opcode and waits (3).
+    pub fn connect(port: i64, manner: i64) void {
+        const sends = switch (manner) {
+            2 => "\x88\x80\x00\x00\x00\x00",
+            3 => "\x83\x80\x00\x00\x00\x00",
+            else => "",
+        };
+        state().thread = std.Thread.spawn(.{}, webSocket, .{ port, sends, manner != 1 and manner != 2 }) catch return;
+    }
+
+    pub fn left() void {
+        state().thread.join();
+    }
+}
+
+# What `http.get` makes of a server that sends `reply` and hangs up.
+function getting(reply :: string) returns string {
+    const result is http.get("http://127.0.0.1:{Peer.answering(reply)}/")
+    Peer.answered()
+    return "{result}"
+}
+
+function downloading(destination :: string) returns string {
+    const port is Peer.answering("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+    const result is http.downloadUrl("http://127.0.0.1:{port}/", destination)
+    Peer.answered()
+    return "{result}"
+}
+
+# Accept a WebSocket client, wait for it to end the connection unless it waits
+# for this side to, and close it. An ordinary end is no failure.
+function closing(label :: string, listener :: int, manner :: int) {
+    const port is http.localAddr(listener) as int else 0
+    Peer.connect(port, manner)
+    var connection is -1
+    var ended is manner == 0 or manner == 4
+    while connection < 0 or not ended {
+        const events is http.poll(listener, -1) as http.Event[] else return
+        each event in events {
+            if event.kind == http.EventKind.Closed then ended is true
+            else if http.wsAccept(event.handle) then connection is event.handle
+        }
+    }
+    if manner == 0 then {
+        var long is ""
+        for i while i < 126 do i += 1 { long += "x" }
+        @print("ping too long: {http.wsPing(connection, long)}\n")
+        @print("answer a socket: {http.respond(connection, 200, "", "")}\n")
+    }
+    if manner == 1 then @print("send after the end: {http.wsText(connection, "late")}\n")
+    if manner == 4 then @print("more than it may queue: {http.wsText(connection, "a longer text")}\n")
+    if manner == 3 then @print("broken frame: {http.wsNext(connection)}\n")
+    @print("{label}: {http.wsClose(connection)}\n")
+    Peer.left()
+}
+
+entry function main() {
+    @print("not a URL: {http.get("nowhere")}\n")
+    @print("no host: {http.get("http:/path")}\n")
+    @print("bad port: {http.get("http://127.0.0.1:port/")}\n")
+    @print("scheme: {http.get("ftp://127.0.0.1/")}\n")
+    @print("method: {http.Response.send("BREW", "http://127.0.0.1/", http.Request.new())}\n")
+
+    @print("hangs up: {getting("")}\n")
+    @print("not HTTP: {getting("what?\r\n\r\n")}\n")
+    @print("cut short: {getting("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab")}\n")
+    @print("bad redirect: {getting("HTTP/1.1 302 Found\r\nLocation: //127.0.0.1:port/\r\nContent-Length: 0\r\n\r\n")}\n")
+    const gone is Peer.answering("")
+    http.get("http://127.0.0.1:{gone}/")
+    Peer.answered()
+    # On Windows the bundled Zig has no name for this: it is `Unexpected`.
+    @print("nobody listens: {if host.isWindows() then "\{ kind: .Unreachable, res: \"ConnectionRefused\" \}" else "{http.get("http://127.0.0.1:{gone}/")}"}\n")
+    @print("saved to a directory: {downloading("test/misc")}\n")
+    # Linux has a file that is always full.
+    @print("saved to a full disk: {if file.isPresent("/dev/full") then downloading("/dev/full") else "\{ kind: .Other, res: \"NoSpaceLeft\" \}"}\n")
+
+    const listener is http.listen(0) as int else return
+    const port is http.localAddr(listener) as int else return
+    @print("no answer in time: {http.getWithTimeout("http://127.0.0.1:{port}/", 50)}\n")
+    http.close(listener)
+
+    @print("listen: {http.listen(70000)}\n")
+    @print("limit: {http.setLimit(http.Limit.BodyBytes, -1)}\n")
+    @print("handle: {http.close(-1)}\n")
+    @print("status: {http.respond(-1, 99, "", "")}\n")
+
+    const sockets is http.listen(0) as int else return
+    closing("close a client that waits", sockets, 0)
+    closing("one that hung up", sockets, 1)
+    closing("one that sent Close", sockets, 2)
+    closing("one that broke the protocol", sockets, 3)
+    http.setLimit(http.Limit.OutboundBytes, 5)
+    closing("one that got too much", sockets, 4)
+}

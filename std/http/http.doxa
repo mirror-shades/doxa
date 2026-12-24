@@ -1,11 +1,11 @@
-module zerr from "../zerr/zerr.doxa"
+module error from "../error.doxa"
 
 ## The engine lives in `http.zig`: connections are served by Zig tasks and
    reach this module as finished requests and messages, taken with `poll`.
    The block below is its Doxa surface: plain Zig in the engine, Doxa types
    here. Everything after it is the single-threaded Doxa API over it. A failure
-   is a `zerr.ZigError`, named as Zig names it; an outcome, such as a non-2xx
-   status or a connection that ended, is a value. ##
+   is an `error.Err`, below given as its kind and then its name; an outcome,
+   such as a non-2xx status or a connection that ended, is a value. ##
 
 ## What one `poll` collected: `kinds[i]` is the event code for `handles[i]`. ##
 struct Polled {
@@ -14,18 +14,19 @@ struct Polled {
 }
 
 zig HTTP {
+    const errors = @import("../error.zig");
     const engine = @import("http.zig");
 
-    pub fn performRequest(method: []const u8, url: []const u8, headers: []const u8, body: []const u8, timeout_ms: i64, max_redirects: i64) @"DoxaError_zerr.ZigError"!DoxaStruct_Response {
+    pub fn performRequest(method: []const u8, url: []const u8, headers: []const u8, body: []const u8, timeout_ms: i64, max_redirects: i64) @"DoxaError_error.Err"!DoxaStruct_Response {
         const response = try engine.performRequest(method, url, headers, body, timeout_ms, max_redirects);
         return .{ .status_code = response.status, .raw_headers = response.head, .body_text = response.body };
     }
 
-    pub fn downloadUrl(url: []const u8, destination: []const u8) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn downloadUrl(url: []const u8, destination: []const u8) @"DoxaError_error.Err"!i64 {
         return engine.downloadUrl(url, destination);
     }
 
-    pub fn download(url: []const u8) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn download(url: []const u8) @"DoxaError_error.Err"!i64 {
         return engine.download(url);
     }
 
@@ -41,19 +42,19 @@ zig HTTP {
         return engine.headerNameMatches(raw_headers, index, name);
     }
 
-    pub fn listen(port: i64) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn listen(port: i64) @"DoxaError_error.Err"!i64 {
         return engine.listen(port);
     }
 
-    pub fn localAddr(handle: i64) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn localAddr(handle: i64) @"DoxaError_error.Err"!i64 {
         return engine.localAddr(handle);
     }
 
-    pub fn accept(listener: i64) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn accept(listener: i64) @"DoxaError_error.Err"!i64 {
         return engine.accept(listener);
     }
 
-    pub fn poll(listener: i64, timeout_ms: i64) @"DoxaError_zerr.ZigError"!DoxaStruct_Polled {
+    pub fn poll(listener: i64, timeout_ms: i64) @"DoxaError_error.Err"!DoxaStruct_Polled {
         const polled = try engine.poll(listener, timeout_ms);
         return .{ .handles = polled.handles, .kinds = polled.kinds };
     }
@@ -62,11 +63,11 @@ zig HTTP {
         return engine.closeReason(handle);
     }
 
-    pub fn setLimit(which: DoxaEnum_Limit, value: i64) @"DoxaError_zerr.ZigError"!void {
+    pub fn setLimit(which: DoxaEnum_Limit, value: i64) @"DoxaError_error.Err"!void {
         return engine.setLimit(@enumFromInt(which), value);
     }
 
-    pub fn readRequest(handle: i64) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn readRequest(handle: i64) @"DoxaError_error.Err"!i64 {
         return engine.readRequest(handle);
     }
 
@@ -94,23 +95,23 @@ zig HTTP {
         return engine.keepAlive(handle);
     }
 
-    pub fn respond(handle: i64, status: i64, headers: []const u8, body: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn respond(handle: i64, status: i64, headers: []const u8, body: []const u8) @"DoxaError_error.Err"!void {
         return engine.respond(handle, status, headers, body);
     }
 
-    pub fn upgradeWebSocket(handle: i64) @"DoxaError_zerr.ZigError"!void {
+    pub fn upgradeWebSocket(handle: i64) @"DoxaError_error.Err"!void {
         return engine.upgradeWebSocket(handle);
     }
 
-    pub fn close(handle: i64) @"DoxaError_zerr.ZigError"!void {
+    pub fn close(handle: i64) @"DoxaError_error.Err"!void {
         return engine.close(handle);
     }
 
-    pub fn wsSend(handle: i64, op: i64, data: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn wsSend(handle: i64, op: i64, data: []const u8) @"DoxaError_error.Err"!void {
         return engine.wsSend(handle, op, data);
     }
 
-    pub fn wsNext(handle: i64) @"DoxaError_zerr.ZigError"!i64 {
+    pub fn wsNext(handle: i64) @"DoxaError_error.Err"!i64 {
         return engine.wsNext(handle);
     }
 
@@ -125,17 +126,21 @@ zig HTTP {
     pub fn wsPending(handle: i64) i64 {
         return engine.wsPending(handle);
     }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
 }
 
 ## Stream `url`'s body into the file `destination` and return the response
    status. A non-2xx status is the server's answer, not a failure: its body is
    written like any other. ##
-public function downloadUrl(url :: string, destination :: string) returns int | zerr.ZigError {
+public function downloadUrl(url :: string, destination :: string) returns int | error.Err {
     return HTTP.downloadUrl(url, destination)
 }
 
 ## `downloadUrl` into the file `url` names, in the working directory. ##
-public function download(url :: string) returns int | zerr.ZigError {
+public function download(url :: string) returns int | error.Err {
     return HTTP.download(url)
 }
 
@@ -146,7 +151,7 @@ public struct Response {
 
     ## Perform one request. The error arm means no response arrived; a non-2xx
        status is still a `Response`. ##
-    public function send(verb :: string, url :: string, req :: Request) returns Response | zerr.ZigError {
+    public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
             header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
@@ -182,15 +187,15 @@ public struct Response {
     }
 }
 
-public function listen(port :: int) returns int | zerr.ZigError {
+public function listen(port :: int) returns int | error.Err {
     return HTTP.listen(port)
 }
 
-public function localAddr(handle :: int) returns int | zerr.ZigError {
+public function localAddr(handle :: int) returns int | error.Err {
     return HTTP.localAddr(handle)
 }
 
-public function accept(handle :: int) returns int | zerr.ZigError {
+public function accept(handle :: int) returns int | error.Err {
     return HTTP.accept(handle)
 }
 
@@ -243,8 +248,8 @@ public struct ServerRequest {
    next `Readable` event), and a negative status once the connection has ended.
    A request only appears here complete and valid: a malformed or oversized one
    is answered by the library and the connection reports `Closed`. An unknown
-   handle is `ZigError.InvalidHandle`. ##
-public function readRequest(connection :: int) returns int | zerr.ZigError {
+   handle is `InvalidInput`, `InvalidHandle`. ##
+public function readRequest(connection :: int) returns int | error.Err {
     return HTTP.readRequest(connection)
 }
 
@@ -294,26 +299,26 @@ function wsOpFromCode(code :: int) returns WsOp {
 ## Accept the pending request's upgrade to a WebSocket (RFC 6455). Call after
    `readRequest`. The handshake is written in the background; `wsSend` may be
    called at once and its frames follow the handshake. ##
-public function upgradeWebSocket(connection :: int) returns nothing | zerr.ZigError {
+public function upgradeWebSocket(connection :: int) returns nothing | error.Err {
     return HTTP.upgradeWebSocket(connection)
 }
 
 ## Queue one WebSocket frame with `data` as its payload. Returns at once: a
    peer that is slow to read never blocks the caller. A peer that falls further
    behind than `Limit.OutboundBytes` is closed with `CloseReason.SlowConsumer`
-   and the call returns `ZigError.WriteFailed`. A connection that has ended is
-   `ZigError.Closed`. ##
-public function wsSend(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError {
+   and the call is `Other`, `WriteFailed`. A connection that has ended is
+   `Closed`. ##
+public function wsSend(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err {
     return HTTP.wsSend(connection, wsOpCode(op), data)
 }
 
 ## Take the connection's next message. Returns `1` when one is ready (read it
    with `wsMessage`), `0` when none is waiting (retry on the next `Readable`
    event), and `2` once the peer has closed. A message the peer broke (the
-   protocol or a size limit) is `ZigError.ProtocolError`. Messages arrive
+   protocol or a size limit) is `Other`, `ProtocolError`. Messages arrive
    whole: fragments are reassembled and text is validated before they are
    surfaced. ##
-public function wsNext(connection :: int) returns int | zerr.ZigError {
+public function wsNext(connection :: int) returns int | error.Err {
     return HTTP.wsNext(connection)
 }
 
@@ -365,8 +370,8 @@ public struct Event {
    (0 does not wait, negative waits indefinitely) and returns every event that
    is ready. Connections are read in the background whether or not the program
    is polling; `poll` only collects what is finished. An unknown listener is
-   `ZigError.InvalidHandle`. ##
-public function poll(listener :: int, timeout_ms :: int) returns Event[] | zerr.ZigError {
+   `InvalidInput`, `InvalidHandle`. ##
+public function poll(listener :: int, timeout_ms :: int) returns Event[] | error.Err {
     const polled is HTTP.poll(listener, timeout_ms) as Polled else {
         return polled
     }
@@ -463,9 +468,9 @@ public enum Limit {
 }
 
 ## Set one limit for connections opened from now on. A negative value is
-   `ZigError.Overflow`: no size or deadline is below zero. `Limit`'s order is
-   the engine's `LimitKey`. ##
-public function setLimit(which :: Limit, value :: int) returns nothing | zerr.ZigError {
+   `InvalidInput`, `Overflow`: no size or deadline is below zero. `Limit`'s
+   order is the engine's `LimitKey`. ##
+public function setLimit(which :: Limit, value :: int) returns nothing | error.Err {
     return HTTP.setLimit(which, value)
 }
 
@@ -544,14 +549,14 @@ public struct Router {
 }
 
 ## Answer the pending request. With no request waiting, or one already
-   answered, the call is `ZigError.NotOpenForWriting`; a status that is not
+   answered, the call is `Other`, `NotOpenForWriting`; a status that is not
    three digits, or a header line that could break framing, is
-   `ZigError.HttpHeadersInvalid`. ##
-public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | zerr.ZigError {
+   `InvalidInput`, `HttpHeadersInvalid`. ##
+public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | error.Err {
     return HTTP.respond(connection, status, headers, body)
 }
 
-public function close(handle :: int) returns nothing | zerr.ZigError {
+public function close(handle :: int) returns nothing | error.Err {
     return HTTP.close(handle)
 }
 
@@ -571,35 +576,35 @@ public struct Request {
     }
 }
 
-public function get(url :: string) returns Response | zerr.ZigError {
+public function get(url :: string) returns Response | error.Err {
     var req is Request.new()
     return Response.send("GET", url, req)
 }
 
-public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | zerr.ZigError {
+public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | error.Err {
     var req is Request.new()
     req.timeout_ms is timeout_ms
     return Response.send("GET", url, req)
 }
 
-public function post(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function post(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("POST", url, req)
 }
 
-public function put(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function put(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("PUT", url, req)
 }
 
-public function delete(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function delete(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("DELETE", url, req)
 }
 
-public function head(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function head(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("HEAD", url, req)
 }
 
 ## The body of a GET, whatever its status. ##
-public function getText(url :: string) returns string | zerr.ZigError {
+public function getText(url :: string) returns string | error.Err {
     const response is get(url)
     response as Response then return response.body()
     else return response
@@ -624,7 +629,7 @@ public function wsAccept(connection :: int) returns tetra {
     }
     if status != 1 then return false
     const upgraded is upgradeWebSocket(connection)
-    upgraded as zerr.ZigError then {} else return true
+    upgraded as error.Err then {} else return true
     respond(connection, 426, "Upgrade: websocket\u{d}\u{a}Sec-WebSocket-Version: 13", "")
     return false
 }
@@ -632,7 +637,7 @@ public function wsAccept(connection :: int) returns tetra {
 ## The next complete message, `nothing` when none is buffered yet or the peer
    closed, or an error on a protocol/transport failure. Fragmented messages are
    reassembled before they are surfaced. ##
-public function wsRead(connection :: int) returns Message | nothing | zerr.ZigError {
+public function wsRead(connection :: int) returns Message | nothing | error.Err {
     const status is wsNext(connection) as int else {
         return status
     }
@@ -641,30 +646,35 @@ public function wsRead(connection :: int) returns Message | nothing | zerr.ZigEr
 }
 
 ## Send one frame with an explicit opcode. ##
-public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError {
+public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err {
     return wsSend(connection, op, data)
 }
 
-public function wsText(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsText(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Text, data)
 }
 
-public function wsBinary(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsBinary(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Binary, data)
 }
 
-public function wsPing(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsPing(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Ping, data)
 }
 
-public function wsPong(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsPong(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Pong, data)
 }
 
-## Send a Close frame (empty payload) and drop the connection. ##
-public function wsClose(connection :: int) returns nothing | zerr.ZigError {
-    wsSend(connection, WsOp.Close, "")
-    return close(connection)
+## Send a Close frame (empty payload) and drop the connection. That the peer
+   has already ended it is no failure. ##
+public function wsClose(connection :: int) returns nothing | error.Err {
+    const sent is wsSend(connection, WsOp.Close, "")
+    const closed is close(connection)
+    sent as error.Err then {
+        if sent.kind != error.Kind.Closed then return sent
+    } else {}
+    return closed
 }
 
 ## `text`'s parts between `/`s: `/a/b` is `["", "a", "b"]`. ##
