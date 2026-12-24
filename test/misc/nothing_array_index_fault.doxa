@@ -1,5 +1,5 @@
 entry function main() {
     var xs :: nothing[] is [nothing, nothing]
     @remove(xs, 0)
-    @print(xs[1])
+    @print("{xs[1]}")
 }
