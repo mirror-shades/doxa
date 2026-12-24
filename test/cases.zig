@@ -1995,7 +1995,7 @@ const shared_cases = [_]Case{
         .path = "./test/misc/nothing_array_index_fault.doxa",
         .mode = .terminate,
         .expect_code = 1,
-        .expect_stderr = "Index out of bounds at nothing_array_index_fault.doxa:4:12: index 1, length 1",
+        .expect_stderr = "Index out of bounds at nothing_array_index_fault.doxa:4:14: index 1, length 1",
     },
     .{
         .name = "a compound assign whose right operand shrinks the array faults",
