@@ -76,6 +76,26 @@ test "inline zig: accepts multiline signatures" {
     try testing.expectEqual(ast.Type.Float, sigs[0].param_types[1].base);
 }
 
+test "inline zig: finds a top-level function by name" {
+    const Search = struct {
+        fn expectAt(source: []const u8, before: []const u8) !void {
+            const at = (try inline_zig.functionOffset(testing.allocator, source, "kindOf")).?;
+            try testing.expect(std.mem.endsWith(u8, source[0..at], before));
+            try testing.expect(std.mem.startsWith(u8, source[at..], "kindOf"));
+        }
+
+        fn expectNone(source: []const u8) !void {
+            try testing.expectEqual(null, try inline_zig.functionOffset(testing.allocator, source, "kindOf"));
+        }
+    };
+    try Search.expectAt("fn kindOf(err: anyerror) error{A} { return error.A; }", "fn ");
+    try Search.expectAt("inline fn @\"kindOf\"(err: anyerror) error{A} { return error.A; }", "fn @\"");
+    try Search.expectAt("// fn kindOf(first)\nfn other() error{A}!void {}\n fn kindOf() void {}", "\n fn ");
+    try Search.expectNone("fn kindOfFile() void {}");
+    try Search.expectNone("const kindOf = @import(\"kind.zig\"); fn f(kindOf: *const fn () void) void {}");
+    try Search.expectNone("fn f() void { const S = struct { fn kindOf() void {} }; S.kindOf(); }");
+}
+
 test "inline zig: rejects non-import const at top level" {
     const src = "const x = 123;";
     try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false, null));

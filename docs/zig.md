@@ -45,8 +45,9 @@ zig Calc {
 - The imported file is plain Zig: any top-level declarations, its own state,
   and imports of further files beside it. It is not a Doxa module and names no
   Doxa type; the block is its Doxa surface. So an engine can keep its own Zig
-  error sets, and the block's `DoxaError_<path>` set checks, by name, that
-  every error it passes on is a variant of the Doxa enum.
+  error sets. When the block's `DoxaError_<path>` names an enum, Zig checks, by
+  name, that every error passed on is one of its variants; when it names a
+  struct, any error passes (see [Error model](#error-model)).
 - Each imported file is compiled as a Zig module of the name the block spells,
   read in place. Its content, and that of every file it imports in turn, keys
   the block's object, so an edit to any of them rebuilds it.
@@ -81,7 +82,7 @@ directly with `module ... from` stays limited to the rules below.
 - Doxa `enum` <-> Zig `DoxaEnum_<name>` (an injected alias for `i64`; the value is the variant's discriminant)
 - Doxa `enum[]` <-> Zig `[]const DoxaEnum_<name>`
 - Doxa `struct` <-> Zig `DoxaStruct_<name>` (see [Structs](#structs))
-- Doxa `T | <enum>` <- Zig `DoxaError_<name>!T`, as a result only (see [Error model](#error-model))
+- Doxa `T | <enum>` or `T | <struct>` <- Zig `DoxaError_<name>!T`, as a result only (see [Error model](#error-model))
 
 Arrays of scalars, strings, and enums cross in both directions at any depth; the
 `[]const` element slices a Zig function receives are borrowed for the call. A
@@ -128,7 +129,7 @@ For a Doxa-visible `fn f`, the generator emits:
 
 ```zig
 pub fn __doxa_native__f(a0: T0, …) callconv(.c) R { … }
-// or, when f returns a string or an array (see "The caller's arena"):
+// or, when f returns a string, an array or a struct (see "The caller's arena"):
 pub fn __doxa_native__f(__doxa_scope: *Scope, a0: T0, …) callconv(.c) R { … }
 comptime { @export(&__doxa_native__f, .{ .name = "<link name of f>" }); }
 ```
@@ -153,14 +154,15 @@ decoding, and no status code.
 
 ### The caller's arena
 
-A function whose result is a heap value — a `string` or an array, including
-the payload of a fallible return — builds it in the caller's arena, which the
-caller passes as a hidden first argument, `__doxa_scope: *Scope`, before the
-declared parameters. Every other function takes no hidden argument. The rule
-is one predicate (`takesArena` in `src/inline_zig/compiler.zig`) that the
-wrapper generator and the LLVM backend both read. The arena is the call
-site's innermost open scope, the same arena a Doxa function's result would
-live in; the wrapper never names a scope the caller did not hand it.
+A function whose result is a heap value — a `string`, an array or a struct,
+including the payload or the error of a fallible return — builds it in the
+caller's arena, which the caller passes as a hidden first argument,
+`__doxa_scope: *Scope`, before the declared parameters. Every other function
+takes no hidden argument. The rule is one predicate (`takesArena` in
+`src/inline_zig/compiler.zig`) that the wrapper generator and the LLVM backend
+both read. The arena is the call site's innermost open scope, the same arena a
+Doxa function's result would live in; the wrapper never names a scope the
+caller did not hand it.
 
 ### Passing rules (fixed 64-bit lengths)
 
@@ -268,12 +270,63 @@ zig Proc {
 ### Error model
 
 A Zig function can fail into Doxa by returning `DoxaError_<path>!T`, where
-`<path>` names a Doxa enum as for `DoxaEnum_`. The wrapper declares a Zig error
-set of that name holding the enum's variants, so the body returns
-`error.<Variant>`. Doxa sees `T | <enum>`, the error as the enum variant of the
-same name, and narrows it with `as` or `match` like any union. `T` may be
-`void` (`nothing`), any scalar, `string`, an array, a `DoxaStruct_`, or a
-`DoxaEnum_` other than the error itself. On failure nothing of `T` is built.
+`<path>` names a Doxa enum or struct as for `DoxaEnum_`. Doxa sees `T | <enum>`
+or `T | <struct>`, and narrows it with `as` or `match` like any union. `T` may
+be `void` (`nothing`), any scalar, `string`, an array, a `DoxaStruct_`, or a
+`DoxaEnum_`, but not the error's own type. On failure nothing of `T` is built.
+
+**An enum** is a closed set. The wrapper declares a Zig error set of that name
+holding the enum's variants, so the body returns `error.<Variant>`, Zig refuses
+any other error, and Doxa sees the variant of the same name.
+
+**A struct** takes any error. Its fields must be an enum and then a `string`,
+whatever their names, and all public unless the file declaring the block
+declares the struct. The string is the Zig error's name, and the block's
+`kindOf` picks the enum's variant by returning an error of that name:
+
+```doxa
+enum Kind { Other, NotFound, Denied }
+
+struct Failure {
+    public kind :: Kind,
+    public name :: string,
+}
+
+zig Files {
+    const std = @import("std");
+
+    fn kindOf(err: anyerror) error{ Other, NotFound, Denied } {
+        return switch (err) {
+            error.FileNotFound => error.NotFound,
+            error.AccessDenied, error.PermissionDenied => error.Denied,
+            else => error.Other,
+        };
+    }
+
+    pub fn remove(path: []const u8) DoxaError_Failure!void {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        try std.Io.Dir.cwd().deleteFile(io, path);
+    }
+}
+
+const removed is Files.remove("old.txt")
+removed as Failure then {
+    @print("not removed: {removed.kind} {removed.name}\n")
+} else {
+    @print("removed\n")
+}
+```
+
+- `kindOf` is a private function of the block, taking an `anyerror`. Zig checks
+  that every error it can return names a variant, so a misspelled one is an
+  error at `kindOf` (`E7015`). Neither the order nor the number of the variants
+  is repeated in Zig.
+- Without a `kindOf`, the variant is the one of the error's own name, or the
+  enum's first when it has none of that name.
+- A block has one `kindOf`, so the error structs its functions name share it.
+- The body may return any error, so Zig cannot refuse a misspelled
+  `error.<Name>` there: it crosses under the name as written.
+- The struct is built in the caller's arena, on failure only.
 
 No other error crosses: a Zig function that cannot fail returns its value, and
 one that panics ends the program. Unions, groups, and functions do not cross

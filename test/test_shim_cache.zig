@@ -1,10 +1,11 @@
 //! An inline-Zig shim object is keyed by the wrapper the compiler generates,
 //! not by the `zig` block's source alone (`plan/inline-zig-structs.md`, step
 //! 1). The wrapper also carries what the program's Doxa declarations fix: here
-//! an error set's variant order, which maps each Zig error to its discriminant.
-//! Reordering the enum leaves the block unchanged, so a key over the block
-//! alone served the old object, which then reported the wrong variant. Drives
-//! the installed binary, so it runs with the program suites (`suites.zig`).
+//! an error set's variant order, which maps each Zig error to its discriminant,
+//! whether the error crosses as the enum or as a struct holding it. Reordering
+//! the enum leaves the block unchanged, so a key over the block alone served
+//! the old object, which then reported the wrong variant. Drives the installed
+//! binary, so it runs with the program suites (`suites.zig`).
 
 const std = @import("std");
 const testing = std.testing;
@@ -13,9 +14,19 @@ const harness = @import("harness.zig");
 
 fn source(comptime variants: []const u8) []const u8 {
     return "enum Fail { " ++ variants ++ " }\n" ++
+        \\struct Err {
+        \\    public kind :: Fail,
+        \\    public name :: string,
+        \\}
         \\zig Z {
         \\    pub fn pick() DoxaError_Fail!i64 {
         \\        return error.Second;
+        \\    }
+        \\    fn kindOf(_: anyerror) error{ Second, First } {
+        \\        return error.Second;
+        \\    }
+        \\    pub fn keep() DoxaError_Err!i64 {
+        \\        return error.Unlisted;
         \\    }
         \\}
         \\match Z.pick() {
@@ -23,6 +34,7 @@ fn source(comptime variants: []const u8) []const u8 {
         \\    Fail.Second then @print("Second\n"),
         \\    else @print("ok\n"),
         \\}
+        \\@print("{Z.keep()}\n")
         \\
     ;
 }
@@ -58,7 +70,7 @@ test "shim cache: reordering an error set's enum builds a new shim" {
             std.debug.print("doxa run failed ({any}):\n{s}\n", .{ capture.end, capture.stderr });
             return error.ProbeFailed;
         }
-        try testing.expectEqualStrings("Second\n", capture.stdout);
+        try testing.expectEqualStrings("Second\n{ kind: .Second, name: \"Unlisted\" }\n", capture.stdout);
     }
 }
 

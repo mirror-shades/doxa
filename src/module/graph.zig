@@ -406,14 +406,17 @@ pub const ZigStructField = struct {
     type_info: ast.TypeInfo,
 };
 
-/// A fallible return's error set, resolved: the enum path exactly as written
-/// after `DoxaError_` (which names the generated Zig error set), the resolved
-/// enum identity (which lets each signature find its own set), and the enum's
+/// A fallible return's error set, resolved: the path exactly as written after
+/// `DoxaError_` (which names the generated Zig error set), the identity of the
+/// type it names (which lets each signature find its own set), and the enum's
 /// variant names in declaration order (which is the discriminant).
 pub const ZigErrorSet = struct {
     path: []const u8,
     ref: ast.TypeRef,
     variants: []const []const u8,
+    /// `path` names a struct of an enum, whose `variants` these are, and a
+    /// `string`: the body may return any error, and the string keeps its name.
+    keeps_name: bool = false,
 };
 
 pub const ModuleRecord = struct {

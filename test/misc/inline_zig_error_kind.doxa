@@ -1,0 +1,22 @@
+enum Kind { Other, NotFound }
+
+struct Err {
+    public kind :: Kind,
+    public name :: string,
+}
+
+# `kindOf` names a variant the enum does not have. The wrapper finds that where
+# it calls the function, and it is reported at the function.
+zig Files {
+    fn kindOf(err: anyerror) error{ Other, NotFuond } {
+        return if (err == error.FileNotFound) error.NotFuond else error.Other;
+    }
+
+    pub fn open() DoxaError_Err!i64 {
+        return error.FileNotFound;
+    }
+}
+
+entry function main() {
+    @print("{Files.open()}\n")
+}

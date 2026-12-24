@@ -1387,6 +1387,35 @@ const shared_cases = [_]Case{
         .pipelines = memory_pipelines,
     },
     .{
+        .name = "inline zig: an error that is a struct keeps any Zig error's name",
+        .path = "./test/misc/inline_zig_error_structs.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "done nothing { kind: .NotFound, name: \"FileNotFound\" }" },
+            .{ .value = "count 7 { kind: .NotFound, name: \"FileNotFound\" } { kind: .Denied, name: \"PermissionDenied\" } { kind: .Other, name: \"InventedHere\" }" },
+            .{ .value = "ratio 2.5 { kind: .Denied, name: \"PermissionDenied\" }" },
+            .{ .value = "octet 0x07 { kind: .Denied, name: \"PermissionDenied\" }" },
+            .{ .value = "holds true { kind: .Denied, name: \"PermissionDenied\" }" },
+            .{ .value = "level Level.High { kind: .Denied, name: \"PermissionDenied\" }" },
+            .{ .value = "text FileNotFound { kind: .NotFound, name: \"FileNotFound\" }" },
+            .{ .value = "blank []" },
+            .{ .value = "names [\"a\", \"b\"] { kind: .Other, name: \"InventedHere\" }" },
+            .{ .value = "grid [[1, 2], [3]] { kind: .Other, name: \"InventedHere\" }" },
+            .{ .value = "point { x: 1, y: 2 } { kind: .Other, name: \"InventedHere\" }" },
+            .{ .value = "page { title: \"t\", lines: [\"l1\", \"l2\"], corner: { x: 3, y: 4 } } { kind: .Other, name: \"InventedHere\" }" },
+            .{ .value = "never { kind: .Other, name: \"NoParameters\" }" },
+            .{ .value = "plain 5 { kind: .NotFound, name: \"NotFound\" } { kind: .Other, name: \"NotDir\" }" },
+            .{ .value = "after .Other InventedHere" },
+            .{ .value = "kept FileNotFound" },
+            .{ .value = "after .Other InventedHere" },
+            .{ .value = "kept .NotFound FileNotFound" },
+            .{ .value = "after .Other InventedHere" },
+            .{ .value = "kept .Denied PermissionDenied" },
+        },
+        // The error is built in the caller's arena and outlives the call:
+        // memcheck poisons every arena reclaimed under it.
+        .pipelines = memory_pipelines,
+    },
+    .{
         .name = "inline zig: DoxaStruct_ must name a struct",
         .path = "./test/syntax/inline_zig_struct_names_enum_error.doxa",
         .mode = .reject,
@@ -1415,6 +1444,13 @@ const shared_cases = [_]Case{
         .expect_stderr = "inline zig 'Z.peek': field 'hidden' of struct 'Sealed' is private to another file, so it cannot cross the boundary",
     },
     .{
+        .name = "inline zig: an error's struct from another file crosses only with public fields",
+        .path = "./test/misc/inline_zig_error_struct_private_error.doxa",
+        .mode = .reject,
+        .expect_error = "E8002",
+        .expect_stderr = "inline zig 'Z.open': field 'name' of struct 'Sealed' is private to another file, so it cannot cross the boundary",
+    },
+    .{
         .name = "inline zig: a block imports a .zig file beside it, which imports another",
         .path = "./test/misc/inline_zig_import.doxa",
         .expected_print = &[_]print_result{
@@ -1441,6 +1477,13 @@ const shared_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E7015",
         .expect_stderr = "inline_zig_error_name.doxa:7:34: expected type",
+    },
+    .{
+        .name = "inline zig: a variant `kindOf` misspells is reported at its .doxa line",
+        .path = "./test/misc/inline_zig_error_kind.doxa",
+        .mode = .reject,
+        .expect_error = "E7015",
+        .expect_stderr = "inline_zig_error_kind.doxa:11:8: expected type 'error{NotFound,Other}', found 'error{NotFuond,Other}'",
     },
     .{
         .name = "inline zig: a Zig syntax error is reported at its .doxa line",
@@ -2715,7 +2758,21 @@ const rejected_cases = [_]Case{
         .path = "./test/syntax/zig_error_names_struct_error.doxa",
         .mode = .reject,
         .expect_error = "E8002",
-        .expect_stderr = "zig_error_names_struct_error.doxa:3:1: inline zig 'Z.f': `DoxaError_S` names a struct, not an enum",
+        .expect_stderr = "zig_error_names_struct_error.doxa:3:1: inline zig 'Z.f': `DoxaError_S` names a struct, whose fields must be an enum and then a `string`",
+    },
+    .{
+        .name = "inline zig is refused: error struct's enum is empty",
+        .path = "./test/syntax/zig_error_struct_empty_enum_error.doxa",
+        .mode = .reject,
+        .expect_error = "E8002",
+        .expect_stderr = "zig_error_struct_empty_enum_error.doxa:6:1: inline zig 'Z.f': enum 'Kind' of struct 'Err' has no variant for an error to take",
+    },
+    .{
+        .name = "inline zig is refused: error struct is payload",
+        .path = "./test/syntax/zig_error_struct_is_payload_error.doxa",
+        .mode = .reject,
+        .expect_error = "E8002",
+        .expect_stderr = "zig_error_struct_is_payload_error.doxa:6:1: inline zig 'Z.f': its result and its error are both struct 'Err'",
     },
     .{
         .name = "inline zig is refused: error is payload",
