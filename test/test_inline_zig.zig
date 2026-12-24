@@ -386,10 +386,12 @@ test "inline zig: only the zig units a program reaches are compiled" {
     try testing.expect(graph_store.findStable("pkg//std/http/http.zig") == null);
 
     // Reaching into `std.http` loads it. Its `zig HTTP` block imports the
-    // engine, which is a build input of the block, never a module of its own.
+    // engine and the table of error kinds, which are build inputs of the block,
+    // never modules of their own.
     _ = try loader.ensureDeclarations(http);
     try testing.expect(graph_store.findStable("pkg//std/http/http.zig") == null);
-    const block = graph_store.findStable("pkg//std/http/http.doxa//zig/HTTP").?;
-    try testing.expectEqual(@as(usize, 1), block.zig.?.imports.len);
-    try testing.expectEqualStrings("http.zig", block.zig.?.imports[0].spelling);
+    const imports = graph_store.findStable("pkg//std/http/http.doxa//zig/HTTP").?.zig.?.imports;
+    try testing.expectEqual(@as(usize, 2), imports.len);
+    try testing.expectEqualStrings("../error.zig", imports[0].spelling);
+    try testing.expectEqualStrings("http.zig", imports[1].spelling);
 }

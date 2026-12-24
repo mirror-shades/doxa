@@ -13,14 +13,14 @@ exists), and a collapsible copy of the full source declaration.
 ### `print`
 
 ```doxa
-public function print(text :: string) returns nothing | zerr.ZigError
+public function print(text :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function print(text :: string) returns nothing | zerr.ZigError {
+public function print(text :: string) returns nothing | error.Err {
     return IO.print(text)
 }
 ```
@@ -30,14 +30,14 @@ public function print(text :: string) returns nothing | zerr.ZigError {
 ### `println`
 
 ```doxa
-public function println(text :: string) returns nothing | zerr.ZigError
+public function println(text :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function println(text :: string) returns nothing | zerr.ZigError {
+public function println(text :: string) returns nothing | error.Err {
     return IO.println(text)
 }
 ```
@@ -47,14 +47,14 @@ public function println(text :: string) returns nothing | zerr.ZigError {
 ### `eprint`
 
 ```doxa
-public function eprint(text :: string) returns nothing | zerr.ZigError
+public function eprint(text :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function eprint(text :: string) returns nothing | zerr.ZigError {
+public function eprint(text :: string) returns nothing | error.Err {
     return IO.eprint(text)
 }
 ```
@@ -64,14 +64,14 @@ public function eprint(text :: string) returns nothing | zerr.ZigError {
 ### `eprintln`
 
 ```doxa
-public function eprintln(text :: string) returns nothing | zerr.ZigError
+public function eprintln(text :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function eprintln(text :: string) returns nothing | zerr.ZigError {
+public function eprintln(text :: string) returns nothing | error.Err {
     return IO.eprintln(text)
 }
 ```
@@ -81,7 +81,7 @@ public function eprintln(text :: string) returns nothing | zerr.ZigError {
 ### `input`
 
 ```doxa
-public function input() returns string | nothing | zerr.ZigError
+public function input() returns string | nothing | error.Err
 ```
 
 The next line of standard input, without its line ending, or `nothing` at
@@ -91,7 +91,7 @@ the end of input.
 <summary>Source</summary>
 
 ```doxa
-public function input() returns string | nothing | zerr.ZigError {
+public function input() returns string | nothing | error.Err {
     const line is IO.input() as Line else {
         return line
     }
@@ -105,7 +105,7 @@ public function input() returns string | nothing | zerr.ZigError {
 ### `inputByte`
 
 ```doxa
-public function inputByte() returns byte | nothing | zerr.ZigError
+public function inputByte() returns byte | nothing | error.Err
 ```
 
 The next byte of standard input, or `nothing` at the end of input.
@@ -114,7 +114,7 @@ The next byte of standard input, or `nothing` at the end of input.
 <summary>Source</summary>
 
 ```doxa
-public function inputByte() returns byte | nothing | zerr.ZigError {
+public function inputByte() returns byte | nothing | error.Err {
     const value is IO.inputByte() as int else {
         return value
     }
@@ -128,7 +128,7 @@ public function inputByte() returns byte | nothing | zerr.ZigError {
 ### `inputPrompt`
 
 ```doxa
-public function inputPrompt(prompt :: string) returns string | nothing | zerr.ZigError
+public function inputPrompt(prompt :: string) returns string | nothing | error.Err
 ```
 
 `print(prompt)`, then `input()`.
@@ -137,9 +137,9 @@ public function inputPrompt(prompt :: string) returns string | nothing | zerr.Zi
 <summary>Source</summary>
 
 ```doxa
-public function inputPrompt(prompt :: string) returns string | nothing | zerr.ZigError {
+public function inputPrompt(prompt :: string) returns string | nothing | error.Err {
     const printed is print(prompt)
-    printed as zerr.ZigError then return printed else {}
+    printed as error.Err then return printed else {}
     return input()
 }
 ```
@@ -240,7 +240,7 @@ public struct Run {
 ### `exec`
 
 ```doxa
-public function exec(command :: string) returns Term | zerr.ZigError
+public function exec(command :: string) returns Term | error.Err
 ```
 
 Run `command` through the system shell (`sh -c`, or `cmd /c` on Windows).
@@ -250,7 +250,7 @@ The child shares this process's stdout and stderr.
 <summary>Source</summary>
 
 ```doxa
-public function exec(command :: string) returns Term | zerr.ZigError {
+public function exec(command :: string) returns Term | error.Err {
     return Process.exec(command)
 }
 ```
@@ -260,7 +260,7 @@ public function exec(command :: string) returns Term | zerr.ZigError {
 ### `execArgs`
 
 ```doxa
-public function execArgs(program :: string, arguments :: string[]) returns Term | zerr.ZigError
+public function execArgs(program :: string, arguments :: string[]) returns Term | error.Err
 ```
 
 Run `program` with `arguments`, no shell. The child shares this process's
@@ -270,7 +270,7 @@ stdout and stderr.
 <summary>Source</summary>
 
 ```doxa
-public function execArgs(program :: string, arguments :: string[]) returns Term | zerr.ZigError {
+public function execArgs(program :: string, arguments :: string[]) returns Term | error.Err {
     return Process.execArgs(program, arguments, [], [])
 }
 ```
@@ -280,7 +280,7 @@ public function execArgs(program :: string, arguments :: string[]) returns Term 
 ### `execArgsEnv`
 
 ```doxa
-public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | zerr.ZigError
+public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | error.Err
 ```
 
 `execArgs` with `env_keys[i]` set to `env_values[i]` in the child's
@@ -290,7 +290,7 @@ environment, over this process's own.
 <summary>Source</summary>
 
 ```doxa
-public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | zerr.ZigError {
+public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | error.Err {
     return Process.execArgs(program, arguments, env_keys, env_values)
 }
 ```
@@ -322,7 +322,7 @@ public function execOk(command :: string) returns tetra {
 ### `execCapture`
 
 ```doxa
-public function execCapture(command :: string) returns Run | zerr.ZigError
+public function execCapture(command :: string) returns Run | error.Err
 ```
 
 Run `command` through the system shell and capture what it writes.
@@ -331,7 +331,7 @@ Run `command` through the system shell and capture what it writes.
 <summary>Source</summary>
 
 ```doxa
-public function execCapture(command :: string) returns Run | zerr.ZigError {
+public function execCapture(command :: string) returns Run | error.Err {
     return Process.capture(command)
 }
 ```
@@ -341,7 +341,7 @@ public function execCapture(command :: string) returns Run | zerr.ZigError {
 ### `execCaptureArgs`
 
 ```doxa
-public function execCaptureArgs(program :: string, arguments :: string[]) returns Run | zerr.ZigError
+public function execCaptureArgs(program :: string, arguments :: string[]) returns Run | error.Err
 ```
 
 Run `program` with `arguments`, no shell, and capture what it writes.
@@ -350,7 +350,7 @@ Run `program` with `arguments`, no shell, and capture what it writes.
 <summary>Source</summary>
 
 ```doxa
-public function execCaptureArgs(program :: string, arguments :: string[]) returns Run | zerr.ZigError {
+public function execCaptureArgs(program :: string, arguments :: string[]) returns Run | error.Err {
     return Process.captureArgs(program, arguments, [], [])
 }
 ```
@@ -360,7 +360,7 @@ public function execCaptureArgs(program :: string, arguments :: string[]) return
 ### `execCaptureEnv`
 
 ```doxa
-public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | zerr.ZigError
+public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | error.Err
 ```
 
 `execCaptureArgs` with `env_keys[i]` set to `env_values[i]` in the child's
@@ -370,7 +370,7 @@ environment, over this process's own.
 <summary>Source</summary>
 
 ```doxa
-public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | zerr.ZigError {
+public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | error.Err {
     return Process.captureArgs(program, arguments, env_keys, env_values)
 }
 ```
@@ -458,14 +458,14 @@ public function exit(code :: int) {
 ### `cwd`
 
 ```doxa
-public function cwd() returns string | zerr.ZigError
+public function cwd() returns string | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function cwd() returns string | zerr.ZigError {
+public function cwd() returns string | error.Err {
     return Process.cwd()
 }
 ```
@@ -499,14 +499,14 @@ public function getenv(name :: string) returns string | nothing {
 ### `makeDir`
 
 ```doxa
-public function makeDir(path :: string) returns nothing | zerr.ZigError
+public function makeDir(path :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function makeDir(path :: string) returns nothing | zerr.ZigError {
+public function makeDir(path :: string) returns nothing | error.Err {
     return File.makeDir(path)
 }
 ```
@@ -516,14 +516,14 @@ public function makeDir(path :: string) returns nothing | zerr.ZigError {
 ### `makePath`
 
 ```doxa
-public function makePath(path :: string) returns nothing | zerr.ZigError
+public function makePath(path :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function makePath(path :: string) returns nothing | zerr.ZigError {
+public function makePath(path :: string) returns nothing | error.Err {
     return File.makePath(path)
 }
 ```
@@ -533,14 +533,14 @@ public function makePath(path :: string) returns nothing | zerr.ZigError {
 ### `copyFile`
 
 ```doxa
-public function copyFile(source :: string, destination :: string) returns nothing | zerr.ZigError
+public function copyFile(source :: string, destination :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function copyFile(source :: string, destination :: string) returns nothing | zerr.ZigError {
+public function copyFile(source :: string, destination :: string) returns nothing | error.Err {
     return File.copyFile(source, destination)
 }
 ```
@@ -550,14 +550,14 @@ public function copyFile(source :: string, destination :: string) returns nothin
 ### `delete`
 
 ```doxa
-public function delete(path :: string, recursive :: tetra) returns nothing | zerr.ZigError
+public function delete(path :: string, recursive :: tetra) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function delete(path :: string, recursive :: tetra) returns nothing | zerr.ZigError {
+public function delete(path :: string, recursive :: tetra) returns nothing | error.Err {
     return File.delete(path, recursive)
 }
 ```
@@ -567,14 +567,14 @@ public function delete(path :: string, recursive :: tetra) returns nothing | zer
 ### `copyDir`
 
 ```doxa
-public function copyDir(source :: string, destination :: string) returns nothing | zerr.ZigError
+public function copyDir(source :: string, destination :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function copyDir(source :: string, destination :: string) returns nothing | zerr.ZigError {
+public function copyDir(source :: string, destination :: string) returns nothing | error.Err {
     return File.copyDir(source, destination)
 }
 ```
@@ -584,14 +584,14 @@ public function copyDir(source :: string, destination :: string) returns nothing
 ### `unzipFile`
 
 ```doxa
-public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | zerr.ZigError
+public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | zerr.ZigError {
+public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | error.Err {
     return File.unzipFile(zip_path, unzip_path)
 }
 ```
@@ -618,14 +618,14 @@ public function isDir(path :: string) returns tetra {
 ### `renameDir`
 
 ```doxa
-public function renameDir(old_folder :: string, new_folder :: string) returns nothing | zerr.ZigError
+public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function renameDir(old_folder :: string, new_folder :: string) returns nothing | zerr.ZigError {
+public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err {
     return File.rename(old_folder, new_folder)
 }
 ```
@@ -635,14 +635,14 @@ public function renameDir(old_folder :: string, new_folder :: string) returns no
 ### `rename`
 
 ```doxa
-public function rename(old_path :: string, new_path :: string) returns nothing | zerr.ZigError
+public function rename(old_path :: string, new_path :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function rename(old_path :: string, new_path :: string) returns nothing | zerr.ZigError {
+public function rename(old_path :: string, new_path :: string) returns nothing | error.Err {
     return File.rename(old_path, new_path)
 }
 ```
@@ -652,14 +652,14 @@ public function rename(old_path :: string, new_path :: string) returns nothing |
 ### `read`
 
 ```doxa
-public function read(path :: string) returns string | zerr.ZigError
+public function read(path :: string) returns string | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function read(path :: string) returns string | zerr.ZigError {
+public function read(path :: string) returns string | error.Err {
     return File.read(path)
 }
 ```
@@ -669,14 +669,14 @@ public function read(path :: string) returns string | zerr.ZigError {
 ### `write`
 
 ```doxa
-public function write(path :: string, content :: string) returns nothing | zerr.ZigError
+public function write(path :: string, content :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function write(path :: string, content :: string) returns nothing | zerr.ZigError {
+public function write(path :: string, content :: string) returns nothing | error.Err {
     return File.write(path, content)
 }
 ```
@@ -686,14 +686,14 @@ public function write(path :: string, content :: string) returns nothing | zerr.
 ### `append`
 
 ```doxa
-public function append(path :: string, content :: string) returns nothing | zerr.ZigError
+public function append(path :: string, content :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function append(path :: string, content :: string) returns nothing | zerr.ZigError {
+public function append(path :: string, content :: string) returns nothing | error.Err {
     return File.append(path, content)
 }
 ```
@@ -737,14 +737,14 @@ public function isFile(path :: string) returns tetra {
 ### `list`
 
 ```doxa
-public function list(path :: string) returns string[] | zerr.ZigError
+public function list(path :: string) returns string[] | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function list(path :: string) returns string[] | zerr.ZigError {
+public function list(path :: string) returns string[] | error.Err {
     return File.list(path)
 }
 ```
@@ -754,14 +754,14 @@ public function list(path :: string) returns string[] | zerr.ZigError {
 ### `touch`
 
 ```doxa
-public function touch(path :: string) returns nothing | zerr.ZigError
+public function touch(path :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function touch(path :: string) returns nothing | zerr.ZigError {
+public function touch(path :: string) returns nothing | error.Err {
     return File.touch(path)
 }
 ```
@@ -773,7 +773,7 @@ public function touch(path :: string) returns nothing | zerr.ZigError {
 ### `downloadUrl`
 
 ```doxa
-public function downloadUrl(url :: string, destination :: string) returns int | zerr.ZigError
+public function downloadUrl(url :: string, destination :: string) returns int | error.Err
 ```
 
 Stream `url`'s body into the file `destination` and return the response
@@ -784,7 +784,7 @@ written like any other.
 <summary>Source</summary>
 
 ```doxa
-public function downloadUrl(url :: string, destination :: string) returns int | zerr.ZigError {
+public function downloadUrl(url :: string, destination :: string) returns int | error.Err {
     return HTTP.downloadUrl(url, destination)
 }
 ```
@@ -794,7 +794,7 @@ public function downloadUrl(url :: string, destination :: string) returns int | 
 ### `download`
 
 ```doxa
-public function download(url :: string) returns int | zerr.ZigError
+public function download(url :: string) returns int | error.Err
 ```
 
 `downloadUrl` into the file `url` names, in the working directory.
@@ -803,7 +803,7 @@ public function download(url :: string) returns int | zerr.ZigError
 <summary>Source</summary>
 
 ```doxa
-public function download(url :: string) returns int | zerr.ZigError {
+public function download(url :: string) returns int | error.Err {
     return HTTP.download(url)
 }
 ```
@@ -827,7 +827,7 @@ public struct Response {
 
     ## Perform one request. The error arm means no response arrived; a non-2xx
        status is still a `Response`. ##
-    public function send(verb :: string, url :: string, req :: Request) returns Response | zerr.ZigError {
+    public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
             header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
@@ -869,7 +869,7 @@ public struct Response {
 #### `Response.send`
 
 ```doxa
-public function send(verb :: string, url :: string, req :: Request) returns Response | zerr.ZigError
+public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err
 ```
 
 Perform one request. The error arm means no response arrived; a non-2xx
@@ -879,7 +879,7 @@ status is still a `Response`.
 <summary>Source</summary>
 
 ```doxa
-public function send(verb :: string, url :: string, req :: Request) returns Response | zerr.ZigError {
+public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
             header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
@@ -972,14 +972,14 @@ public method hasHeader(name :: string) returns tetra {
 ### `listen`
 
 ```doxa
-public function listen(port :: int) returns int | zerr.ZigError
+public function listen(port :: int) returns int | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function listen(port :: int) returns int | zerr.ZigError {
+public function listen(port :: int) returns int | error.Err {
     return HTTP.listen(port)
 }
 ```
@@ -989,14 +989,14 @@ public function listen(port :: int) returns int | zerr.ZigError {
 ### `localAddr`
 
 ```doxa
-public function localAddr(handle :: int) returns int | zerr.ZigError
+public function localAddr(handle :: int) returns int | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function localAddr(handle :: int) returns int | zerr.ZigError {
+public function localAddr(handle :: int) returns int | error.Err {
     return HTTP.localAddr(handle)
 }
 ```
@@ -1006,14 +1006,14 @@ public function localAddr(handle :: int) returns int | zerr.ZigError {
 ### `accept`
 
 ```doxa
-public function accept(handle :: int) returns int | zerr.ZigError
+public function accept(handle :: int) returns int | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function accept(handle :: int) returns int | zerr.ZigError {
+public function accept(handle :: int) returns int | error.Err {
     return HTTP.accept(handle)
 }
 ```
@@ -1183,7 +1183,7 @@ public method hasHeader(name :: string) returns tetra {
 ### `readRequest`
 
 ```doxa
-public function readRequest(connection :: int) returns int | zerr.ZigError
+public function readRequest(connection :: int) returns int | error.Err
 ```
 
 Whether a request is waiting on the connection. Returns `1` when one is
@@ -1191,13 +1191,13 @@ Whether a request is waiting on the connection. Returns `1` when one is
 next `Readable` event), and a negative status once the connection has ended.
 A request only appears here complete and valid: a malformed or oversized one
 is answered by the library and the connection reports `Closed`. An unknown
-handle is `ZigError.InvalidHandle`.
+handle is `InvalidInput`, `InvalidHandle`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function readRequest(connection :: int) returns int | zerr.ZigError {
+public function readRequest(connection :: int) returns int | error.Err {
     return HTTP.readRequest(connection)
 }
 ```
@@ -1289,7 +1289,7 @@ public struct Message {
 ### `upgradeWebSocket`
 
 ```doxa
-public function upgradeWebSocket(connection :: int) returns nothing | zerr.ZigError
+public function upgradeWebSocket(connection :: int) returns nothing | error.Err
 ```
 
 Accept the pending request's upgrade to a WebSocket (RFC 6455). Call after
@@ -1300,7 +1300,7 @@ called at once and its frames follow the handshake.
 <summary>Source</summary>
 
 ```doxa
-public function upgradeWebSocket(connection :: int) returns nothing | zerr.ZigError {
+public function upgradeWebSocket(connection :: int) returns nothing | error.Err {
     return HTTP.upgradeWebSocket(connection)
 }
 ```
@@ -1310,20 +1310,20 @@ public function upgradeWebSocket(connection :: int) returns nothing | zerr.ZigEr
 ### `wsSend`
 
 ```doxa
-public function wsSend(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError
+public function wsSend(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err
 ```
 
 Queue one WebSocket frame with `data` as its payload. Returns at once: a
 peer that is slow to read never blocks the caller. A peer that falls further
 behind than `Limit.OutboundBytes` is closed with `CloseReason.SlowConsumer`
-and the call returns `ZigError.WriteFailed`. A connection that has ended is
-`ZigError.Closed`.
+and the call is `Other`, `WriteFailed`. A connection that has ended is
+`Closed`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function wsSend(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError {
+public function wsSend(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err {
     return HTTP.wsSend(connection, wsOpCode(op), data)
 }
 ```
@@ -1333,13 +1333,13 @@ public function wsSend(connection :: int, op :: WsOp, data :: string) returns no
 ### `wsNext`
 
 ```doxa
-public function wsNext(connection :: int) returns int | zerr.ZigError
+public function wsNext(connection :: int) returns int | error.Err
 ```
 
 Take the connection's next message. Returns `1` when one is ready (read it
 with `wsMessage`), `0` when none is waiting (retry on the next `Readable`
 event), and `2` once the peer has closed. A message the peer broke (the
-protocol or a size limit) is `ZigError.ProtocolError`. Messages arrive
+protocol or a size limit) is `Other`, `ProtocolError`. Messages arrive
 whole: fragments are reassembled and text is validated before they are
 surfaced.
 
@@ -1347,7 +1347,7 @@ surfaced.
 <summary>Source</summary>
 
 ```doxa
-public function wsNext(connection :: int) returns int | zerr.ZigError {
+public function wsNext(connection :: int) returns int | error.Err {
     return HTTP.wsNext(connection)
 }
 ```
@@ -1465,20 +1465,20 @@ public struct Event {
 ### `poll`
 
 ```doxa
-public function poll(listener :: int, timeout_ms :: int) returns Event[] | zerr.ZigError
+public function poll(listener :: int, timeout_ms :: int) returns Event[] | error.Err
 ```
 
 Wait for events on the listener's connections. Blocks up to `timeout_ms`
 (0 does not wait, negative waits indefinitely) and returns every event that
 is ready. Connections are read in the background whether or not the program
 is polling; `poll` only collects what is finished. An unknown listener is
-`ZigError.InvalidHandle`.
+`InvalidInput`, `InvalidHandle`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function poll(listener :: int, timeout_ms :: int) returns Event[] | zerr.ZigError {
+public function poll(listener :: int, timeout_ms :: int) returns Event[] | error.Err {
     const polled is HTTP.poll(listener, timeout_ms) as Polled else {
         return polled
     }
@@ -1603,18 +1603,18 @@ public enum Limit {
 ### `setLimit`
 
 ```doxa
-public function setLimit(which :: Limit, value :: int) returns nothing | zerr.ZigError
+public function setLimit(which :: Limit, value :: int) returns nothing | error.Err
 ```
 
 Set one limit for connections opened from now on. A negative value is
-`ZigError.Overflow`: no size or deadline is below zero. `Limit`'s order is
-the engine's `LimitKey`.
+`InvalidInput`, `Overflow`: no size or deadline is below zero. `Limit`'s
+order is the engine's `LimitKey`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function setLimit(which :: Limit, value :: int) returns nothing | zerr.ZigError {
+public function setLimit(which :: Limit, value :: int) returns nothing | error.Err {
     return HTTP.setLimit(which, value)
 }
 ```
@@ -1852,19 +1852,19 @@ public method find(verb :: string, path :: string) returns Route | nothing {
 ### `respond`
 
 ```doxa
-public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | zerr.ZigError
+public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | error.Err
 ```
 
 Answer the pending request. With no request waiting, or one already
-answered, the call is `ZigError.NotOpenForWriting`; a status that is not
+answered, the call is `Other`, `NotOpenForWriting`; a status that is not
 three digits, or a header line that could break framing, is
-`ZigError.HttpHeadersInvalid`.
+`InvalidInput`, `HttpHeadersInvalid`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | zerr.ZigError {
+public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | error.Err {
     return HTTP.respond(connection, status, headers, body)
 }
 ```
@@ -1874,14 +1874,14 @@ public function respond(connection :: int, status :: int, headers :: string, bod
 ### `close`
 
 ```doxa
-public function close(handle :: int) returns nothing | zerr.ZigError
+public function close(handle :: int) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function close(handle :: int) returns nothing | zerr.ZigError {
+public function close(handle :: int) returns nothing | error.Err {
     return HTTP.close(handle)
 }
 ```
@@ -1942,14 +1942,14 @@ public function new() returns Request {
 ### `get`
 
 ```doxa
-public function get(url :: string) returns Response | zerr.ZigError
+public function get(url :: string) returns Response | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function get(url :: string) returns Response | zerr.ZigError {
+public function get(url :: string) returns Response | error.Err {
     var req is Request.new()
     return Response.send("GET", url, req)
 }
@@ -1960,14 +1960,14 @@ public function get(url :: string) returns Response | zerr.ZigError {
 ### `getWithTimeout`
 
 ```doxa
-public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | zerr.ZigError
+public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | zerr.ZigError {
+public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | error.Err {
     var req is Request.new()
     req.timeout_ms is timeout_ms
     return Response.send("GET", url, req)
@@ -1979,14 +1979,14 @@ public function getWithTimeout(url :: string, timeout_ms :: int) returns Respons
 ### `post`
 
 ```doxa
-public function post(url :: string, ^req :: Request) returns Response | zerr.ZigError
+public function post(url :: string, ^req :: Request) returns Response | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function post(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function post(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("POST", url, req)
 }
 ```
@@ -1996,14 +1996,14 @@ public function post(url :: string, ^req :: Request) returns Response | zerr.Zig
 ### `put`
 
 ```doxa
-public function put(url :: string, ^req :: Request) returns Response | zerr.ZigError
+public function put(url :: string, ^req :: Request) returns Response | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function put(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function put(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("PUT", url, req)
 }
 ```
@@ -2013,14 +2013,14 @@ public function put(url :: string, ^req :: Request) returns Response | zerr.ZigE
 ### `delete`
 
 ```doxa
-public function delete(url :: string, ^req :: Request) returns Response | zerr.ZigError
+public function delete(url :: string, ^req :: Request) returns Response | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function delete(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function delete(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("DELETE", url, req)
 }
 ```
@@ -2030,14 +2030,14 @@ public function delete(url :: string, ^req :: Request) returns Response | zerr.Z
 ### `head`
 
 ```doxa
-public function head(url :: string, ^req :: Request) returns Response | zerr.ZigError
+public function head(url :: string, ^req :: Request) returns Response | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function head(url :: string, ^req :: Request) returns Response | zerr.ZigError {
+public function head(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("HEAD", url, req)
 }
 ```
@@ -2047,7 +2047,7 @@ public function head(url :: string, ^req :: Request) returns Response | zerr.Zig
 ### `getText`
 
 ```doxa
-public function getText(url :: string) returns string | zerr.ZigError
+public function getText(url :: string) returns string | error.Err
 ```
 
 The body of a GET, whatever its status.
@@ -2056,7 +2056,7 @@ The body of a GET, whatever its status.
 <summary>Source</summary>
 
 ```doxa
-public function getText(url :: string) returns string | zerr.ZigError {
+public function getText(url :: string) returns string | error.Err {
     const response is get(url)
     response as Response then return response.body()
     else return response
@@ -2087,7 +2087,7 @@ public function wsAccept(connection :: int) returns tetra {
     }
     if status != 1 then return false
     const upgraded is upgradeWebSocket(connection)
-    upgraded as zerr.ZigError then {} else return true
+    upgraded as error.Err then {} else return true
     respond(connection, 426, "Upgrade: websocket\u{d}\u{a}Sec-WebSocket-Version: 13", "")
     return false
 }
@@ -2098,7 +2098,7 @@ public function wsAccept(connection :: int) returns tetra {
 ### `wsRead`
 
 ```doxa
-public function wsRead(connection :: int) returns Message | nothing | zerr.ZigError
+public function wsRead(connection :: int) returns Message | nothing | error.Err
 ```
 
 The next complete message, `nothing` when none is buffered yet or the peer
@@ -2109,7 +2109,7 @@ reassembled before they are surfaced.
 <summary>Source</summary>
 
 ```doxa
-public function wsRead(connection :: int) returns Message | nothing | zerr.ZigError {
+public function wsRead(connection :: int) returns Message | nothing | error.Err {
     const status is wsNext(connection) as int else {
         return status
     }
@@ -2123,7 +2123,7 @@ public function wsRead(connection :: int) returns Message | nothing | zerr.ZigEr
 ### `wsWrite`
 
 ```doxa
-public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError
+public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err
 ```
 
 Send one frame with an explicit opcode.
@@ -2132,7 +2132,7 @@ Send one frame with an explicit opcode.
 <summary>Source</summary>
 
 ```doxa
-public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | zerr.ZigError {
+public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err {
     return wsSend(connection, op, data)
 }
 ```
@@ -2142,14 +2142,14 @@ public function wsWrite(connection :: int, op :: WsOp, data :: string) returns n
 ### `wsText`
 
 ```doxa
-public function wsText(connection :: int, data :: string) returns nothing | zerr.ZigError
+public function wsText(connection :: int, data :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function wsText(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsText(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Text, data)
 }
 ```
@@ -2159,14 +2159,14 @@ public function wsText(connection :: int, data :: string) returns nothing | zerr
 ### `wsBinary`
 
 ```doxa
-public function wsBinary(connection :: int, data :: string) returns nothing | zerr.ZigError
+public function wsBinary(connection :: int, data :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function wsBinary(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsBinary(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Binary, data)
 }
 ```
@@ -2176,14 +2176,14 @@ public function wsBinary(connection :: int, data :: string) returns nothing | ze
 ### `wsPing`
 
 ```doxa
-public function wsPing(connection :: int, data :: string) returns nothing | zerr.ZigError
+public function wsPing(connection :: int, data :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function wsPing(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsPing(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Ping, data)
 }
 ```
@@ -2193,14 +2193,14 @@ public function wsPing(connection :: int, data :: string) returns nothing | zerr
 ### `wsPong`
 
 ```doxa
-public function wsPong(connection :: int, data :: string) returns nothing | zerr.ZigError
+public function wsPong(connection :: int, data :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function wsPong(connection :: int, data :: string) returns nothing | zerr.ZigError {
+public function wsPong(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Pong, data)
 }
 ```
@@ -2210,18 +2210,23 @@ public function wsPong(connection :: int, data :: string) returns nothing | zerr
 ### `wsClose`
 
 ```doxa
-public function wsClose(connection :: int) returns nothing | zerr.ZigError
+public function wsClose(connection :: int) returns nothing | error.Err
 ```
 
-Send a Close frame (empty payload) and drop the connection.
+Send a Close frame (empty payload) and drop the connection. That the peer
+has already ended it is no failure.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function wsClose(connection :: int) returns nothing | zerr.ZigError {
-    wsSend(connection, WsOp.Close, "")
-    return close(connection)
+public function wsClose(connection :: int) returns nothing | error.Err {
+    const sent is wsSend(connection, WsOp.Close, "")
+    const closed is close(connection)
+    sent as error.Err then {
+        if sent.kind != error.Kind.Closed then return sent
+    } else {}
+    return closed
 }
 ```
 
@@ -2283,18 +2288,18 @@ public function abi() returns string {
 ### `cpu`
 
 ```doxa
-public function cpu() returns string | zerr.ZigError
+public function cpu() returns string | error.Err
 ```
 
 The model of the CPU running the program (e.g. `"znver4"`), detected when
-called rather than fixed when compiled; the `ZigError` Zig's target
-detection reports when the host cannot be probed.
+called rather than fixed when compiled; an `error.Err` with what Zig's target
+detection ran into when the host cannot be probed.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function cpu() returns string | zerr.ZigError {
+public function cpu() returns string | error.Err {
     return Host.cpuName()
 }
 ```
@@ -2523,7 +2528,7 @@ public function sleepSeconds(s :: int) {
 ### `enter`
 
 ```doxa
-public function enter() returns nothing | zerr.ZigError
+public function enter() returns nothing | error.Err
 ```
 
 Opens the session. While it is open the program owns stdin and stdout:
@@ -2531,7 +2536,7 @@ drawing goes to the screen, and keys come from `poll`. When neither stdin
 nor stdout is a terminal the session is headless: it changes no terminal
 mode, sizes the screen 80×24, reads stdin's bytes as typed input, and
 writes the screen's stream to stdout. With a session open, it does
-nothing. A terminal on either stream is `ZigError.Unsupported` for now,
+nothing. A terminal on either stream is `Kind.Unsupported` for now,
 since the terminal backends are not written yet, as is a target with no
 terminal at all.
 
@@ -2539,7 +2544,7 @@ terminal at all.
 <summary>Source</summary>
 
 ```doxa
-public function enter() returns nothing | zerr.ZigError {
+public function enter() returns nothing | error.Err {
     return TUI.enter()
 }
 ```
@@ -2549,7 +2554,7 @@ public function enter() returns nothing | zerr.ZigError {
 ### `leave`
 
 ```doxa
-public function leave() returns nothing | zerr.ZigError
+public function leave() returns nothing | error.Err
 ```
 
 Restores everything `enter` changed and closes the session. Without a
@@ -2559,7 +2564,7 @@ session, it does nothing.
 <summary>Source</summary>
 
 ```doxa
-public function leave() returns nothing | zerr.ZigError {
+public function leave() returns nothing | error.Err {
     return TUI.leave()
 }
 ```
@@ -2588,17 +2593,18 @@ public function screen() returns Rect {
 ### `mouse`
 
 ```doxa
-public function mouse(on :: tetra) returns nothing | zerr.ZigError
+public function mouse(on :: tetra) returns nothing | error.Err
 ```
 
 Mouse reporting, off when a session opens because it takes the terminal's
-own text selection away. Outside a session, `ZigError.NotOpenForWriting`.
+own text selection away. Outside a session it fails, as
+`NotOpenForWriting`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function mouse(on :: tetra) returns nothing | zerr.ZigError {
+public function mouse(on :: tetra) returns nothing | error.Err {
     return TUI.mouse(on)
 }
 ```
@@ -2750,18 +2756,18 @@ public function repaint() {
 ### `present`
 
 ```doxa
-public function present() returns nothing | zerr.ZigError
+public function present() returns nothing | error.Err
 ```
 
 Writes the cells that changed since the last `present`, in one write. A
 present that changes no cell and no cursor writes nothing. Outside a
-session, `ZigError.NotOpenForWriting`.
+session it fails, as `NotOpenForWriting`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function present() returns nothing | zerr.ZigError {
+public function present() returns nothing | error.Err {
     return TUI.present()
 }
 ```
@@ -2853,20 +2859,20 @@ public function previousBoundary(s :: string, offset :: int) returns int {
 ### `poll`
 
 ```doxa
-public function poll(timeout_ms :: int) returns Event[] | nothing | zerr.ZigError
+public function poll(timeout_ms :: int) returns Event[] | nothing | error.Err
 ```
 
 Every event that is ready, waiting up to `timeout_ms` for the first: 0
 does not wait, and a negative timeout waits indefinitely. The array is
 empty when the time passes with none. `nothing` is the end of input,
-returned by the call after the events before it. Outside a session,
-`ZigError.NotOpenForReading`.
+returned by the call after the events before it. Outside a session it
+fails, as `NotOpenForReading`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function poll(timeout_ms :: int) returns Event[] | nothing | zerr.ZigError {
+public function poll(timeout_ms :: int) returns Event[] | nothing | error.Err {
     const polled is TUI.poll(timeout_ms) as Polled else {
         return polled
     }
@@ -4746,7 +4752,7 @@ public method addArtifact(b :: Executable) {
 ### `run`
 
 ```doxa
-public function run(c :: Context) returns process.Term | zerr.ZigError
+public function run(c :: Context) returns process.Term | error.Err
 ```
 
 Drive the compiler over every artifact in the context, stopping at the first
@@ -4766,10 +4772,10 @@ that will make the driver able to answer this content-accurately.
 <summary>Source</summary>
 
 ```doxa
-public function run(c :: Context) returns process.Term | zerr.ZigError {
+public function run(c :: Context) returns process.Term | error.Err {
     # A cross target must name its OS; an empty OS is never silently resolved to
     # the host.
-    if not c.target.native and @length(c.target.os) == 0 then return zerr.ZigError.MissingOperatingSystem
+    if not c.target.native and @length(c.target.os) == 0 then return error.Err.new(error.Kind.InvalidInput, "MissingOperatingSystem")
     const compiler is Build.compilerPath() as string else {
         return compiler
     }
@@ -4805,7 +4811,7 @@ of a build script; it never returns.
 ```doxa
 public function execute(c :: Context) {
     const outcome is run(c) as process.Term else {
-        io.eprintln("Build failed: {outcome}")
+        io.eprintln("Build failed: {outcome.res}")
         @exit(1)
     }
     if outcome.kind != process.TermKind.Exited then {
@@ -4823,7 +4829,7 @@ public function execute(c :: Context) {
 ### `compile`
 
 ```doxa
-public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | zerr.ZigError
+public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | error.Err
 ```
 
 Low-level single-file compile, retained for direct use and the build test
@@ -4833,7 +4839,7 @@ harness. `debug` forces the debug optimization mode.
 <summary>Source</summary>
 
 ```doxa
-public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | zerr.ZigError {
+public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | error.Err {
     var c is Context.new(Target.cross(arch, os, abi))
     c.debug is debug
     c.optimization is Optimization.Speed
@@ -4847,14 +4853,14 @@ public function compile(src :: string, out :: string, arch :: string, os :: stri
 ### `compileHost`
 
 ```doxa
-public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | zerr.ZigError
+public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | zerr.ZigError {
+public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err {
     return compile(src, out, Build.hostArch(), Build.hostOs(), Build.hostAbi(), debug)
 }
 ```
@@ -4881,6 +4887,93 @@ public enum Method {
     InvalidNumber,
     Overflow,
     Unexpected,
+}
+```
+
+</details>
+
+### `Kind`
+
+```doxa
+public enum Kind
+```
+
+Why a library call failed, for choosing what to do about it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public enum Kind {
+    Other,
+    NotFound,
+    AccessDenied,
+    InvalidInput,
+    Timeout,
+    Unsupported,
+    AlreadyExists,
+    Closed,
+    Unreachable,
+}
+```
+
+</details>
+
+### `Err`
+
+```doxa
+public struct Err
+```
+
+A failed library call: a stable `kind`, and in `res` the native name, for
+diagnostics.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public struct Err {
+    public kind :: Kind,
+    public res :: string,
+
+    public function new(kind :: Kind, res :: string) returns Err {
+        return $Err { kind is kind, res is res }
+    }
+}
+```
+
+</details>
+
+#### `Err.new`
+
+```doxa
+public function new(kind :: Kind, res :: string) returns Err
+```
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function new(kind :: Kind, res :: string) returns Err {
+        return $Err { kind is kind, res is res }
+    }
+```
+
+</details>
+
+### `StdError`
+
+```doxa
+public group StdError
+```
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public group StdError {
+    Method,
+    Err,
 }
 ```
 
@@ -5533,7 +5626,7 @@ public struct Node {
 
     # Parse `text` as one JSON document. A node of an earlier document reads
     # as `Kind.Invalid` once another is parsed.
-    public function parse(text :: string) returns Node | zerr.ZigError {
+    public function parse(text :: string) returns Node | error.Err {
         const root is JSON.parseDocument(text) as int else {
             return root
         }
@@ -5611,7 +5704,7 @@ public struct Node {
 #### `Node.parse`
 
 ```doxa
-public function parse(text :: string) returns Node | zerr.ZigError
+public function parse(text :: string) returns Node | error.Err
 ```
 
 Parse `text` as one JSON document. A node of an earlier document reads
@@ -5621,7 +5714,7 @@ as `Kind.Invalid` once another is parsed.
 <summary>Source</summary>
 
 ```doxa
-public function parse(text :: string) returns Node | zerr.ZigError {
+public function parse(text :: string) returns Node | error.Err {
         const root is JSON.parseDocument(text) as int else {
             return root
         }
@@ -5813,14 +5906,14 @@ public method booleanValue() returns tetra | nothing {
 ### `beginObject`
 
 ```doxa
-public function beginObject() returns nothing | zerr.ZigError
+public function beginObject() returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function beginObject() returns nothing | zerr.ZigError {
+public function beginObject() returns nothing | error.Err {
     return JSON.writerBeginObject()
 }
 ```
@@ -5830,14 +5923,14 @@ public function beginObject() returns nothing | zerr.ZigError {
 ### `beginArray`
 
 ```doxa
-public function beginArray() returns nothing | zerr.ZigError
+public function beginArray() returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function beginArray() returns nothing | zerr.ZigError {
+public function beginArray() returns nothing | error.Err {
     return JSON.writerBeginArray()
 }
 ```
@@ -5847,14 +5940,14 @@ public function beginArray() returns nothing | zerr.ZigError {
 ### `end`
 
 ```doxa
-public function end() returns nothing | zerr.ZigError
+public function end() returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function end() returns nothing | zerr.ZigError {
+public function end() returns nothing | error.Err {
     return JSON.writerEnd()
 }
 ```
@@ -5864,14 +5957,14 @@ public function end() returns nothing | zerr.ZigError {
 ### `writeKey`
 
 ```doxa
-public function writeKey(name :: string) returns nothing | zerr.ZigError
+public function writeKey(name :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function writeKey(name :: string) returns nothing | zerr.ZigError {
+public function writeKey(name :: string) returns nothing | error.Err {
     return JSON.writerKey(name)
 }
 ```
@@ -5881,14 +5974,14 @@ public function writeKey(name :: string) returns nothing | zerr.ZigError {
 ### `writeText`
 
 ```doxa
-public function writeText(text :: string) returns nothing | zerr.ZigError
+public function writeText(text :: string) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function writeText(text :: string) returns nothing | zerr.ZigError {
+public function writeText(text :: string) returns nothing | error.Err {
     return JSON.writerText(text)
 }
 ```
@@ -5898,14 +5991,14 @@ public function writeText(text :: string) returns nothing | zerr.ZigError {
 ### `writeInt`
 
 ```doxa
-public function writeInt(value :: int) returns nothing | zerr.ZigError
+public function writeInt(value :: int) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function writeInt(value :: int) returns nothing | zerr.ZigError {
+public function writeInt(value :: int) returns nothing | error.Err {
     return JSON.writerInt(value)
 }
 ```
@@ -5915,14 +6008,14 @@ public function writeInt(value :: int) returns nothing | zerr.ZigError {
 ### `writeFloat`
 
 ```doxa
-public function writeFloat(value :: float) returns nothing | zerr.ZigError
+public function writeFloat(value :: float) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function writeFloat(value :: float) returns nothing | zerr.ZigError {
+public function writeFloat(value :: float) returns nothing | error.Err {
     return JSON.writerFloat(value)
 }
 ```
@@ -5932,14 +6025,14 @@ public function writeFloat(value :: float) returns nothing | zerr.ZigError {
 ### `writeBoolean`
 
 ```doxa
-public function writeBoolean(value :: tetra) returns nothing | zerr.ZigError
+public function writeBoolean(value :: tetra) returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function writeBoolean(value :: tetra) returns nothing | zerr.ZigError {
+public function writeBoolean(value :: tetra) returns nothing | error.Err {
     if value == both or value == neither then return JSON.writerRefuse()
     return JSON.writerBoolean(value == true)
 }
@@ -5950,14 +6043,14 @@ public function writeBoolean(value :: tetra) returns nothing | zerr.ZigError {
 ### `writeNull`
 
 ```doxa
-public function writeNull() returns nothing | zerr.ZigError
+public function writeNull() returns nothing | error.Err
 ```
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function writeNull() returns nothing | zerr.ZigError {
+public function writeNull() returns nothing | error.Err {
     return JSON.writerNull()
 }
 ```
@@ -5967,7 +6060,7 @@ public function writeNull() returns nothing | zerr.ZigError {
 ### `finish`
 
 ```doxa
-public function finish() returns string | zerr.ZigError
+public function finish() returns string | error.Err
 ```
 
 End the document: its text, or the first refusal it met. The next write
@@ -5977,7 +6070,7 @@ starts a new document either way.
 <summary>Source</summary>
 
 ```doxa
-public function finish() returns string | zerr.ZigError {
+public function finish() returns string | error.Err {
     return JSON.writerFinish()
 }
 ```

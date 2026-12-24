@@ -379,4 +379,4 @@ allocation that fails does: the exit hooks run, `Out of memory` prints, and
 the program exits with status 1. It is for Zig whose allocation failed where
 it has no error result to return the failure through, such as `std.tui`'s
 drawing calls. A function that has an error result returns
-`error.OutOfMemory`, which Doxa sees as `zerr.ZigError.OutOfMemory`.
+`error.OutOfMemory`, which reaches Doxa as any other error does.

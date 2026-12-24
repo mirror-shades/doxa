@@ -1,10 +1,21 @@
-# `std.file` reports a failure by Zig's own name; nothing is mapped onto a
-# coarser enum. Every probe is read-only.
+# `std.file` reports a failure as an `error.Err`: a kind to act on, and Zig's
+# own name for what happened. An empty file or directory is no failure.
 import file from @std()
 
 entry function main() {
     @print("missing: {file.read("test/misc/no-such-file.txt")}\n")
     @print("empty path: {file.read("")}\n")
     @print("exists: {file.makeDir("test/misc")}\n")
+    @print("a directory: {file.read("test/misc")}\n")
     @print("not a directory: {file.list("test/misc/std_file_errors.doxa")}\n")
+
+    const folder is "test/out/std_file_errors"
+    file.delete(folder, true)
+    @print("made: {file.makeDir(folder)}\n")
+    @print("empty directory: {file.list(folder)}\n")
+    @print("written: {file.write("{folder}/empty", "")}\n")
+    @print("empty file: [{file.read("{folder}/empty")}]\n")
+    @print("not a zip: {file.unzipFile("{folder}/empty", folder)}\n")
+    @print("not empty: {file.delete(folder, false)}\n")
+    @print("removed: {file.delete(folder, true)} {file.isPresent(folder)}\n")
 }

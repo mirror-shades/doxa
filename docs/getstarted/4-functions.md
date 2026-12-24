@@ -44,18 +44,20 @@ time. See [Alias parameters](../alias.md).
 
 ## Errors and unions
 
-A function that can fail returns a union, commonly `T | zerr.ZigError` from the
+A function that can fail returns a union, commonly `T | error.Err` from the
 standard library. Narrow it with `as` or `match` instead of throwing:
 
 ```doxa
-import io, zerr from @std()
+import io, error from @std()
 
 function report(name :: string) {
     const result is io.println("Hello, {name}!")
-    result as zerr.ZigError then {
-        @print("write failed: {result}\n")
+    result as error.Err then {
+        @print("write failed: {result.res}\n")
     } else {}
 }
 ```
 
-See [Typed unions](../unions.md) and [Intrinsic methods](../methods.md).
+An `error.Err` has a `kind` to act on and, in `res`, a name to log. See
+[Errors](../stdlib.md#errors), [Typed unions](../unions.md) and
+[Intrinsic methods](../methods.md).

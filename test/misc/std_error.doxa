@@ -1,0 +1,27 @@
+# `error.StdError` groups what a library call returns, `error.Err`, with what an
+# intrinsic does, `error.Method`: each widens into it, and a match arm names
+# each. An `error.Err` keeps its text through the calls after it.
+import error, file from @std()
+
+function load(path :: string) returns string | error.StdError {
+    if path == "" then return error.Method.EmptyCollection
+    return file.read(path)
+}
+
+function show(result :: string | error.StdError) {
+    result as string then @print("read {@slice(result, 0, 1)}\n") else {
+        match result {
+            error.Err then @print("library {result.kind} {result.res}\n"),
+            error.Method then @print("intrinsic {result}\n"),
+        }
+    }
+}
+
+entry function main() {
+    const kept is load("test/misc/no-such-file.txt")
+    show(load("test/fixtures/dirlist/one.txt"))
+    show(load("test/misc"))
+    show(load(""))
+    show(kept)
+    show(error.Err.new(error.Kind.Timeout, "made in Doxa"))
+}

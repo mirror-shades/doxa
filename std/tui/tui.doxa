@@ -1,10 +1,10 @@
-module zerr from "../zerr/zerr.doxa"
+module error from "../error.doxa"
 
 ## The engine is `tui.zig` and the files beside it: the session, the cell
    buffers and the diff that writes them, the input decoder, and text
    measurement. The block below is its Doxa surface; everything after it is
    the API. A process has one terminal, so the API is module functions with no
-   handle to pass around. A failure is a `zerr.ZigError`; an outcome, such as
+   handle to pass around. A failure is an `error.Err`; an outcome, such as
    the end of input, is a value. ##
 
 ## What one `poll` decoded, an event per index; `ended` is the end of input. ##
@@ -31,13 +31,14 @@ enum EventKind {
 }
 
 zig TUI {
+    const errors = @import("../error.zig");
     const engine = @import("tui.zig");
 
-    pub fn enter() @"DoxaError_zerr.ZigError"!void {
+    pub fn enter() @"DoxaError_error.Err"!void {
         return engine.enter();
     }
 
-    pub fn leave() @"DoxaError_zerr.ZigError"!void {
+    pub fn leave() @"DoxaError_error.Err"!void {
         return engine.leave();
     }
 
@@ -46,7 +47,7 @@ zig TUI {
         return .{ .x = 0, .y = 0, .width = size.width, .height = size.height };
     }
 
-    pub fn mouse(on: bool) @"DoxaError_zerr.ZigError"!void {
+    pub fn mouse(on: bool) @"DoxaError_error.Err"!void {
         return engine.setMouse(on);
     }
 
@@ -78,7 +79,7 @@ zig TUI {
         engine.repaint();
     }
 
-    pub fn present() @"DoxaError_zerr.ZigError"!void {
+    pub fn present() @"DoxaError_error.Err"!void {
         return engine.present();
     }
 
@@ -98,7 +99,7 @@ zig TUI {
         return engine.previousBoundary(s, offset);
     }
 
-    pub fn poll(timeout_ms: i64) @"DoxaError_zerr.ZigError"!DoxaStruct_Polled {
+    pub fn poll(timeout_ms: i64) @"DoxaError_error.Err"!DoxaStruct_Polled {
         const polled = try engine.poll(timeout_ms);
         return .{
             .ended = polled.ended,
@@ -114,6 +115,10 @@ zig TUI {
             .ctrls = polled.ctrls,
         };
     }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
 }
 
 ## Opens the session. While it is open the program owns stdin and stdout:
@@ -121,16 +126,16 @@ zig TUI {
    nor stdout is a terminal the session is headless: it changes no terminal
    mode, sizes the screen 80×24, reads stdin's bytes as typed input, and
    writes the screen's stream to stdout. With a session open, it does
-   nothing. A terminal on either stream is `ZigError.Unsupported` for now,
+   nothing. A terminal on either stream is `Kind.Unsupported` for now,
    since the terminal backends are not written yet, as is a target with no
    terminal at all. ##
-public function enter() returns nothing | zerr.ZigError {
+public function enter() returns nothing | error.Err {
     return TUI.enter()
 }
 
 ## Restores everything `enter` changed and closes the session. Without a
    session, it does nothing. ##
-public function leave() returns nothing | zerr.ZigError {
+public function leave() returns nothing | error.Err {
     return TUI.leave()
 }
 
@@ -140,8 +145,9 @@ public function screen() returns Rect {
 }
 
 ## Mouse reporting, off when a session opens because it takes the terminal's
-   own text selection away. Outside a session, `ZigError.NotOpenForWriting`. ##
-public function mouse(on :: tetra) returns nothing | zerr.ZigError {
+   own text selection away. Outside a session it fails, as
+   `NotOpenForWriting`. ##
+public function mouse(on :: tetra) returns nothing | error.Err {
     return TUI.mouse(on)
 }
 
@@ -191,8 +197,8 @@ public function repaint() {
 
 ## Writes the cells that changed since the last `present`, in one write. A
    present that changes no cell and no cursor writes nothing. Outside a
-   session, `ZigError.NotOpenForWriting`. ##
-public function present() returns nothing | zerr.ZigError {
+   session it fails, as `NotOpenForWriting`. ##
+public function present() returns nothing | error.Err {
     return TUI.present()
 }
 
@@ -225,9 +231,9 @@ public function previousBoundary(s :: string, offset :: int) returns int {
 ## Every event that is ready, waiting up to `timeout_ms` for the first: 0
    does not wait, and a negative timeout waits indefinitely. The array is
    empty when the time passes with none. `nothing` is the end of input,
-   returned by the call after the events before it. Outside a session,
-   `ZigError.NotOpenForReading`. ##
-public function poll(timeout_ms :: int) returns Event[] | nothing | zerr.ZigError {
+   returned by the call after the events before it. Outside a session it
+   fails, as `NotOpenForReading`. ##
+public function poll(timeout_ms :: int) returns Event[] | nothing | error.Err {
     const polled is TUI.poll(timeout_ms) as Polled else {
         return polled
     }

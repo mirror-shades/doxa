@@ -1,8 +1,9 @@
 module io from "../io/io.doxa"
 module process from "../process/process.doxa"
-module zerr from "../zerr/zerr.doxa"
+module error from "../error.doxa"
 
 zig Build {
+    const errors = @import("../error.zig");
     const std = @import("std");
     const builtin = @import("builtin");
 
@@ -24,7 +25,7 @@ zig Build {
     /// The compiler a build script drives: `DOXA_BIN` when set, otherwise the
     /// running executable (a build script runs under the compiler that built
     /// it). The result is a view the wrapper copies before the next call.
-    pub fn compilerPath() @"DoxaError_zerr.ZigError"![]const u8 {
+    pub fn compilerPath() @"DoxaError_error.Err"![]const u8 {
         var len: u64 = 0;
         if (doxa_getenv("DOXA_BIN", "DOXA_BIN".len, &len)) |ptr| return ptr[0..@intCast(len)];
         const State = struct {
@@ -44,6 +45,10 @@ zig Build {
 
     pub fn hostAbi() []const u8 {
         return @tagName(builtin.abi);
+    }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
     }
 }
 
@@ -200,7 +205,7 @@ public struct Context {
 
 # Compile one artifact by running the compiler with the context's target,
 # optimization mode and native linking directives.
-function compileArtifact(compiler :: string, c :: Context, art :: Executable) returns process.Term | zerr.ZigError {
+function compileArtifact(compiler :: string, c :: Context, art :: Executable) returns process.Term | error.Err {
     var arguments :: string[] is ["compile", art.entry_point, "-o", art.output]
     const opt is if c.debug then "debug" else optModeName(c.optimization)
     @push(arguments, "--opt-mode={opt}")
@@ -240,10 +245,10 @@ function compileArtifact(compiler :: string, c :: Context, art :: Executable) re
 # would mean duplicating the compiler's import resolution, so the check is the
 # driver's alone; `plan/incremental-builds.md` tracks the whole-unit manifest
 # that will make the driver able to answer this content-accurately.
-public function run(c :: Context) returns process.Term | zerr.ZigError {
+public function run(c :: Context) returns process.Term | error.Err {
     # A cross target must name its OS; an empty OS is never silently resolved to
     # the host.
-    if not c.target.native and @length(c.target.os) == 0 then return zerr.ZigError.MissingOperatingSystem
+    if not c.target.native and @length(c.target.os) == 0 then return error.Err.new(error.Kind.InvalidInput, "MissingOperatingSystem")
     const compiler is Build.compilerPath() as string else {
         return compiler
     }
@@ -265,7 +270,7 @@ public function run(c :: Context) returns process.Term | zerr.ZigError {
 # of a build script; it never returns.
 public function execute(c :: Context) {
     const outcome is run(c) as process.Term else {
-        io.eprintln("Build failed: {outcome}")
+        io.eprintln("Build failed: {outcome.res}")
         @exit(1)
     }
     if outcome.kind != process.TermKind.Exited then {
@@ -279,7 +284,7 @@ public function execute(c :: Context) {
 
 # Low-level single-file compile, retained for direct use and the build test
 # harness. `debug` forces the debug optimization mode.
-public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | zerr.ZigError {
+public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | error.Err {
     var c is Context.new(Target.cross(arch, os, abi))
     c.debug is debug
     c.optimization is Optimization.Speed
@@ -287,6 +292,6 @@ public function compile(src :: string, out :: string, arch :: string, os :: stri
     return run(c)
 }
 
-public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | zerr.ZigError {
+public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err {
     return compile(src, out, Build.hostArch(), Build.hostOs(), Build.hostAbi(), debug)
 }

@@ -4,6 +4,7 @@
 //! overwrite earlier ones. Drives the installed binary, so it runs with the
 //! program suites (`suites.zig`).
 
+const builtin = @import("builtin");
 const std = @import("std");
 const testing = std.testing;
 
@@ -62,4 +63,37 @@ test "redirect: stdout to a file keeps output spanning a child process" {
         "before child\nprint before child\nchild-output\nafter child\nprint after child\n",
         normalized,
     );
+}
+
+test "redirect: a write that fails says why" {
+    // Linux has a file that is always full.
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The second text is longer than the writer's buffer, so the write that
+    // fails is not the flush.
+    try tmp.dir.writeFile(io, .{ .sub_path = "full.doxa", .data =
+        \\import io from @std()
+        \\var long is ""
+        \\for i while i < 2000 do i += 1 { long += "x" }
+        \\io.eprintln("short: {io.println("x")}")
+        \\io.eprintln("long: {io.print(long)}")
+        \\
+    });
+    var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = cwd_buffer[0..try tmp.dir.realPath(io, &cwd_buffer)];
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    const full = try std.Io.Dir.openFileAbsolute(io, "/dev/full", .{ .mode = .write_only });
+    defer full.close(io);
+
+    const capture = try doxa.run(allocator, io, .{ .args = &.{ "run", "full.doxa" }, .cwd = cwd, .stdout_file = full });
+    defer capture.deinit(allocator);
+    try testing.expectEqualStrings(
+        \\short: { kind: .Other, res: "NoSpaceLeft" }
+        \\long: { kind: .Other, res: "NoSpaceLeft" }
+        \\
+    , capture.stderr);
 }
