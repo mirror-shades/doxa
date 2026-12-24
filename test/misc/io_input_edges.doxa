@@ -1,0 +1,10 @@
+# A blank line is an empty string, not the end of input; a line holds whatever
+# bytes it has; one longer than the reader's buffer is a failure.
+import io from @std()
+
+entry function main() {
+    @print("blank: [{io.input()}]\n")
+    const line is io.input() as string else "failed"
+    @print("with a NUL: {@length(line)} bytes\n")
+    @print("too long: {io.input()}\n")
+}

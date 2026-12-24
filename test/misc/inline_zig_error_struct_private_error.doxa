@@ -1,0 +1,12 @@
+# Rejected: the wrapper fills the error's struct on behalf of the file declaring
+# the `zig` block, so a private field of a struct another file declares is out
+# of its reach.
+import Sealed from "./moddata/zig_error_struct.doxa"
+
+zig Z {
+    pub fn open() DoxaError_Sealed!i64 {
+        return error.NotFound;
+    }
+}
+
+@print("{Z.open()}\n")

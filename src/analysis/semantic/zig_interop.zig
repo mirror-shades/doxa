@@ -47,6 +47,12 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
 
         for (sig.param_types) |*param| try resolveZigType(self, record, param);
         try resolveZigType(self, record, &sig.return_type);
+        if (sig.return_type.zigFallible()) |parts| {
+            // The signature parser types every error as an enum. Like a payload,
+            // one that names a struct is `.Custom`.
+            const info = (try self.customType(refOf(parts.failure).?)) orelse return error.UndefinedType;
+            if (info.kind == .Struct) sig.return_type.union_type.?.types[1].base = .Custom;
+        }
         for (sig.param_types) |*param| try checkZigEnums(self, record, sig, param);
         try checkZigEnums(self, record, sig, &sig.return_type);
         try checkZigStructs(self, record, sig, param_paths, struct_path, &structs);
@@ -57,7 +63,7 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
             for (error_sets.items) |seen| {
                 if (std.mem.eql(u8, seen.path, path)) already = true;
             }
-            if (!already) try error_sets.append(.{ .path = path, .ref = resolved.ref, .variants = resolved.variants });
+            if (!already) try error_sets.append(.{ .path = path, .ref = resolved.ref, .variants = resolved.variants, .keeps_name = resolved.keeps_name });
         }
 
         const return_type = try ast.TypeInfo.createDefault(self.allocator);
@@ -75,8 +81,9 @@ pub fn registerZigFunctions(self: *SemanticAnalyzer, record: *ModuleRecord) Erro
     if (structs.items.len > 0) unit.structs = try structs.toOwnedSlice(self.allocator);
 }
 
-/// Every `DoxaEnum_<path>` and `DoxaError_<path>` in a signature must name an
-/// enum, and a payload must be told apart from the error.
+/// Every `DoxaEnum_<path>` in a signature must name an enum, and every
+/// `DoxaError_<path>` an enum or a struct that can hold an error. A payload
+/// must be told apart from the error.
 fn checkZigEnums(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.ZigFnSig, type_info: *const ast.TypeInfo) ErrorList!void {
     switch (type_info.base) {
         .Array => try checkZigEnums(self, record, sig, type_info.array_type.?),
@@ -85,9 +92,14 @@ fn checkZigEnums(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast
             const parts = type_info.zigFallible().?;
             try checkZigEnums(self, record, sig, parts.payload);
             const failure = refOf(parts.failure).?;
-            try checkZigEnum(self, record, sig, "DoxaError_", failure);
-            if (parts.payload.base == .Enum and refOf(parts.payload).?.eql(failure)) {
-                return refuseZigType(self, record, sig, "its result and its error are both enum '{s}', so a caller could not tell them apart", .{failure.name});
+            const is_struct = parts.failure.base == .Custom;
+            if (is_struct) {
+                try checkErrorStruct(self, record, sig, failure);
+            } else {
+                try checkZigEnum(self, record, sig, "DoxaError_", failure);
+            }
+            if (parts.payload.custom_type != null and refOf(parts.payload).?.eql(failure)) {
+                return refuseZigType(self, record, sig, "its result and its error are both {s} '{s}', so a caller could not tell them apart", .{ if (is_struct) "struct" else "enum", failure.name });
             }
         },
         else => {},
@@ -99,32 +111,68 @@ fn checkZigEnum(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.
     if (info.kind != .Enum) return refuseZigType(self, record, sig, "`" ++ prefix ++ "{s}` names {s}, not an enum", .{ ref.name, kindName(info.kind) });
 }
 
+const private_field = "field '{s}' of struct '{s}' is private to another file, so it cannot cross the boundary";
+
+/// The struct a `DoxaError_<path>` names must be able to hold any Zig error,
+/// and the wrapper fills it on behalf of the file declaring the block, as it
+/// fills a struct result (`StructCheck.crossing`).
+fn checkErrorStruct(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const ast.ZigFnSig, ref: TypeRef) ErrorList!void {
+    const info = (try self.customType(ref)) orelse return error.UndefinedType;
+    const kind = (try errorKind(self, info)) orelse {
+        return refuseZigType(self, record, sig, "`DoxaError_{s}` names a struct, whose fields must be an enum and then a `string`", .{ref.name});
+    };
+    if ((try self.customType(kind)).?.enum_variants.?.len == 0) {
+        return refuseZigType(self, record, sig, "enum '{s}' of struct '{s}' has no variant for an error to take", .{ kind.name, ref.name });
+    }
+    if (ref.module == record.owner.?) return;
+    for (info.struct_fields.?) |field| {
+        if (!field.is_public) return refuseZigType(self, record, sig, private_field, .{ field.name, ref.name });
+    }
+}
+
+/// The enum of a struct that can hold any Zig error: the error's kind, then a
+/// `string` for its name. Null for any other struct.
+fn errorKind(self: *SemanticAnalyzer, info: Types.CustomTypeInfo) ErrorList!?TypeRef {
+    const fields = info.struct_fields orelse return null;
+    if (fields.len != 2 or fields[1].field_type_info.base != .String) return null;
+    const ref = refOf(fields[0].field_type_info) orelse return null;
+    const kind = (try self.customType(ref)) orelse return null;
+    return if (kind.kind == .Enum) ref else null;
+}
+
 /// What a signature's result carries: the type itself, or a fallible
 /// result's payload.
 fn resultOf(return_type: *const ast.TypeInfo) *const ast.TypeInfo {
     return if (return_type.zigFallible()) |parts| parts.payload else return_type;
 }
 
-/// The resolved identity and variant names of the enum member of a fallible
-/// return, in declaration order — the order a Zig error set's names must
-/// follow for the generated `name -> discriminant` switch to agree with
-/// Doxa.
+/// The resolved identity of the error a fallible return names, and the variant
+/// names of its enum, or of the enum its struct holds, in declaration order —
+/// the order a Zig error set's names must follow for the generated
+/// `name -> discriminant` switch to agree with Doxa.
 pub fn zigErrorSetVariants(self: *SemanticAnalyzer, return_type: ast.TypeInfo) ErrorList!struct {
     ref: ast.TypeRef,
     variants: []const []const u8,
+    keeps_name: bool,
 } {
-    const enum_member = (return_type.zigFallible() orelse return error.UndefinedType).failure;
+    const failure = (return_type.zigFallible() orelse return error.UndefinedType).failure;
 
-    const ref = switch (enum_member.custom_type orelse return error.UndefinedType) {
+    const ref = switch (failure.custom_type orelse return error.UndefinedType) {
         .ref => |r| r,
         .written => return error.UndefinedType,
     };
-    const id = self.enum_table.idOf(ref) orelse return error.UndefinedType;
+    const keeps_name = failure.base == .Custom;
+    var kind = ref;
+    if (keeps_name) {
+        const info = (try self.customType(ref)) orelse return error.UndefinedType;
+        kind = (try errorKind(self, info)) orelse return error.UndefinedType;
+    }
+    const id = self.enum_table.idOf(kind) orelse return error.UndefinedType;
     const variants = self.enum_table.variants(id) orelse return error.UndefinedType;
 
     const variant_names = try self.allocator.alloc([]const u8, variants.len);
     for (variants, 0..) |variant, i| variant_names[i] = variant.name;
-    return .{ .ref = ref, .variants = variant_names };
+    return .{ .ref = ref, .variants = variant_names, .keeps_name = keeps_name };
 }
 
 /// The `DoxaStruct_<path>` spelling a type was written with, before
@@ -217,7 +265,7 @@ const StructCheck = struct {
         const fields = try check.self.allocator.alloc(graph_mod.ZigStructField, declared.len);
         for (declared, fields) |field, *out| {
             if (!field.is_public and !own) {
-                return check.refuse("field '{s}' of struct '{s}' is private to another file, so it cannot cross the boundary", .{ field.name, ref.name });
+                return check.refuse(private_field, .{ field.name, ref.name });
             }
             const crosses = try check.fieldType(field.field_type_info) orelse {
                 return check.refuse("field '{s}' of struct '{s}' has a type that cannot cross the boundary", .{ field.name, ref.name });

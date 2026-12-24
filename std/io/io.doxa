@@ -1,4 +1,4 @@
-module zerr from "../zerr/zerr.doxa"
+module error from "../error.doxa"
 
 # One line of input, or the end of input.
 struct Line {
@@ -7,6 +7,7 @@ struct Line {
 }
 
 zig IO {
+    const errors = @import("../error.zig");
     const std = @import("std");
     const builtin = @import("builtin");
 
@@ -24,7 +25,7 @@ zig IO {
 
     /// Write to a raw WASI file descriptor. `std.Io.Threaded`'s syscall path is
     /// not usable under wasi preview1, so IO uses the platform's direct write.
-    fn writeWasiFd(fd: i32, text: []const u8) @"DoxaError_zerr.ZigError"!void {
+    fn writeWasiFd(fd: i32, text: []const u8) @"DoxaError_error.Err"!void {
         var rest = text;
         while (rest.len > 0) {
             var iov = [1]std.os.wasi.ciovec_t{.{ .base = rest.ptr, .len = rest.len }};
@@ -34,7 +35,7 @@ zig IO {
         }
     }
 
-    fn write(file: std.Io.File, fd: i32, text: []const u8, newline: bool) @"DoxaError_zerr.ZigError"!void {
+    fn write(file: std.Io.File, fd: i32, text: []const u8, newline: bool) @"DoxaError_error.Err"!void {
         if (builtin.os.tag == .wasi) {
             try writeWasiFd(fd, text);
             if (newline) try writeWasiFd(fd, nativeNewline());
@@ -42,32 +43,35 @@ zig IO {
         }
         var buffer: [1024]u8 = undefined;
         var file_writer = file.writerStreaming(io(), &buffer);
-        const writer = &file_writer.interface;
+        writeText(&file_writer.interface, text, newline) catch |err| return file_writer.err orelse err;
+    }
+
+    fn writeText(writer: *std.Io.Writer, text: []const u8, newline: bool) !void {
         try writer.writeAll(text);
         if (newline) try writer.writeAll(nativeNewline());
         try writer.flush();
     }
 
-    pub fn print(text: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn print(text: []const u8) @"DoxaError_error.Err"!void {
         return write(std.Io.File.stdout(), 1, text, false);
     }
 
-    pub fn println(text: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn println(text: []const u8) @"DoxaError_error.Err"!void {
         return write(std.Io.File.stdout(), 1, text, true);
     }
 
-    pub fn eprint(text: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn eprint(text: []const u8) @"DoxaError_error.Err"!void {
         return write(std.Io.File.stderr(), 2, text, false);
     }
 
-    pub fn eprintln(text: []const u8) @"DoxaError_zerr.ZigError"!void {
+    pub fn eprintln(text: []const u8) @"DoxaError_error.Err"!void {
         return write(std.Io.File.stderr(), 2, text, true);
     }
 
     // Every read of standard input goes through one reader, so a byte read
     // after a line sees what the line read buffered past it. The reader and
     // its buffer outlive each call for the same reason.
-    fn stdin() *std.Io.Reader {
+    fn stdin() *std.Io.File.Reader {
         const State = struct {
             var buffer: [4096]u8 = undefined;
             var reader: ?std.Io.File.Reader = null;
@@ -75,17 +79,23 @@ zig IO {
         if (State.reader == null) {
             State.reader = std.Io.File.stdin().reader(io(), &State.buffer);
         }
-        return &State.reader.?.interface;
+        return &State.reader.?;
     }
 
-    pub fn input() @"DoxaError_zerr.ZigError"!DoxaStruct_Line {
+    // `ReadFailed` says only that a read failed; the reader keeps why.
+    fn inputError(err: anyerror) anyerror {
+        return if (err == error.ReadFailed) stdin().err orelse err else err;
+    }
+
+    pub fn input() @"DoxaError_error.Err"!DoxaStruct_Line {
         // TODO(wasi): read through `std.os.wasi.fd_read`; `std.Io.Threaded`'s
         // reader path is unusable under wasi preview1, so line input reads as
         // the end of input on that target.
         if (builtin.os.tag == .wasi) return .{ .ended = true, .text = "" };
         // The returned line is a view into the reader's buffer; the wrapper
         // copies it before the next read can move it.
-        var line = try stdin().takeDelimiter('\n') orelse return .{ .ended = true, .text = "" };
+        const found = stdin().interface.takeDelimiter('\n') catch |err| return inputError(err);
+        var line = found orelse return .{ .ended = true, .text = "" };
         if (line.len > 0 and line[line.len - 1] == '\r') {
             line = line[0 .. line.len - 1];
         }
@@ -93,7 +103,7 @@ zig IO {
     }
 
     /// One byte from stdin without line buffering, or -1 at the end of input.
-    pub fn inputByte() @"DoxaError_zerr.ZigError"!i64 {
+    pub fn inputByte() @"DoxaError_error.Err"!i64 {
         var byte: [1]u8 = undefined;
         if (builtin.os.tag == .wasi) {
             var iov = [1]std.os.wasi.iovec_t{.{ .base = &byte, .len = 1 }};
@@ -101,32 +111,36 @@ zig IO {
             if (std.os.wasi.fd_read(0, &iov, 1, &nread) != .SUCCESS) return error.ReadFailed;
             return if (nread == 0) -1 else byte[0];
         }
-        return stdin().takeByte() catch |err| switch (err) {
+        return stdin().interface.takeByte() catch |err| switch (err) {
             error.EndOfStream => -1,
-            else => |e| e,
+            else => inputError(err),
         };
+    }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
     }
 }
 
-public function print(text :: string) returns nothing | zerr.ZigError {
+public function print(text :: string) returns nothing | error.Err {
     return IO.print(text)
 }
 
-public function println(text :: string) returns nothing | zerr.ZigError {
+public function println(text :: string) returns nothing | error.Err {
     return IO.println(text)
 }
 
-public function eprint(text :: string) returns nothing | zerr.ZigError {
+public function eprint(text :: string) returns nothing | error.Err {
     return IO.eprint(text)
 }
 
-public function eprintln(text :: string) returns nothing | zerr.ZigError {
+public function eprintln(text :: string) returns nothing | error.Err {
     return IO.eprintln(text)
 }
 
 # The next line of standard input, without its line ending, or `nothing` at
 # the end of input.
-public function input() returns string | nothing | zerr.ZigError {
+public function input() returns string | nothing | error.Err {
     const line is IO.input() as Line else {
         return line
     }
@@ -135,7 +149,7 @@ public function input() returns string | nothing | zerr.ZigError {
 }
 
 # The next byte of standard input, or `nothing` at the end of input.
-public function inputByte() returns byte | nothing | zerr.ZigError {
+public function inputByte() returns byte | nothing | error.Err {
     const value is IO.inputByte() as int else {
         return value
     }
@@ -144,8 +158,8 @@ public function inputByte() returns byte | nothing | zerr.ZigError {
 }
 
 # `print(prompt)`, then `input()`.
-public function inputPrompt(prompt :: string) returns string | nothing | zerr.ZigError {
+public function inputPrompt(prompt :: string) returns string | nothing | error.Err {
     const printed is print(prompt)
-    printed as zerr.ZigError then return printed else {}
+    printed as error.Err then return printed else {}
     return input()
 }

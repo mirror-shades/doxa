@@ -1205,8 +1205,19 @@ pub const Lowering = struct {
         return null;
     }
 
-    /// Whether `e` is a literal `placedAs` builds in place as `to`.
+    /// Whether `e` is a literal `placedAs` builds in place as `to`, or as the
+    /// member of `to` it becomes.
     pub fn builtInPlace(self: *Lowering, e: *ast.Expr, to: HIRType) Error!bool {
+        if (to.isBoxed()) return switch (e.data) {
+            .Grouping => |inner| if (inner) |x| self.builtInPlace(x, to) else false,
+            .StructLiteral, .Array, .InterpolatedString, .Binary => blk: {
+                const member = try self.g.typeOf(e);
+                // A fixed array becomes a dynamic one first (`convert`).
+                if (member.isBoxed() or (member == .Array and member.Array.size != null)) break :blk false;
+                break :blk self.builtInPlace(e, member);
+            },
+            else => false,
+        };
         return switch (e.data) {
             .Grouping => |inner| if (inner) |x| self.builtInPlace(x, to) else false,
             .StructLiteral => (try self.g.typeOf(e)).eql(to),
@@ -1227,6 +1238,10 @@ pub const Lowering = struct {
         if (try self.builtInPlace(e, to)) {
             var at = e;
             while (at.data == .Grouping) at = at.data.Grouping.?;
+            if (to.isBoxed()) {
+                const member = try self.g.typeOf(at);
+                return try self.convert(try self.placedAs(at, member, into) orelse return null, member, to);
+            }
             return switch (at.data) {
                 .StructLiteral => lower_expr.structLiteralIn(self, at, into),
                 .Array => lower_expr.arrayLiteralIn(self, at, (try self.literalAs(at, to)).?, into),

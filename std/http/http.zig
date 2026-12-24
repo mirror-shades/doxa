@@ -39,9 +39,9 @@ const gpa = std.heap.smp_allocator;
 //
 // A main-thread call that fails returns a Zig error: what Zig's std raised,
 // passed through, or the name Zig's std gives the same refusal. The block in
-// `http.doxa` passes each on as `zerr.ZigError` (`plan/std-errors.md`), whose
-// error set checks the names. An outcome is never an error: a non-2xx status
-// is a response, and a connection that ended is a `CloseReason`.
+// `http.doxa` passes each on by name in an `error.Err`, whose kind
+// `std/error.zig` picks. An outcome is never an error: a non-2xx status is a
+// response, and a connection that ended is a `CloseReason`.
 
 // ---------------------------------------------------------------------------
 // Limits
@@ -1984,12 +1984,17 @@ fn executeJob(job: *Job, io: Io) !void {
         if (method.requestHasBody()) {
             const mutable_body = try gpa.dupe(u8, job.body);
             defer gpa.free(mutable_body);
-            try request.sendBodyComplete(mutable_body);
+            request.sendBodyComplete(mutable_body) catch |err| return transportError(&request, err);
         } else {
-            try request.sendBodiless();
+            request.sendBodiless() catch |err| return transportError(&request, err);
         }
 
-        var response = try request.receiveHead(&.{});
+        var response = request.receiveHead(&.{}) catch |err| switch (err) {
+            // Here the server's headers are invalid. From `normalizeHeaders`
+            // the same error is about the caller's.
+            error.HttpHeadersInvalid => return error.ProtocolError,
+            else => return transportError(&request, err),
+        };
 
         if (response.head.status.class() == .redirect and response.head.location != null) {
             if (redirects_left == 0) return error.TooManyHttpRedirects;
@@ -2000,9 +2005,13 @@ fn executeJob(job: *Job, io: Io) !void {
             @memcpy(buffer[0..location.len], location);
             const previous = uri;
             var aux: []u8 = buffer[0..];
-            uri = try uri.resolveInPlace(location.len, &aux);
+            // Nor is a bad `Location` a bad URL from the caller.
+            uri = uri.resolveInPlace(location.len, &aux) catch |err| switch (err) {
+                error.NoSpaceLeft => return error.HttpRedirectLocationOversize,
+                else => return error.HttpRedirectLocationInvalid,
+            };
             var discard_buffer: [1024]u8 = undefined;
-            _ = try response.reader(&discard_buffer).discardRemaining();
+            _ = response.reader(&discard_buffer).discardRemaining() catch |err| return transportError(&request, err);
             if (!sameOrigin(previous, uri)) {
                 var kept: usize = 0;
                 for (headers.items) |header| {
@@ -2032,17 +2041,37 @@ fn executeJob(job: *Job, io: Io) !void {
             defer file.close(io);
             var file_buffer: [16 * 1024]u8 = undefined;
             var file_writer = file.writer(io, &file_buffer);
-            _ = try reader.streamRemaining(&file_writer.interface);
-            try file_writer.interface.flush();
+            _ = reader.streamRemaining(&file_writer.interface) catch |err| switch (err) {
+                error.ReadFailed => return transportError(&request, err),
+                error.WriteFailed => return file_writer.err orelse err,
+            };
+            file_writer.interface.flush() catch |err| return file_writer.err orelse err;
             return;
         }
 
         var collected: std.ArrayList(u8) = .empty;
         defer collected.deinit(gpa);
-        try reader.appendRemaining(gpa, &collected, .unlimited);
+        reader.appendRemaining(gpa, &collected, .unlimited) catch |err| return transportError(&request, err);
         job.response_body = try collected.toOwnedSlice(gpa);
         return;
     }
+}
+
+const TransportError = http.Reader.BodyError || http.Client.Connection.ReadError || net.Stream.Writer.Error;
+
+/// What a failed read or write of `request` ran into. Zig's readers and writers
+/// return only `ReadFailed` or `WriteFailed` and keep the error beside them.
+fn transportError(request: *const http.Client.Request, err: anytype) (@TypeOf(err) || TransportError) {
+    const connection = request.connection orelse return err;
+    switch (@as(anyerror, err)) {
+        error.ReadFailed => {
+            if (request.reader.body_err) |cause| return cause;
+            if (connection.getReadError()) |cause| return cause;
+        },
+        error.WriteFailed => if (connection.stream_writer.err) |cause| return cause,
+        else => {},
+    }
+    return err;
 }
 
 /// Runs `job` under one deadline that covers name resolution, connecting,

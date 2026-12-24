@@ -114,9 +114,10 @@ storage** and lets LLVM optimize it like C:
   threshold, arena otherwise) with GEP-based element access; no per-element indirection.
 - Dynamic arrays carry an `%ArrayHeader`, but scalar element *reads* are inline GEP loads computed in
   the IR, which is what lets LLVM hoist and vectorize element loops.
-- Scope elision removes the `doxa_scope_enter` / `doxa_scope_exit` round trip from functions whose
-  values are all scalar, so a leaf call in a tight loop is a plain call. Where the round trip remains,
-  it reuses a spare scope node and its retained buffers rather than allocating and freeing pages.
+- Scope elision removes the `doxa_scope_enter` / `doxa_scope_exit` round trip from functions that make
+  nothing in a scope of their own: those whose values are all scalar, so a leaf call in a tight loop is
+  a plain call, and those that only pass a call's result on. Where the round trip remains, it reuses a
+  spare scope node and its retained buffers rather than allocating and freeing pages.
 - A struct of up to eight scalar fields that nothing keeps lives in the frame of the function that
   makes it (`src/codegen/hir/register/frame.zig`). It is returned as its words and passed by address,
   with no arena and no runtime call, so LLVM can hold its fields in registers.
@@ -172,8 +173,8 @@ runtime-generic representation even though the static type is sitting right ther
   to preserving its identity), so
   `string_scopes` and the string rehome exports are gone. A3 has started retiring the clone-on-return:
   a struct or array literal that is the top-level value of a `return`, or stored into a container, is
-  born in its destination arena at construction instead of being deep-copied there, with only
-  other values still cloning.
+  born in its destination arena at construction instead of being deep-copied there. So is the result of
+  a call that a function returns without making anything else. Only other values still clone.
 
 - **Allocation and clone boundaries are opaque.** Heap allocation is an external `doxa_scope_alloc`;
   clones are external recursive calls; structs are written into process-global registries. None of
@@ -335,7 +336,8 @@ variable, enter a container that escapes, cross an alias call?) and then:
   strings, which are clone-decided statically);
 - place function results into the caller's region instead of clone-on-return (the destination is one
   region up the nest — a fact, not a runtime query), turning deep copies into placement — partially
-  landed (A3): direct-return struct/array literals are now constructed in the caller's arena;
+  landed (A3): direct-return struct/array literals are now constructed in the caller's arena, and so
+  is a call's result in a function that only returns it;
 - demote non-escaping values out of arenas entirely — partially landed: small scalar-only structs
   live in the frame (`src/codegen/hir/register/frame.zig`); arrays, strings and other structs do not.
 

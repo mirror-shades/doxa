@@ -13,6 +13,8 @@
 //!   at runtime.
 //! - **Returned arrays.** A fresh string array built solely for the caller
 //!   can be allocated there if every element's bytes also live that long.
+//! - **Returned calls.** A call whose result the function only returns makes it
+//!   in `@caller`, when nothing else needs the arenas opened here.
 //! - **Arenas.** An arena this function opens — its `scope.enter`, the
 //!   `scope.reset`s of it, and the block parameters that carry it — is dead
 //!   when no instruction names it but those, so the scope is not entered at
@@ -222,7 +224,8 @@ fn refineCopies(alloc: Alloc, program: *const ir.Program, f: *const ir.Function,
             }
         }
     }
-    if (!any) return placeReturnedStrings(alloc, program, f, record, &edit);
+    if (!any) return try placeReturnedStrings(alloc, program, f, record, &edit) orelse
+        try placeReturnedCalls(alloc, program, f, record);
     return try edit.apply(alloc, f);
 }
 
@@ -325,6 +328,96 @@ fn placeReturnedStrings(alloc: Alloc, program: *const ir.Program, f: *const ir.F
     if (try verify.verify(alloc, program, &placed) != null) return null;
     try record.copy(f, copy, .outlives);
     return placed;
+}
+
+/// Try once the ordinary copies have settled: `return g(x)` lends `g` this
+/// function's own `@caller`, so the result needs no copy out of an arena
+/// opened here. A callee's `@caller` is the innermost open arena, so this holds
+/// only if every arena opened here is then dead (`dropDeadArenas`).
+fn placeReturnedCalls(alloc: Alloc, program: *const ir.Program, f: *const ir.Function, record: *Record) Alloc.Error!?ir.Function {
+    const caller = f.params()[f.callerArena() orelse return null];
+    var edit = try Edit.init(alloc, f);
+    var copies: std.ArrayListUnmanaged(ir.Inst) = .empty;
+    var reads: ?[]const u32 = null;
+    for (f.blocks, 0..) |block, b| {
+        if (block.term != .@"return") continue;
+        const returned = block.term.@"return" orelse continue;
+        const copy_at = definedIn(f, returned, b) orelse continue;
+        const copy = block.insts[copy_at];
+        if (copy.op != .clone or copy.op.clone.arena != caller) continue;
+        if (reads == null) reads = try readCounts(alloc, f);
+        // The call is in this block, so it runs only to return: none of its
+        // results is left behind in the caller.
+        var result = copy.op.clone.operand;
+        const call_at = while (reads.?[@intFromEnum(result)] == 1) {
+            const at = definedIn(f, result, b) orelse break null;
+            switch (block.insts[at].op) {
+                .box, .unbox, .repack => |u| result = u.operand,
+                else => break at,
+            }
+        } else null;
+        const at = call_at orelse continue;
+        edit.replace[b][at] = try lendingCaller(alloc, program, block.insts[at].op, caller) orelse continue;
+        edit.alias[@intFromEnum(returned)] = copy.op.clone.operand;
+        edit.drop_inst[b][copy_at] = true;
+        try copies.append(alloc, copy);
+    }
+    if (copies.items.len == 0) return null;
+
+    const placed = try edit.apply(alloc, f);
+    const none_dead = try alloc.alloc(bool, program.functions.len);
+    @memset(none_dead, false);
+    var families = try Families.init(alloc, &placed);
+    families.markUsed(&placed, none_dead, program.functions);
+    for (placed.blocks) |block| for (block.insts) |inst| {
+        if (inst.op == .scope_enter and families.used[families.of(inst.result.?)]) return null;
+    };
+    for (copies.items) |copy| try record.copy(f, copy, .outlives);
+    return placed;
+}
+
+/// The call `op` with `caller` as the arena its result is made in; null for
+/// any other instruction.
+fn lendingCaller(alloc: Alloc, program: *const ir.Program, op: ir.Op, caller: ValueId) Alloc.Error!?ir.Op {
+    var lending = op;
+    switch (lending) {
+        inline .call, .call_zig => |*c, tag| {
+            const signatures = if (tag == .call) program.functions else program.zig_functions;
+            const index = signatures[@intFromEnum(c.callee)].callerArena() orelse return null;
+            const args = try alloc.dupe(ValueId, c.args);
+            args[index] = caller;
+            c.args = args;
+        },
+        else => return null,
+    }
+    return lending;
+}
+
+/// Where in block `b` the instruction that defines `v` is, if it is there.
+fn definedIn(f: *const ir.Function, v: ValueId, b: usize) ?usize {
+    return switch (f.values[@intFromEnum(v)].def) {
+        .param => null,
+        .inst => |at| if (@intFromEnum(at.block) == b) at.index else null,
+    };
+}
+
+/// How many operands name each value. A debug name is no read.
+fn readCounts(alloc: Alloc, f: *const ir.Function) Alloc.Error![]const u32 {
+    const Reads = struct {
+        of: []u32,
+        fn read(self: *const @This(), operand: ValueId) error{}!void {
+            self.of[@intFromEnum(operand)] += 1;
+        }
+    };
+    const reads = Reads{ .of = try alloc.alloc(u32, f.values.len) };
+    @memset(reads.of, 0);
+    for (f.blocks) |*block| {
+        for (block.insts) |*inst| {
+            if (inst.op != .debug_value) ir.forEachOperand(&inst.op, &reads, Reads.read) catch unreachable;
+        }
+        ir.forEachTermOperand(&block.term, &reads, Reads.read) catch unreachable;
+    }
+    return reads.of;
 }
 
 fn localSlot(f: *const ir.Function, buffer: ValueId) ?usize {

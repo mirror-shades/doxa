@@ -176,7 +176,8 @@ fn zigStruct(self: *FunctionEmitter, arena: []const u8, id: ir.StructId, slots: 
 
 /// A fallible Zig call (`DoxaError_<path>!<payload>`): the wrapper
 /// returns -1 on success, else the error's variant, and writes a payload
-/// through out-parameters. The result is the union, boxed either way.
+/// through out-parameters. The result is the union, boxed either way. An error
+/// that is a struct is built here, of that variant and the Zig error's name.
 pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const u8, args: []const u8, sig: ir.Signature, values: []const ValueId) Error!void {
     const result_type = sig.ret;
     var error_index: u32 = 0;
@@ -189,15 +190,23 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
         }
     }
     const sep = if (args.len == 0) "" else ", ";
+    // The name comes back through a last pair of out-parameters. Such a call
+    // passes the arena, so `args` always precedes them.
+    var name_slot: LeafSlot = undefined;
+    var tail: []const u8 = "";
+    if (sig.zig_error.? == .Struct) {
+        name_slot = .{ .at = try self.alloca("ptr"), .len = try self.alloca("i64") };
+        tail = try std.fmt.allocPrint(self.e.alloc, ", {s}", .{try leafArgs(self, &.{name_slot})});
+    }
     var word: []const u8 = "0";
     var len: []const u8 = "0";
     const raw = switch (payload) {
-        .Nothing => try self.tmp("call i64 {s}({s})", .{ symbol, args }),
+        .Nothing => try self.tmp("call i64 {s}({s}{s})", .{ symbol, args, tail }),
         .String => blk: {
             const slots = try self.stringSlots();
             try self.line("store ptr null, ptr {s}", .{slots.ptr});
             try self.line("store i64 0, ptr {s}", .{slots.len});
-            const r = try self.tmp("call i64 {s}({s}{s}ptr {s}, ptr {s})", .{ symbol, args, sep, slots.ptr, slots.len });
+            const r = try self.tmp("call i64 {s}({s}{s}ptr {s}, ptr {s}{s})", .{ symbol, args, sep, slots.ptr, slots.len, tail });
             word = try self.tmp("ptrtoint ptr {s} to i64", .{try self.tmp("load ptr, ptr {s}", .{slots.ptr})});
             len = try self.tmp("load i64, ptr {s}", .{slots.len});
             break :blk r;
@@ -205,7 +214,7 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
         .Array => blk: {
             const slot = try self.alloca("ptr");
             try self.line("store ptr null, ptr {s}", .{slot});
-            const r = try self.tmp("call i64 {s}({s}{s}ptr {s})", .{ symbol, args, sep, slot });
+            const r = try self.tmp("call i64 {s}({s}{s}ptr {s}{s})", .{ symbol, args, sep, slot, tail });
             word = try self.tmp("ptrtoint ptr {s} to i64", .{try self.tmp("load ptr, ptr {s}", .{slot})});
             break :blk r;
         },
@@ -219,7 +228,7 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
             const slot = try self.alloca(stored);
             // A failed call leaves the slot unwritten.
             try self.line("store {s} {s}, ptr {s}", .{ stored, if (payload == .Float) "0.0" else "0", slot });
-            const r = try self.tmp("call i64 {s}({s}{s}ptr {s})", .{ symbol, args, sep, slot });
+            const r = try self.tmp("call i64 {s}({s}{s}ptr {s}{s})", .{ symbol, args, sep, slot, tail });
             const loaded = try self.tmp("load {s}, ptr {s}", .{ stored, slot });
             const v = if (payload == .Tetra) try self.tmp("zext i1 {s} to i2", .{try self.tmp("trunc i8 {s} to i1", .{loaded})}) else loaded;
             word = (try boxes.payloadWords(self, v, payload)).bits;
@@ -230,7 +239,7 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
         .Struct => |id| blk: {
             var slots: std.ArrayListUnmanaged(LeafSlot) = .empty;
             try leafSlots(self, id, &slots);
-            const r = try self.tmp("call i64 {s}({s}{s}{s})", .{ symbol, args, sep, try leafArgs(self, slots.items) });
+            const r = try self.tmp("call i64 {s}({s}{s}{s}{s})", .{ symbol, args, sep, try leafArgs(self, slots.items), tail });
             const ok = try self.tmp("icmp eq i64 {s}, -1", .{r});
             const failed_from = self.label;
             const build = try self.split("zig.struct");
@@ -250,9 +259,30 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
     };
     const header = try self.e.boxHeader(result_type);
     const failed = try self.tmp("icmp ne i64 {s}, -1", .{raw});
-    const tag = try self.tmp("select i1 {s}, i32 {d}, i32 {d}", .{ failed, @intFromEnum(rt.DoxaTag.Enum), @intFromEnum(layout.valueTag(payload)) });
+    const failure = switch (sig.zig_error.?) {
+        // Built only on failure, as a struct payload is only on success.
+        .Struct => |id| blk: {
+            const succeeded_from = self.label;
+            const build = try self.split("zig.error");
+            const join = try self.split("zig.returned");
+            try self.line("br i1 {s}, label %{s}, label %{s}", .{ failed, build, join });
+            try self.enter(build);
+            const arena = callerArena(self, values, sig.roles);
+            const object = try structs.newStruct(self, arena, id);
+            const fields = self.e.layout.struct_fields[id];
+            try structs.storeField(self, object, arena, id, 0, fields[0], raw);
+            try structs.storeField(self, object, arena, id, 1, fields[1], try self.loadString(name_slot.at, name_slot.len.?));
+            const bits = try self.tmp("ptrtoint ptr {s} to i64", .{object});
+            const built_from = self.label;
+            try self.line("br label %{s}", .{join});
+            try self.enter(join);
+            break :blk try self.tmp("phi i64 [ {s}, %{s} ], [ 0, %{s} ]", .{ bits, built_from, succeeded_from });
+        },
+        else => raw,
+    };
+    const tag = try self.tmp("select i1 {s}, i32 {d}, i32 {d}", .{ failed, @intFromEnum(layout.valueTag(sig.zig_error.?)), @intFromEnum(layout.valueTag(payload)) });
     const reserved = try self.tmp("select i1 {s}, i32 {d}, i32 {d}", .{ failed, header | error_index, header | payload_index });
-    const bits = try self.tmp("select i1 {s}, i64 {s}, i64 {s}", .{ failed, raw, word });
+    const bits = try self.tmp("select i1 {s}, i64 {s}, i64 {s}", .{ failed, failure, word });
     const length = try self.tmp("select i1 {s}, i64 0, i64 {s}", .{ failed, len });
     const v0 = try self.tmp("insertvalue %DoxaValue undef, i32 {s}, 0", .{tag});
     const v1 = try self.tmp("insertvalue %DoxaValue {s}, i32 {s}, 1", .{ v0, reserved });

@@ -1,0 +1,12 @@
+public enum Kind { Other, NotFound }
+
+public struct Err {
+    public kind :: Kind,
+    public name :: string,
+}
+
+# `name` is out of another file's reach.
+public struct Sealed {
+    public kind :: Kind,
+    name :: string,
+}

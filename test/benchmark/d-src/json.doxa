@@ -1,0 +1,33 @@
+module std from @std()
+
+# The JSON writer a call at a time: each document is an array of small objects.
+# Every call can fail, so this also times what a fallible Zig call costs when
+# it succeeds. The C twin appends the same text to a growing buffer.
+public entry function main() {
+    const documents is 100
+    const records is 1_000
+    const names is ["alpha", "beta", "gamma", "delta"]
+    var checksum is 0
+
+    const t0 is std.time.monotonic()
+
+    for d while d < documents do d += 1 {
+        std.json.beginArray()
+        for i while i < records do i += 1 {
+            std.json.beginObject()
+            std.json.writeKey("id")
+            std.json.writeInt(i)
+            std.json.writeKey("name")
+            std.json.writeText(names[i % 4])
+            std.json.writeKey("even")
+            std.json.writeBoolean(i % 2 == 0)
+            std.json.end()
+        }
+        std.json.end()
+        checksum += @length(std.json.finish() as string else "")
+    }
+
+    const t1 is std.time.monotonic()
+
+    std.io.println("{t1 - t0}, {checksum}")
+}

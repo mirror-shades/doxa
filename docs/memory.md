@@ -104,7 +104,11 @@ Because a value can only be reached while its allocating scope is on the stack, 
 - **Clone on return.** A function frees its body scope on `return`; a heap
   return value is placed in the caller's arena first. A struct or array
   literal written in the `return` is built there directly, with the literals
-  nested in it, so the deep copy is folded into construction. The compiler
+  nested in it, so the deep copy is folded into construction. That holds for a
+  member of a union too, as in `return $Err { … }` from a function returning
+  `int | Err`. The result of a call written in the `return` is also made there
+  when the function allocates nothing else: a function that only passes a
+  result on opens no scope and copies nothing. The compiler
   can also build a fresh `string[]` in the caller's arena when the function
   fills it locally and returns it on its only normal exit. It follows the
   inputs to string views through slices and local assignments. The HIR

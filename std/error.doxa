@@ -6,3 +6,32 @@ public enum Method {
     Overflow,
     Unexpected,
 }
+
+## Why a library call failed, for choosing what to do about it. ##
+public enum Kind {
+    Other,
+    NotFound,
+    AccessDenied,
+    InvalidInput,
+    Timeout,
+    Unsupported,
+    AlreadyExists,
+    Closed,
+    Unreachable,
+}
+
+## A failed library call: a stable `kind`, and in `res` the native name, for
+   diagnostics. ##
+public struct Err {
+    public kind :: Kind,
+    public res :: string,
+
+    public function new(kind :: Kind, res :: string) returns Err {
+        return $Err { kind is kind, res is res }
+    }
+}
+
+public group StdError {
+    Method,
+    Err,
+}

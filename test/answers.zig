@@ -1736,9 +1736,9 @@ pub const expected_tui_quiet_results = [_]print_result{
     .{ .value = "screen 0x0" },
     .{ .value = "text 3" },
     .{ .value = "leave nothing" },
-    .{ .value = "present .NotOpenForWriting" },
-    .{ .value = "mouse .NotOpenForWriting" },
-    .{ .value = "poll .NotOpenForReading" },
+    .{ .value = "present { kind: .Other, res: \"NotOpenForWriting\" }" },
+    .{ .value = "mouse { kind: .Other, res: \"NotOpenForWriting\" }" },
+    .{ .value = "poll { kind: .Other, res: \"NotOpenForReading\" }" },
     .{ .value = "width 3 fit 6 0" },
     .{ .value = "next 3 0 4" },
     .{ .value = "previous 0 3 4" },
@@ -1838,6 +1838,23 @@ pub const expected_memory_string_append_in_place_results = [_]print_result{
     .{ .value = "p qrs" },
     .{ .value = "fghijklmnopqrstuvwxyz0123456789" },
     .{ .value = "252 <><0><01><01 ><0123456789abcdefghij>" },
+};
+
+pub const expected_returned_calls_results = [_]print_result{
+    .{ .value = "text 1, text 2, text 3" },
+    .{ .value = "name 4, [\"x 5\", \"y\"], [\"shared 1\", \"global\"], [\"item 7\"], label 6" },
+    .{ .value = "[6] <text 13> made 8, text 9, two 11, [\"one 10\"], last 12, text 14" },
+    .{ .value = "{ kind: .Other, res: \"who 15\" }" },
+    .{ .value = "{ kind: .Empty, res: \"no name\" }" },
+    .{ .value = "{ kind: .Other, res: \"who 15\" }" },
+    .{ .value = "[\"who 15\", \"who 15\", \"who 15!\"]" },
+    .{ .value = "<who 15>" },
+    .{ .value = "{ held: \"who 15\", box: { label: \"who 15\", items: [\"changed\", \"y\"] } }" },
+    .{ .value = "{ label: \"who 15\", items: [\"who 15\"] }" },
+    .{ .value = "{ kind: .Empty, res: \"none\" }" },
+    .{ .value = "[{ kind: .Other, res: \"negative -2\" }, { kind: .Empty, res: \"no name\" }, \"text 3\", \"text 16\"]" },
+    .{ .value = "[\"zzzzz\", { kind: .Empty, res: \"Empty\" }, \"text 4\", { kind: .Empty, res: \"no name\" }]" },
+    .{ .value = "200020" },
 };
 
 pub const expected_string_search_and_return_results = [_]print_result{

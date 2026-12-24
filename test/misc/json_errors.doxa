@@ -1,0 +1,23 @@
+# Each way `std.json` refuses: text that is not JSON, and a document the writer
+# was asked for that JSON cannot hold. `finish` gives the first refusal.
+import json from @std()
+
+entry function main() {
+    @print("syntax: {json.Node.parse("[1,]")}\n")
+    @print("truncated: {json.Node.parse("[1")}\n")
+    @print("no text: {json.Node.parse("")}\n")
+    @print("duplicate key: {json.Node.parse("\{\"a\":1,\"a\":2\}")}\n")
+
+    json.beginArray()
+    @print("key in an array: {json.writeKey("k")}\n")
+    var invalid :: byte[] is [255]
+    json.writeText(@pack(invalid))
+    @print("the first refusal: {json.finish()}\n")
+
+    @print("not UTF-8: {json.writeText(@pack(invalid))}\n")
+    json.finish()
+    json.beginObject()
+    @print("left open: {json.finish()}\n")
+    json.writeInt(1)
+    @print("next document: {json.finish()}\n")
+}

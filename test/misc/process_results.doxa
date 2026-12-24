@@ -1,14 +1,22 @@
 # `std.process` returns how a child ended and what it wrote as one result; a
 # non-zero exit is part of it, not an error (B028). The program runs itself
 # as the child, so no shell or helper binary is involved.
-import process, zerr from @std()
+import process, error, host, io from @std()
 
 function child() {
+    if (process.argv(1) as string else "") == "warn" then {
+        io.eprint("to stderr")
+        @exit(0)
+    }
+    if (process.argv(1) as string else "") == "cwd" then {
+        @print("{process.cwd()}\n")
+        @exit(0)
+    }
     @print("to stdout\n")
     @exit(3)
 }
 
-function describe(label :: string, r :: process.Term | zerr.ZigError) {
+function describe(label :: string, r :: process.Term | error.Err) {
     r as process.Term then @print("{label}: {r.kind} {r.code}\n") else @print("{label}: error {r}\n")
 }
 
@@ -27,10 +35,27 @@ entry function main() {
     }
     @print("capture: {run.term.kind} {run.term.code}, stdout {@length(run.stdout)} bytes, stderr {@length(run.stderr)} bytes\n")
 
+    const warned is process.execCaptureArgs(self, ["warn"]) as process.Run else {
+        @print("capture: error {warned}\n")
+        return
+    }
+    @print("warned: {warned.term.kind} {warned.term.code}, stdout [{warned.stdout}], stderr [{warned.stderr}]\n")
+
     describe("missing program", process.execArgs("./no-such-program-b028", []))
     @print("ok: {process.execOk("exit 0")} {process.execOk("exit 3")}\n")
 
     const far is process.argv(99)
     @print("argv(99): {far}\n")
     @print("unset: {process.getenv("DOXA_PROCESS_RESULTS_UNSET")}\n")
+
+    # Windows keeps a directory that a process is in.
+    if host.isWindows() then {
+        @print("cwd deleted: \{ kind: .NotFound, res: \"CurrentDirUnlinked\" \}\n")
+        return
+    }
+    const here is process.cwd() as string else "."
+    const folder is "test/out/process_results"
+    const program is host.path([here, self])
+    const inside is process.execCapture("mkdir -p {folder} && cd {folder} && rmdir ../process_results && '{program}' cwd") as process.Run else return
+    @print("cwd deleted: {inside.stdout}")
 }
