@@ -76,7 +76,7 @@ pub const Reporter = struct {
 
         pub fn init(reporter: *Reporter, file_or_uri: []const u8) FileNeedleContext {
             var ctx = FileNeedleContext{
-                .treat_as_uri = std.mem.startsWith(u8, file_or_uri, "file://"),
+                .treat_as_uri = isUri(file_or_uri),
             };
 
             if (ctx.treat_as_uri) {
@@ -214,7 +214,7 @@ pub const Reporter = struct {
             };
 
             self.appendDiagnostic(diag);
-            std.debug.print("Doxa[{s}]: {s}\n", .{ @tagName(final_severity), fallback_copy });
+            if (self.options.log_to_stderr) std.debug.print("Doxa[{s}]: {s}\n", .{ @tagName(final_severity), fallback_copy });
             return;
         };
 
@@ -236,7 +236,7 @@ pub const Reporter = struct {
             };
 
             self.appendDiagnostic(diag);
-            std.debug.print("Doxa[{s}]: {s}\n", .{ @tagName(final_severity), fallback_copy });
+            if (self.options.log_to_stderr) std.debug.print("Doxa[{s}]: {s}\n", .{ @tagName(final_severity), fallback_copy });
             return;
         };
 
@@ -361,6 +361,59 @@ pub const Reporter = struct {
         }
 
         self.diagnostics.shrinkRetainingCapacity(write_index);
+    }
+
+    /// The first error that is not located in `file_or_uri`.
+    pub fn firstErrorOutside(self: *Reporter, file_or_uri: []const u8) ?Diagnostic {
+        var needle = FileNeedleContext.init(self, file_or_uri);
+        defer needle.deinit(self);
+        for (self.diagnostics.items) |diag| {
+            if (diag.severity != .Error and diag.severity != .Internal) continue;
+            const loc = diag.loc orelse return diag;
+            if (!self.locationMatchesNeedle(loc, &needle)) return diag;
+        }
+        return null;
+    }
+
+    pub fn hasErrorIn(self: *Reporter, file_or_uri: []const u8) bool {
+        var needle = FileNeedleContext.init(self, file_or_uri);
+        defer needle.deinit(self);
+        for (self.diagnostics.items) |diag| {
+            if (diag.severity != .Error and diag.severity != .Internal) continue;
+            if (self.locationMatchesNeedle(diag.loc orelse continue, &needle)) return true;
+        }
+        return false;
+    }
+
+    /// Drop every diagnostic outside the document at `path`, and point the rest
+    /// at `path` and `uri`. A diagnostic borrows its file names, usually from
+    /// the analysis that reported it; this lets it outlive that analysis.
+    pub fn keepDocument(self: *Reporter, path: []const u8, uri: []const u8) void {
+        var needle = FileNeedleContext.init(self, uri);
+        defer needle.deinit(self);
+        var kept: usize = 0;
+        for (self.diagnostics.items) |diag| {
+            if (diag.loc == null or !self.locationMatchesNeedle(diag.loc.?, &needle)) {
+                self.freeDiagnostic(diag);
+                continue;
+            }
+            var own = diag;
+            own.loc.?.file = path;
+            own.loc.?.file_uri = uri;
+            if (own.related_info) |related| for (related) |*entry| {
+                entry.location.file_uri = if (self.locationMatchesNeedle(entry.location, &needle)) uri else self.lastingUri(entry.location);
+                entry.location.file = "";
+            };
+            self.diagnostics.items[kept] = own;
+            kept += 1;
+        }
+        self.diagnostics.shrinkRetainingCapacity(kept);
+    }
+
+    /// `loc`'s URI in memory the reporter owns, or null if it has none.
+    pub fn lastingUri(self: *Reporter, loc: Location) ?[]const u8 {
+        if (loc.file.len == 0) return null;
+        return self.ensureFileUri(self.io, loc.file) catch null;
     }
 
     pub fn toLspDiagnostics(self: *Reporter, allocator: std.mem.Allocator, file_or_uri: []const u8) ![]u8 {
@@ -507,7 +560,7 @@ pub const Reporter = struct {
 
     fn normalizeFileOrUri(self: *Reporter, file_or_uri: []const u8) []const u8 {
         if (file_or_uri.len == 0) return file_or_uri;
-        if (std.mem.startsWith(u8, file_or_uri, "file://")) return file_or_uri;
+        if (isUri(file_or_uri)) return file_or_uri;
         return self.ensureFileUri(self.io, file_or_uri) catch file_or_uri;
     }
 
@@ -707,6 +760,18 @@ pub const Reporter = struct {
         return uri;
     }
 };
+
+/// Whether `text` starts with a URI scheme. One letter before the colon is a
+/// Windows drive.
+fn isUri(text: []const u8) bool {
+    const colon = std.mem.indexOfScalar(u8, text, ':') orelse return false;
+    if (colon < 2) return false;
+    for (text[0..colon]) |byte| switch (byte) {
+        'a'...'z', 'A'...'Z', '0'...'9', '+', '-', '.' => {},
+        else => return false,
+    };
+    return true;
+}
 
 fn writeLspRange(writer: *std.Io.Writer, range: Range) !void {
     const end_line_raw = if (range.end_line == 0) range.start_line else range.end_line;

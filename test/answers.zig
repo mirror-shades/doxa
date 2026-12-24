@@ -187,6 +187,10 @@ pub const expected_nesting_at_limit_results = [_]print_result{
     .{ .value = "1" },
 };
 
+pub const expected_tree_height_at_limit_results = [_]print_result{
+    .{ .value = "766" },
+};
+
 pub const expected_std_math_results = [_]print_result{
     .{ .value = "int -9223372036854775808 9223372036854775807" },
     .{ .value = "byte 0x00 0xFF" },

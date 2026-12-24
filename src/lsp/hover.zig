@@ -126,11 +126,11 @@ fn buildDotHover(
     }
     for (ct.enum_variants) |variant| {
         if (std.mem.eql(u8, variant, member_text)) {
-            try writer.writeAll("{\"contents\":{\"kind\":\"markdown\",\"value\":\"`enum `");
-            try transport.writeJsonValue(writer, type_name);
-            try writer.writeAll(".");
-            try transport.writeJsonValue(writer, variant);
-            try writer.writeAll("`\"}}");
+            const markdown = try std.fmt.allocPrint(env.allocator, "`enum {s}.{s}`", .{ type_name, variant });
+            defer env.allocator.free(markdown);
+            try writer.writeAll("{\"contents\":{\"kind\":\"markdown\",\"value\":");
+            try transport.writeJsonValue(writer, markdown);
+            try writer.writeAll("}}");
             return true;
         }
     }

@@ -9,8 +9,14 @@ const stdlib = @import("../stdlib/catalog.zig");
 pub const JsonValue = std.json.Value;
 
 pub const Document = struct {
-    path: []const u8,
+    /// Null for a document that is not a file (`untitled:`), which has no
+    /// directory to resolve its imports from.
+    path: ?[]const u8,
     text: []u8,
+    /// What the last analysis of this document found.
+    index: SymbolIndex,
+    /// Whether `text` has changed since that analysis.
+    stale: bool = true,
 };
 
 pub const CachedField = struct {
@@ -72,7 +78,9 @@ pub const SymbolIndex = struct {
     variables: std.StringHashMap([]const u8),
     modules: std.StringHashMap(void),
     symbols: std.array_list.Managed(SymbolEntry),
-    module_members: std.StringHashMap(std.array_list.Managed([]const u8)),
+    /// The arena owns the lists. They hold no allocator, whose pointer to the
+    /// arena would dangle once the index moves, as an open document's does.
+    module_members: std.StringHashMap(std.ArrayList([]const u8)),
     /// User-defined callables, keyed by qualified name: `foo` for a top-level
     /// function, `Type.method` for a struct method.
     callables: std.StringHashMap(*CachedCallable),
@@ -85,7 +93,7 @@ pub const SymbolIndex = struct {
             .variables = std.StringHashMap([]const u8).init(allocator),
             .modules = std.StringHashMap(void).init(allocator),
             .symbols = std.array_list.Managed(SymbolEntry).init(allocator),
-            .module_members = std.StringHashMap(std.array_list.Managed([]const u8)).init(allocator),
+            .module_members = std.StringHashMap(std.ArrayList([]const u8)).init(allocator),
             .callables = std.StringHashMap(*CachedCallable).init(allocator),
             .inlay_hints = std.array_list.Managed(CachedInlayHint).init(allocator),
             .arena = std.heap.ArenaAllocator.init(allocator),
@@ -96,10 +104,6 @@ pub const SymbolIndex = struct {
         self.types.deinit();
         self.variables.deinit();
         self.modules.deinit();
-        {
-            var it = self.module_members.iterator();
-            while (it.next()) |entry| entry.value_ptr.deinit();
-        }
         self.module_members.deinit();
         self.symbols.deinit();
         self.callables.deinit();
@@ -111,10 +115,6 @@ pub const SymbolIndex = struct {
         self.types.clearRetainingCapacity();
         self.variables.clearRetainingCapacity();
         self.modules.clearRetainingCapacity();
-        {
-            var it = self.module_members.iterator();
-            while (it.next()) |entry| entry.value_ptr.clearRetainingCapacity();
-        }
         self.module_members.clearRetainingCapacity();
         self.symbols.clearRetainingCapacity();
         self.callables.clearRetainingCapacity();

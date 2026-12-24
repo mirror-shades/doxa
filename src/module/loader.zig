@@ -53,7 +53,7 @@ pub const ModuleLoader = struct {
     /// instead of parsing the root a second time.
     pub fn registerEntry(self: *ModuleLoader, path: []const u8, source: []const u8, statements: []ast.Stmt) ErrorList!*ModuleRecord {
         std.debug.assert(self.graph.count() == 0);
-        const physical = graph_mod.physicalPath(self.io, self.allocator, path) catch |err| switch (err) {
+        const physical = self.entryPath(path) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
                 self.reporter.reportCompileError(null, ErrorCode.MODULE_NOT_FOUND, "Entry file '{s}' could not be resolved", .{path});
@@ -63,6 +63,17 @@ pub const ModuleLoader = struct {
         const record = try self.intern(physical, .doxa, path, null);
         self.graph.completeExternalParse(record, source, path, try blockOf(self.allocator, statements));
         return record;
+    }
+
+    /// The entry file's real path. An editor may hold a document it has not
+    /// saved yet: that one is identified by its directory's real path.
+    fn entryPath(self: *ModuleLoader, path: []const u8) ![]u8 {
+        return graph_mod.physicalPath(self.io, self.allocator, path) catch |err| {
+            if (err != error.FileNotFound) return err;
+            const dir = try graph_mod.physicalPath(self.io, self.allocator, std.fs.path.dirname(path) orelse ".");
+            defer self.allocator.free(dir);
+            return std.fs.path.join(self.allocator, &.{ dir, std.fs.path.basename(path) });
+        };
     }
 
     /// Drive a record through the Parse stage. Parsing is pure syntax and never

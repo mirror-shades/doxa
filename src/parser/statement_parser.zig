@@ -88,6 +88,8 @@ pub fn parseBlockStmt(self: *Parser) ErrorList![]ast.Stmt {
     }
     try self.enterNesting();
     defer self.leaveNesting();
+    const outer = self.beginTree();
+    defer self.endTree(outer);
     self.advance();
 
     var statements = std.array_list.Managed(ast.Stmt).init(self.allocator);
@@ -110,6 +112,7 @@ pub fn parseBlockStmt(self: *Parser) ErrorList![]ast.Stmt {
     }
     self.advance();
 
+    try self.growTree(1);
     return statements.toOwnedSlice();
 }
 
@@ -184,7 +187,12 @@ fn parseStatementBody(self: *Parser) ErrorList!ast.Stmt {
     return switch (self.peek().type) {
         .ZIG => declaration_parser.parseZigDecl(self),
         .VAR, .CONST => declaration_parser.parseVarDecl(self),
-        .FUNCTION => declaration_parser.parseFunctionDecl(self),
+        .FUNCTION => blk: {
+            // Refused later (E2029), but its body may hold another.
+            try self.enterNesting();
+            defer self.leaveNesting();
+            break :blk try declaration_parser.parseFunctionDecl(self);
+        },
         .RETURN => parseReturnStmt(self),
         .LIFT => parseLiftStmt(self),
         .CONTINUE => parseContinueStmt(self),
@@ -239,6 +247,8 @@ fn parseStatementBody(self: *Parser) ErrorList!ast.Stmt {
 }
 
 pub fn parseStructDeclStmt(self: *Parser) ErrorList!ast.Stmt {
+    try self.enterNesting();
+    defer self.leaveNesting();
     const expr = try declaration_parser.parseStructDecl(self, null, .NONE) orelse return error.InvalidExpression;
     return ast.Stmt{
         .base = .{
