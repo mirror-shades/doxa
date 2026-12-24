@@ -55,6 +55,16 @@ entry function main() {
     @print("{tetras[19]} {colors[19]} {points[8].y} {points[19].y} {names[8].name} {names[19].n}\n")
     @print("{rows[19]} {tints[19]} {@length(nothings)}\n")
 
+    # Inserting and removing before the end changes only the length.
+    @insert(nothings, 1, nothing)
+    @assert(@length(nothings) == 21)
+    nothings[20] is nothing
+    @remove(nothings, 0)
+    @assert(@length(nothings) == 20)
+    @pop(nothings)
+    @assert(@length(nothings) == 19)
+    @print("{nothings[18]}\n")
+
     # The length a push writes is the one the next read, push and check see.
     var out :: int[] is []
     fill(^out, 9)

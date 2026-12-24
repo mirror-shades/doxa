@@ -137,6 +137,11 @@ pub fn arrayGet(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, in
     try elementCheck(self, array, index);
     const t = self.doxaOf(array);
     const element = t.Array.element.*;
+    // A nothing[] still checks the index, but has no element address.
+    if (element == .Nothing) {
+        self.names[@intFromEnum(inst.result.?)] = "0";
+        return;
+    }
     const at = try elementPtr(self, array, self.name(index));
     const fixed = t.Array.size != null;
     // An inline element — a nested fixed array, a flat struct — is its
@@ -150,7 +155,6 @@ pub fn arrayGet(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, in
             const byte = try self.tmp("load i8, ptr {s}" ++ alias.element, .{at});
             try self.def(inst, "trunc i8 {s} to i2", .{byte});
         },
-        .Nothing => self.names[@intFromEnum(inst.result.?)] = "0",
         else => try self.def(inst, "load {s}, ptr {s}" ++ alias.element, .{ layout.elementStorageType(element), at }),
     }
 }
@@ -168,6 +172,7 @@ fn storeElement(self: *FunctionEmitter, array: ValueId, index: []const u8, value
     const t = self.doxaOf(array);
     const fixed = t.Array.size != null;
     const element = t.Array.element.*;
+    if (element == .Nothing) return;
     const at = try elementPtr(self, array, index);
     const v = self.name(value);
     if (fixed and element == .Array and element.Array.size != null) {
@@ -176,7 +181,6 @@ fn storeElement(self: *FunctionEmitter, array: ValueId, index: []const u8, value
         try self.line("call void @llvm.memcpy.p0.p0.i64(ptr {s}, ptr {s}, i64 {d}, i1 false)", .{ at, v, @as(u64, self.e.layout.structWordsOf(element.Struct)) * 8 });
     } else switch (element) {
         .Tetra => try self.line("store i8 {s}, ptr {s}" ++ alias.element, .{ try self.tmp("zext i2 {s} to i8", .{v}), at }),
-        .Nothing => {},
         else => try self.line("store {s} {s}, ptr {s}" ++ alias.element, .{ layout.elementStorageType(element), v, at }),
     }
 }
