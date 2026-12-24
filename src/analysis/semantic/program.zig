@@ -2,12 +2,12 @@
 
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
-const Memory = @import("../../utils/memory.zig");
-const Scope = Memory.Scope;
-const Variable = Memory.Variable;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const memory = @import("../../utils/memory.zig");
+const Scope = memory.Scope;
+const Variable = memory.Variable;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const helpers = @import("helpers.zig");
 const names = @import("names.zig");
 const graph_mod = @import("../../module/graph.zig");
@@ -15,7 +15,7 @@ const ModuleRecord = graph_mod.ModuleRecord;
 const ModuleId = graph_mod.ModuleId;
 const effects = @import("effects.zig");
 const borrows = @import("borrows.zig");
-const Types = @import("../../types/types.zig");
+const types = @import("../../types/types.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const Enclosing = SemanticAnalyzer.Enclosing;
 const Returning = SemanticAnalyzer.Returning;

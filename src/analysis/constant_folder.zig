@@ -1,13 +1,13 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
 const TokenLiteral = @import("../types/types.zig").TokenLiteral;
-const Tetra = @import("../types/types.zig").Tetra;
 const Reporter = @import("../utils/reporting.zig").Reporter;
 const consteval = @import("consteval.zig");
+const semantic = @import("semantic/semantic.zig");
 
 /// Folds constant expressions in place. What an operator computes is
-/// `consteval`'s; the folder only walks the tree, tracks which names are
-/// constants, and rewrites a node whose operands are literals.
+/// `consteval`'s. The folder walks the tree, reads analyzed binding identities
+/// and rewrites nodes whose operands are literals.
 pub const ConstantFolder = struct {
     allocator: std.mem.Allocator,
     reporter: *Reporter,
@@ -15,92 +15,10 @@ pub const ConstantFolder = struct {
     /// conversion with no value). Each fault is reported where it happened
     /// and its node left unfolded.
     faulted: bool = false,
-    /// `const` bindings whose initializers folded to literals in this pass.
-    comptime_bindings: std.array_list.Managed(std.StringHashMap(TokenLiteral)),
-    /// Names that are *not* compile-time constants in each scope: function
-    /// parameters, mutable variables, non-literal constants, and loop / query
-    /// bindings. These hide same-named constants from outer scopes so a
-    /// reference is never folded to a value it does not actually hold.
-    shadowed_names: std.array_list.Managed(std.StringHashMap(void)),
-    /// What analysis typed each node: every rewrite keeps its node's type.
-    types: ?*const std.AutoHashMap(ast.NodeId, *ast.TypeInfo),
+    analysis: *semantic.SemanticAnalyzer,
 
-    /// A folder is syntax-local: it sees one file's statements and folds a
-    /// name only to a constant it watched that file bind.
-    pub fn init(allocator: std.mem.Allocator, reporter: *Reporter, types: ?*const std.AutoHashMap(ast.NodeId, *ast.TypeInfo)) ConstantFolder {
-        var folder = ConstantFolder{
-            .allocator = allocator,
-            .reporter = reporter,
-            .types = types,
-            .comptime_bindings = std.array_list.Managed(std.StringHashMap(TokenLiteral)).init(allocator),
-            .shadowed_names = std.array_list.Managed(std.StringHashMap(void)).init(allocator),
-        };
-        folder.pushBindingScope();
-        return folder;
-    }
-
-    pub fn deinit(self: *ConstantFolder) void {
-        while (self.comptime_bindings.items.len > 0) {
-            self.popBindingScope();
-        }
-        self.comptime_bindings.deinit();
-        self.shadowed_names.deinit();
-    }
-
-    fn pushBindingScope(self: *ConstantFolder) void {
-        self.comptime_bindings.append(std.StringHashMap(TokenLiteral).init(self.allocator)) catch {};
-        self.shadowed_names.append(std.StringHashMap(void).init(self.allocator)) catch {};
-    }
-
-    fn popBindingScope(self: *ConstantFolder) void {
-        if (self.comptime_bindings.items.len == 0) return;
-        var map = self.comptime_bindings.pop().?;
-        map.deinit();
-        var shadow_map = self.shadowed_names.pop().?;
-        shadow_map.deinit();
-    }
-
-    fn bindComptime(self: *ConstantFolder, name: []const u8, value: TokenLiteral) void {
-        if (self.comptime_bindings.items.len == 0) return;
-        const map = &self.comptime_bindings.items[self.comptime_bindings.items.len - 1];
-        map.put(name, value) catch {};
-    }
-
-    fn bindShadow(self: *ConstantFolder, name: []const u8) void {
-        if (self.shadowed_names.items.len == 0) return;
-        const map = &self.shadowed_names.items[self.shadowed_names.items.len - 1];
-        map.put(name, {}) catch {};
-    }
-
-    /// Record a declaration. Constants that folded to a literal become
-    /// foldable bindings; everything else (mutable variables, non-literal
-    /// constants, loop counters, parameters) only hides outer bindings.
-    fn bindName(self: *ConstantFolder, name: []const u8, is_mutable: bool, folded_initializer: ?*ast.Expr) void {
-        if (is_mutable) return self.bindShadow(name);
-        const literal: ?TokenLiteral = if (folded_initializer) |initializer| switch (initializer.data) {
-            .Literal => |lit| lit,
-            else => null,
-        } else null;
-        if (literal) |value| self.bindComptime(name, value) else self.bindShadow(name);
-    }
-
-    fn lookupComptime(self: *ConstantFolder, name: []const u8) ?TokenLiteral {
-        var i = self.comptime_bindings.items.len;
-        while (i > 0) {
-            i -= 1;
-            // A non-constant binding shadows any outer constant of the same name.
-            if (self.shadowed_names.items[i].contains(name)) return null;
-            if (self.comptime_bindings.items[i].get(name)) |value| return value;
-        }
-        return null;
-    }
-
-    fn enterScope(self: *ConstantFolder) void {
-        self.pushBindingScope();
-    }
-
-    fn leaveScope(self: *ConstantFolder) void {
-        self.popBindingScope();
+    pub fn init(allocator: std.mem.Allocator, reporter: *Reporter, analysis: *semantic.SemanticAnalyzer) ConstantFolder {
+        return .{ .allocator = allocator, .reporter = reporter, .analysis = analysis };
     }
 
     pub fn foldExpr(self: *ConstantFolder, expr: *ast.Expr) std.mem.Allocator.Error!*ast.Expr {
@@ -108,12 +26,12 @@ pub const ConstantFolder = struct {
             .Literal, .EnumMember, .DefaultArgPlaceholder, .Unreachable, .Break, .This, .TypeExpr, .EnumDecl, .GroupDecl, .Held => {
                 return expr;
             },
-            .Variable => |var_token| {
-                // Substitute the constant in place so the rewrite survives even
-                // where the parent cannot be re-pointed (array elements, opaque
-                // argument lists).
-                if (self.lookupComptime(var_token.lexeme)) |value| {
-                    expr.data = .{ .Literal = value };
+            .Variable => {
+                const target = self.analysis.getStoreTarget(expr.base.id) orelse return expr;
+                if (self.analysis.constants.get(target.storage)) |value| {
+                    // An explicitly annotated union may hold a scalar. Its
+                    // read still needs the box or the narrowing conversion.
+                    if (literalIs(value, target.read)) self.rewrite(expr, value);
                 }
                 return expr;
             },
@@ -174,7 +92,17 @@ pub const ConstantFolder = struct {
             },
             .Grouping => |grouping| {
                 if (grouping) |inner_expr| {
-                    expr.data.Grouping = try self.foldExpr(inner_expr);
+                    const inner = try self.foldExpr(inner_expr);
+                    expr.data.Grouping = inner;
+                    // Retain the grouping's node, source range and analyzed
+                    // type. Transfer the literal without freeing its payload.
+                    if (inner.data == .Literal) {
+                        const ty = self.analysis.type_cache.get(expr.base.id) orelse return expr;
+                        if (literalIs(inner.data.Literal, ty)) {
+                            self.rewrite(expr, inner.data.Literal);
+                            self.allocator.destroy(inner);
+                        }
+                    }
                 }
                 return expr;
             },
@@ -184,14 +112,11 @@ pub const ConstantFolder = struct {
                     if_expr.condition = folded_condition;
 
                     if (folded_condition.data == .Literal and folded_condition.data.Literal == .tetra) {
-                        if (consteval.holds(folded_condition.data.Literal.tetra)) {
-                            if (if_expr.then_branch) |then_branch| {
-                                return try self.foldExpr(then_branch);
-                            }
-                        } else {
-                            // The parser supplies an `else` to every `if`.
-                            return try self.foldExpr(if_expr.else_branch.?);
-                        }
+                        const take_then = consteval.holds(folded_condition.data.Literal.tetra);
+                        try self.analysis.selected_then.put(self.analysis.allocator, expr.base.id, take_then);
+                        const arm = if (take_then) if_expr.then_branch else if_expr.else_branch;
+                        if (arm) |chosen| _ = try self.foldExpr(chosen);
+                        return expr;
                     }
                 }
 
@@ -204,9 +129,6 @@ pub const ConstantFolder = struct {
                 return expr;
             },
             .Block => |*block| {
-                self.enterScope();
-                defer self.leaveScope();
-
                 for (block.statements) |*stmt| {
                     _ = try self.foldStmt(stmt);
                 }
@@ -245,24 +167,13 @@ pub const ConstantFolder = struct {
                 const folded_left = try self.foldExpr(logical.left);
                 logical.left = folded_left;
 
-                // `and` and `or` short-circuit: a left side that decides
-                // the value leaves the right unevaluated, so it is never
-                // folded (a fault there never happens). Exactly as lowering
-                // decides it (`shortCircuit`): `and` is false unless its
-                // left holds, `or` true when it does.
-                if (folded_left.data == .Literal and folded_left.data.Literal == .tetra) {
-                    const holds = consteval.holds(folded_left.data.Literal.tetra);
-                    const decided: ?Tetra = switch (logical.operator.type) {
-                        .AND => if (holds) null else .false,
-                        .OR => if (holds) .true else null,
-                        else => null,
-                    };
-                    if (decided) |value| {
+                if (folded_left.data == .Literal) {
+                    if (consteval.shortCircuit(logical.operator.type, folded_left.data.Literal)) |value| {
                         logical.left.deinit(self.allocator);
                         self.allocator.destroy(logical.left);
                         logical.right.deinit(self.allocator);
                         self.allocator.destroy(logical.right);
-                        self.rewrite(expr, .{ .tetra = value });
+                        self.rewrite(expr, value);
                         return expr;
                     }
                 }
@@ -287,12 +198,6 @@ pub const ConstantFolder = struct {
             },
             .StructDecl => |*struct_decl| {
                 for (struct_decl.methods) |method| {
-                    self.enterScope();
-                    defer self.leaveScope();
-
-                    for (method.params) |param| {
-                        self.bindShadow(param.name.lexeme);
-                    }
                     for (method.params) |*param| {
                         if (param.default_value) |default_value| {
                             param.default_value = try self.foldExpr(default_value);
@@ -329,13 +234,11 @@ pub const ConstantFolder = struct {
                 return expr;
             },
             .Exists => |*exists| {
-                self.bindShadow(exists.variable.lexeme);
                 exists.array = try self.foldExpr(exists.array);
                 exists.condition = try self.foldExpr(exists.condition);
                 return expr;
             },
             .ForAll => |*forall| {
-                self.bindShadow(forall.variable.lexeme);
                 forall.array = try self.foldExpr(forall.array);
                 forall.condition = try self.foldExpr(forall.condition);
                 return expr;
@@ -348,6 +251,16 @@ pub const ConstantFolder = struct {
                 return expr;
             },
             .InternalCall => |*call| {
+                // Only a name can be skipped. A call returning a fixed array
+                // can have effects even when its length is known.
+                if (call.method.type == .LENGTH and call.receiver.data == .Variable) {
+                    if (self.analysis.getStoreTarget(call.receiver.base.id)) |target| {
+                        if (consteval.fixedArrayLength(target.read)) |length| {
+                            self.rewrite(expr, .{ .int = length });
+                            return expr;
+                        }
+                    }
+                }
                 call.receiver = try self.foldExpr(call.receiver);
                 for (call.arguments) |argument| {
                     _ = try self.foldExpr(argument);
@@ -403,18 +316,8 @@ pub const ConstantFolder = struct {
             .Loop => |*loop| {
                 // What the loop iterates belongs to the scope around it.
                 if (loop.over) |over| loop.over = try self.foldExpr(over);
-                self.enterScope();
-                defer self.leaveScope();
 
-                // Loop counters are assigned by the loop machinery regardless of
-                // how the desugared declaration flags mutability; they must
-                // shadow same-named outer constants, never fold to them.
-                if (loop.var_decl) |var_decl| {
-                    _ = try self.foldStmt(var_decl);
-                    if (var_decl.data == .VarDecl) {
-                        self.bindShadow(var_decl.data.VarDecl.name.lexeme);
-                    }
-                }
+                if (loop.var_decl) |var_decl| _ = try self.foldStmt(var_decl);
                 if (loop.condition) |condition| {
                     loop.condition = try self.foldExpr(condition);
                 }
@@ -445,7 +348,6 @@ pub const ConstantFolder = struct {
                 if (folded) |f| {
                     var_decl.initializer = f;
                 }
-                self.bindName(var_decl.name.lexeme, var_decl.type_info.is_mutable, folded);
             },
             .Return => |*ret| {
                 if (ret.value) |value| {
@@ -453,12 +355,6 @@ pub const ConstantFolder = struct {
                 }
             },
             .FunctionDecl => |*func| {
-                self.enterScope();
-                defer self.leaveScope();
-
-                for (func.params) |param| {
-                    self.bindShadow(param.name.lexeme);
-                }
                 for (func.params) |*param| {
                     if (param.default_value) |default_value| {
                         param.default_value = try self.foldExpr(default_value);
@@ -490,9 +386,9 @@ pub const ConstantFolder = struct {
     /// it replaces.
     fn rewrite(self: *ConstantFolder, expr: *ast.Expr, value: TokenLiteral) void {
         if (std.debug.runtime_safety) {
-            if (self.types) |types| if (types.get(expr.base.id)) |analyzed| {
+            if (self.analysis.type_cache.get(expr.base.id)) |analyzed| {
                 std.debug.assert(literalIs(value, analyzed));
-            };
+            }
         }
         expr.data = .{ .Literal = value };
     }
@@ -524,3 +420,19 @@ pub const ConstantFolder = struct {
         }
     }
 };
+
+test "constant folder: recording constants and branch choices propagates allocation failures" {
+    const Probe = struct {
+        fn run(allocator: std.mem.Allocator) !void {
+            var values: semantic.ConstantValues = .empty;
+            defer values.deinit(allocator);
+            var choices: semantic.BranchChoices = .empty;
+            defer choices.deinit(allocator);
+            try values.put(allocator, 0, .{ .int = 42 });
+            try choices.put(allocator, 1, false);
+            try std.testing.expectEqual(@as(i64, 42), values.get(0).?.int);
+            try std.testing.expect(!choices.get(1).?);
+        }
+    };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, Probe.run, .{});
+}

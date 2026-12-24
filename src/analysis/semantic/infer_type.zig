@@ -4,8 +4,8 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 const helpers = @import("./helpers.zig");
 const type_ops = @import("type_ops.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
@@ -116,7 +116,7 @@ fn reportTypeValue(self: *SemanticAnalyzer, expr: *const ast.Expr) void {
     if (resolved != .type) return;
     self.reporter.reportCompileError(
         getLocationFromBase(expr.base),
-        Errors.ErrorCode.TYPE_NOT_A_VALUE,
+        errors.ErrorCode.TYPE_NOT_A_VALUE,
         "Type '{s}' is not a value",
         .{resolved.type.name},
     );
@@ -132,7 +132,7 @@ fn reportFunctionValue(self: *SemanticAnalyzer, expr: *const ast.Expr) void {
     };
     self.reporter.reportCompileError(
         getLocationFromBase(expr.base),
-        Errors.ErrorCode.FUNCTION_NOT_A_VALUE,
+        errors.ErrorCode.FUNCTION_NOT_A_VALUE,
         "Function '{s}' is not a value: call it, or bind it with `const` to give it another name",
         .{name},
     );

@@ -13,13 +13,13 @@ const internal_call_parser = @import("internal_call_parser.zig");
 const ast = @import("../ast/ast.zig");
 const tree = @import("../ast/tree.zig");
 
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Location = Reporting.Location;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const Location = reporting.Location;
 
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 
 fn parserErrorHint(err: anyerror) []const u8 {
     return switch (err) {
@@ -1116,44 +1116,6 @@ pub const Parser = struct {
         return enum_member;
     }
 
-    pub fn arrayPush(self: *Parser, array: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
-        if (array == null) return error.ExpectedExpression;
-
-        const element = try expression_parser.parseExpression(self) orelse return error.ExpectedExpression;
-
-        const push_expr = try self.allocator.create(ast.Expr);
-        push_expr.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(self.peek()),
-            },
-            .data = .{
-                .ArrayPush = .{
-                    .array = array.?,
-                    .element = element,
-                },
-            },
-        };
-
-        return push_expr;
-    }
-
-    pub fn arrayIsEmpty(self: *Parser, array: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
-        if (array == null) return error.ExpectedExpression;
-
-        const empty_expr = try self.allocator.create(ast.Expr);
-        empty_expr.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(self.peek()),
-            },
-            .data = .{
-                .ArrayIsEmpty = .{ .array = array.? },
-            },
-        };
-        return empty_expr;
-    }
-
     pub fn previous(self: *Parser) token.Token {
         if (self.current == 0) {
             return self.tokens[0];
@@ -1173,64 +1135,5 @@ pub const Parser = struct {
         }
         const last = if (i == 0) start else self.tokens[i - 1];
         return .merge(.fromToken(start), .fromToken(last));
-    }
-
-    pub fn arrayPop(self: *Parser, array: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
-        if (array == null) return error.ExpectedExpression;
-
-        const pop_expr = try self.allocator.create(ast.Expr);
-        pop_expr.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(self.peek()),
-            },
-            .data = .{
-                .ArrayPop = .{
-                    .array = array.?,
-                },
-            },
-        };
-
-        return pop_expr;
-    }
-
-    pub fn arrayConcat(self: *Parser, array: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
-        if (array == null) return error.ExpectedExpression;
-
-        const array2 = try expression_parser.parseExpression(self) orelse return error.ExpectedExpression;
-
-        const concat_expr = try self.allocator.create(ast.Expr);
-        concat_expr.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(self.peek()),
-            },
-            .data = .{
-                .ArrayConcat = .{
-                    .array = array.?,
-                    .array2 = array2,
-                },
-            },
-        };
-        return concat_expr;
-    }
-
-    pub fn arrayLength(self: *Parser, array: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr {
-        if (array == null) return error.ExpectedExpression;
-
-        const length_expr = try self.allocator.create(ast.Expr);
-        length_expr.* = .{
-            .base = .{
-                .id = ast.generateNodeId(),
-                .span = ast.SourceSpan.fromToken(self.peek()),
-            },
-            .data = .{
-                .ArrayLength = .{
-                    .array = array.?,
-                },
-            },
-        };
-
-        return length_expr;
     }
 };

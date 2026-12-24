@@ -1,9 +1,9 @@
 //! Completion payloads and item rendering.
 
 const std = @import("std");
-const Types = @import("../types/types.zig");
+const types = @import("../types/types.zig");
 const stdlib = @import("../stdlib/catalog.zig");
-const InternalMethods = @import("internal_methods.zig");
+const internal_methods = @import("internal_methods.zig");
 const model = @import("model.zig");
 const render = @import("render.zig");
 const transport = @import("transport.zig");
@@ -52,14 +52,14 @@ pub fn writeIntrinsicCompletions(
     edit: model.CompletionEdit,
 ) !void {
     var first = true;
-    for (InternalMethods.all()) |*info| {
+    for (internal_methods.all()) |*info| {
         const label = try std.fmt.allocPrint(allocator, "@{s}", .{info.name});
         defer allocator.free(label);
         if (!isMemberMatch(label, prefix)) continue;
 
-        const detail = try InternalMethods.signature(allocator, info);
+        const detail = try internal_methods.signature(allocator, info);
         defer allocator.free(detail);
-        const snippet = try InternalMethods.snippet(allocator, info);
+        const snippet = try internal_methods.snippet(allocator, info);
         defer allocator.free(snippet);
 
         if (!first) try writer.writeAll(",");
@@ -68,7 +68,7 @@ pub fn writeIntrinsicCompletions(
         try transport.writeJsonValue(writer, label);
         try writer.writeAll(",\"kind\":3,\"detail\":");
         try transport.writeJsonValue(writer, detail);
-        const doc = InternalMethods.documentation(info);
+        const doc = internal_methods.documentation(info);
         if (doc.len > 0) {
             try writer.writeAll(",\"documentation\":");
             try transport.writeJsonValue(writer, doc);
@@ -241,7 +241,7 @@ fn completionKindForSymbol(symbol_kind: u32) u32 {
     };
 }
 
-fn completionKindForCustomType(kind: Types.CustomTypeKind) u32 {
+fn completionKindForCustomType(kind: types.CustomTypeKind) u32 {
     return switch (kind) {
         .Struct => 22,
         .Enum => 13,

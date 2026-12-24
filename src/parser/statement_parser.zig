@@ -1,11 +1,11 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
 const Parser = @import("./parser_types.zig").Parser;
-const Reporting = @import("../utils/reporting.zig");
-const Location = Reporting.Location;
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const reporting = @import("../utils/reporting.zig");
+const Location = reporting.Location;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const token = @import("../types/token.zig");
 const declaration_parser = @import("./declaration_parser.zig");
 const expression_parser = @import("./expression_parser.zig");
@@ -285,7 +285,7 @@ fn parseJumpStmt(self: *Parser, comptime kind: token.TokenType) ErrorList!ast.St
         self.peek().type != .RIGHT_BRACE and
         self.peek().type != .EOF)
     {
-        const location = Reporting.Location{
+        const location = reporting.Location{
             .file = self.current_file,
             .file_uri = self.current_file_uri,
             .range = .{

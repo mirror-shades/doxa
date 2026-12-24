@@ -2,17 +2,17 @@ const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
 const TypeRef = ast.TypeRef;
-const Memory = @import("../../utils/memory.zig");
-const MemoryManager = Memory.MemoryManager;
-const Scope = Memory.Scope;
-const Variable = Memory.Variable;
+const memory_mod = @import("../../utils/memory.zig");
+const MemoryManager = memory_mod.MemoryManager;
+const Scope = memory_mod.Scope;
+const Variable = memory_mod.Variable;
 
-const Reporting = @import("../../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Location = Reporting.Location;
+const reporting = @import("../../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const Location = reporting.Location;
 
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 
 const StructTable = @import("../../common/struct_table.zig").StructTable;
 const EnumTable = @import("../../common/enum_table.zig").EnumTable;
@@ -20,11 +20,11 @@ const GroupTable = @import("../../common/group_table.zig").GroupTable;
 const UnionTable = @import("../../common/union_table.zig").UnionTable;
 const TypeLowering = @import("../../common/type_lowering.zig").TypeLowering;
 
-const Types = @import("../../types/types.zig");
-const CustomTypeInfo = Types.CustomTypeInfo;
+const types = @import("../../types/types.zig");
+const CustomTypeInfo = types.CustomTypeInfo;
 
-const TokenImport = @import("../../types/token.zig");
-const Token = TokenImport.Token;
+const token = @import("../../types/token.zig");
+const Token = token.Token;
 
 const helpers = @import("./helpers.zig");
 const names = @import("./names.zig");
@@ -128,7 +128,23 @@ pub const MemberLoan = struct {
     location: Location,
 };
 
+pub const StructLiteralPlan = struct {
+    id: @import("../../codegen/hir/types.zig").StructId,
+    /// Index into the written fields for each field in declaration order.
+    written_indices: []const usize,
+};
+
+/// Storage identities outlive their scopes. Retain constant values for
+/// folding after scope teardown, including references across module boundaries.
+pub const ConstantValues = std.AutoHashMapUnmanaged(u32, types.TokenLiteral);
+pub const BranchChoices = std.AutoHashMapUnmanaged(NodeId, bool);
+
 pub const SemanticAnalyzer = struct {
+    constants: ConstantValues = .empty,
+    selected_then: BranchChoices = .empty,
+    peek_paths: std.AutoHashMapUnmanaged(NodeId, []const u8) = .empty,
+    struct_literals: std.AutoHashMapUnmanaged(NodeId, StructLiteralPlan) = .empty,
+    intrinsics: std.AutoHashMapUnmanaged(NodeId, @import("../../runtime/builtin_methods.zig").Intrinsic) = .empty,
     in_loop_scope: bool = false,
     allocator: std.mem.Allocator,
     reporter: *Reporter,
@@ -295,6 +311,11 @@ pub const SemanticAnalyzer = struct {
     }
 
     pub fn deinit(self: *SemanticAnalyzer) void {
+        self.constants.deinit(self.allocator);
+        self.selected_then.deinit(self.allocator);
+        self.peek_paths.deinit(self.allocator);
+        self.struct_literals.deinit(self.allocator);
+        self.intrinsics.deinit(self.allocator);
         self.type_cache.deinit();
         self.store_targets.deinit();
         self.held.deinit();

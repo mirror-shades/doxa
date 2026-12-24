@@ -1,15 +1,15 @@
 const ast = @import("../ast/ast.zig");
 const FunctionParam = ast.FunctionParam;
-const TokenImport = @import("./token.zig");
-const TokenType = TokenImport.TokenType;
-const MemoryImport = @import("../utils/memory.zig");
-const MemoryManager = MemoryImport.MemoryManager;
-const Scope = MemoryImport.Scope;
+const token = @import("./token.zig");
+const TokenType = token.TokenType;
+const memory = @import("../utils/memory.zig");
+const MemoryManager = memory.MemoryManager;
+const Scope = memory.Scope;
 const HIRType = @import("../codegen/hir/types.zig").HIRType;
-const Errors = @import("../utils/errors.zig");
+const errors = @import("../utils/errors.zig");
 const Location = @import("../utils/reporting.zig").Location;
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 
 pub const StructField = struct {
     name: []const u8,

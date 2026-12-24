@@ -22,6 +22,7 @@ test {
     _ = @import("src/lsp/internal_methods.zig");
     _ = @import("test/test_lsp_server.zig");
     _ = @import("src/analysis/consteval.zig");
+    _ = @import("src/analysis/constant_folder.zig");
     _ = @import("src/analysis/semantic/helpers.zig");
     _ = @import("src/common/type_spelling.zig");
     _ = @import("src/runtime/arrays.zig");

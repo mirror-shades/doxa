@@ -3,11 +3,11 @@
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
 const TypeRef = ast.TypeRef;
-const Memory = @import("../../utils/memory.zig");
-const Variable = Memory.Variable;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const memory = @import("../../utils/memory.zig");
+const Variable = memory.Variable;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const helpers = @import("helpers.zig");
 const names = @import("names.zig");
 const elements = @import("elements.zig");
@@ -15,8 +15,8 @@ const getLocationFromBase = helpers.getLocationFromBase;
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
 const control = @import("infer/control.zig");
-const Types = @import("../../types/types.zig");
-const TokenLiteral = Types.TokenLiteral;
+const types = @import("../../types/types.zig");
+const TokenLiteral = types.TokenLiteral;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const declarations = @import("declarations.zig");
 const type_ops = @import("type_ops.zig");
@@ -132,7 +132,7 @@ pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) Error
                         try scope.createValueBinding(decl.name.lexeme, type_info, !type_info.is_mutable);
                     declared.recordDeclLocation(decl.name);
                     names.markUsedByInitializer(declared, decl.initializer);
-                    self.memory.scope_manager.value_storage.get(declared.storage_id).?.comptime_value = comptime_value;
+                    if (comptime_value) |value| try self.constants.put(self.allocator, declared.storage_id, value);
                     try names.recordFunctionAlias(self, declared.storage_id, decl.initializer, !type_info.is_mutable);
                 }
                 // The declaration stores its binding's type, which an

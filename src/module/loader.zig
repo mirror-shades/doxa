@@ -21,12 +21,12 @@ const token = @import("../types/token.zig");
 const LexicalAnalyzer = @import("../analysis/lexical.zig").LexicalAnalyzer;
 const Parser = @import("../parser/parser_types.zig").Parser;
 const inline_zig = @import("../parser/inline_zig.zig");
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Location = Reporting.Location;
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const Location = reporting.Location;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const graph_mod = @import("graph.zig");
 const ModuleGraph = graph_mod.ModuleGraph;
 const ModuleRecord = graph_mod.ModuleRecord;
@@ -447,7 +447,7 @@ pub const ModuleLoader = struct {
         const previous = record.bindings.get(name.lexeme) orelse return;
         const location = ast.SourceSpan.fromToken(name).location;
         if (previous.span) |previous_span| {
-            const related = [_]Reporting.RelatedInformation{.{
+            const related = [_]reporting.RelatedInformation{.{
                 .message = "previous declaration here",
                 .location = previous_span.location,
             }};

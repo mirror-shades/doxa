@@ -3,8 +3,8 @@
 const std = @import("std");
 const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
-const Errors = @import("../../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
+const errors = @import("../../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
 const helpers = @import("../helpers.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
@@ -118,7 +118,13 @@ pub fn inferBuiltinCall(
     const args = try builtinArgs(self, receiver, rest);
     defer self.allocator.free(args);
     for (args) |arg| _ = try infer_type.inferTypeFromExpr(self, arg);
-
+    if (self.reporter.firstErrorSince(start) == null) {
+        const intrinsic = std.meta.stringToEnum(builtin_methods.Intrinsic, fname) orelse {
+            self.reporter.reportInternal("validated builtin '@{s}' has no intrinsic", .{fname}, @src());
+            return error.NotImplemented;
+        };
+        try self.intrinsics.put(self.allocator, expr.base.id, intrinsic);
+    }
     return result;
 }
 

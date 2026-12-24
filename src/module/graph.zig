@@ -26,11 +26,11 @@ const Profiler = @import("../utils/profiler.zig").Profiler;
 const ast = @import("../ast/ast.zig");
 const hashing = @import("../utils/hashing.zig");
 const ids = @import("ids.zig");
-const Reporting = @import("../utils/reporting.zig");
-const Location = Reporting.Location;
-const Reporter = Reporting.Reporter;
-const Errors = @import("../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
+const reporting = @import("../utils/reporting.zig");
+const Location = reporting.Location;
+const Reporter = reporting.Reporter;
+const errors = @import("../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
 
 pub const ModuleId = ids.ModuleId;
 pub const TypeRef = ids.TypeRef;
@@ -718,7 +718,7 @@ pub const ModuleGraph = struct {
         run(ctx, target) catch |err| {
             errored = true;
             if (reporter.firstErrorSince(start) == null) {
-                if (Errors.describeSystemError(err)) |words| {
+                if (errors.describeSystemError(err)) |words| {
                     reporter.reportCompileError(
                         null,
                         ErrorCode.SYSTEM_ERROR,

@@ -3,12 +3,12 @@ const Parser = @import("./parser_types.zig").Parser;
 const ast = @import("../ast/ast.zig");
 const module_graph = @import("../module/graph.zig");
 const token = @import("../types/token.zig");
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Location = Reporting.Location;
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const Location = reporting.Location;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 
 /// Parse the module source that follows a `from` keyword: either a `"string"`
 /// path or the `@std()` intrinsic. Assumes the caller has consumed `from`.

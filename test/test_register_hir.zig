@@ -586,7 +586,7 @@ test "register hir: a call's result that is only returned is made in the caller'
             .force_struct_descriptors = false,
         };
         for (module.functions) |*f| try expectValid(a, &module.program, f);
-        try arenas.run(a, &module);
+        try arenas.run(a, std.testing.allocator, &module);
         for (module.functions) |*f| try expectValid(a, &module.program, f);
 
         const after = try text(a, &module.program, &module.functions[1]);

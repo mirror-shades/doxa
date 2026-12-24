@@ -1,8 +1,8 @@
 //! The parsed command line: build configuration plus the driver-owned fields.
 
 const std = @import("std");
-const Reporting = @import("../utils/reporting.zig");
-const ReporterOptions = Reporting.ReporterOptions;
+const reporting = @import("../utils/reporting.zig");
+const ReporterOptions = reporting.ReporterOptions;
 const build_config = @import("../build/config.zig");
 
 pub const Options = struct {

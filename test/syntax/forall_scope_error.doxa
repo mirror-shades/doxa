@@ -1,0 +1,7 @@
+entry function main() {
+    const values is [1, 2, 3]
+    const result is (forall x in values where x > 2)
+    const x is 9223372036854775807
+    var r is x + 1
+    @print("{result} {r}\n")
+}

@@ -5,8 +5,8 @@ const Token = @import("../types/token.zig").Token;
 const StringSegment = @import("../types/types.zig").StringSegment;
 const expression_parser = @import("expression_parser.zig");
 
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 
 const Parser = @import("parser_types.zig").Parser;
 
@@ -76,7 +76,7 @@ fn parsePlaceholderExpression(self: *Parser, placeholder: StringSegment.Placehol
     const expr = try expression_parser.parseExpression(&temp_parser) orelse {
         self.reporter.reportCompileError(
             outer_span.location,
-            Errors.ErrorCode.INVALID_PLACEHOLDER_EXPRESSION,
+            errors.ErrorCode.INVALID_PLACEHOLDER_EXPRESSION,
             "invalid interpolation placeholder '{s}'; built-in operations require '@' (e.g. `{{@string(value)}}`)",
             .{content},
         );

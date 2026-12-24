@@ -3,20 +3,20 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
-const Memory = @import("../../utils/memory.zig");
-const Variable = Memory.Variable;
-const Reporting = @import("../../utils/reporting.zig");
-const Location = Reporting.Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const memory = @import("../../utils/memory.zig");
+const Variable = memory.Variable;
+const reporting = @import("../../utils/reporting.zig");
+const Location = reporting.Location;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const helpers = @import("helpers.zig");
 const names = @import("names.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const consteval = @import("../consteval.zig");
 const resolution = @import("resolution.zig");
-const Types = @import("../../types/types.zig");
-const TokenLiteral = Types.TokenLiteral;
+const types_mod = @import("../../types/types.zig");
+const TokenLiteral = types_mod.TokenLiteral;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 
 pub fn deepCopyTypeInfo(self: *SemanticAnalyzer, type_info: ast.TypeInfo) !ast.TypeInfo {
@@ -261,20 +261,21 @@ pub fn constantInitializer(self: *SemanticAnalyzer, init_expr: *const ast.Expr, 
 const ConstantNames = struct {
     analyzer: *SemanticAnalyzer,
 
-    fn storageOf(self: ConstantNames, expr: *const ast.Expr) ?*Memory.ValueStorage {
+    fn storageOf(self: ConstantNames, expr: *const ast.Expr) ?*memory.ValueStorage {
         if (expr.data != .Variable) return null;
         const variable = (names.lookupVariable(self.analyzer, expr.data.Variable.lexeme) catch return null) orelse return null;
         return self.analyzer.memory.scope_manager.value_storage.get(variable.storage_id);
     }
 
     pub fn constantOf(self: ConstantNames, expr: *const ast.Expr) ?TokenLiteral {
-        return (self.storageOf(expr) orelse return null).comptime_value;
+        if (expr.data != .Variable) return null;
+        const variable = (names.lookupVariable(self.analyzer, expr.data.Variable.lexeme) catch return null) orelse return null;
+        return self.analyzer.constants.get(variable.storage_id);
     }
 
     pub fn fixedLengthOf(self: ConstantNames, expr: *const ast.Expr) ?i64 {
         const storage = self.storageOf(expr) orelse return null;
-        if (storage.type_info.base != .Array) return null;
-        return @intCast(storage.type_info.array_size orelse return null);
+        return consteval.fixedArrayLength(storage.type_info);
     }
 };
 

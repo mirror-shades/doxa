@@ -2,10 +2,10 @@
 //! diagnostic and exit with the usage status.
 
 const std = @import("std");
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Errors = @import("../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const errors = @import("../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
 const constants = @import("../common/constants.zig");
 
 pub fn exitIfCompileErrors(reporter: *Reporter) void {
@@ -19,7 +19,7 @@ pub fn exitIfCompileErrors(reporter: *Reporter) void {
 /// is said in words; anything else is a compiler bug, and its error name is
 /// kept, quoted, for the bug report.
 pub fn reportPhaseFailure(reporter: *Reporter, phase: []const u8, err: anyerror) void {
-    if (Errors.describeSystemError(err)) |words| {
+    if (errors.describeSystemError(err)) |words| {
         reporter.reportCompileError(null, ErrorCode.SYSTEM_ERROR, "the {s} phase failed: {s}", .{ phase, words });
         return;
     }

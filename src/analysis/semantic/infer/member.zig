@@ -2,8 +2,8 @@
 
 const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
-const Errors = @import("../../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
+const errors = @import("../../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
 const helpers = @import("../helpers.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");

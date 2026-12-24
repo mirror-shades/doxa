@@ -1,19 +1,19 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeRef = ast.TypeRef;
-const Reporting = @import("../../utils/reporting.zig");
+const reporting = @import("../../utils/reporting.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const ErrorCode = @import("../../utils/errors.zig").ErrorCode;
 const ErrorList = @import("../../utils/errors.zig").ErrorList;
 const type_ops = @import("type_ops.zig");
 const StructTable = @import("../../common/struct_table.zig").StructTable;
 const GroupTable = @import("../../common/group_table.zig").GroupTable;
-const Types = @import("../../types/types.zig");
-const CustomTypeInfo = Types.CustomTypeInfo;
-const StructField = Types.StructField;
-const HIRTypeModule = @import("../../codegen/hir/types.zig");
-const HIRType = HIRTypeModule.HIRType;
-const StructId = HIRTypeModule.StructId;
+const types_mod = @import("../../types/types.zig");
+const CustomTypeInfo = types_mod.CustomTypeInfo;
+const StructField = types_mod.StructField;
+const hir_types = @import("../../codegen/hir/types.zig");
+const HIRType = hir_types.HIRType;
+const StructId = hir_types.StructId;
 const names = @import("names.zig");
 const infer_type = @import("infer_type.zig");
 const type_spelling = @import("../../common/type_spelling.zig");
@@ -337,7 +337,7 @@ pub fn checkGroupMatchExhaustive(
     self: *SemanticAnalyzer,
     match_expr: ast.MatchExpr,
     subject_type: *const ast.TypeInfo,
-    location: Reporting.Location,
+    location: reporting.Location,
 ) !void {
     const group = matchSubjectGroup(self, subject_type) orelse return;
     const group_id = self.group_table.idOf(group) orelse return;
@@ -408,7 +408,7 @@ pub fn checkGroupMatchExhaustive(
 }
 
 const EnumCoverage = struct {
-    variants: []const Types.EnumVariant,
+    variants: []const types_mod.EnumVariant,
     covered: []bool,
 };
 
@@ -430,7 +430,7 @@ pub fn checkEnumMatchExhaustive(
     self: *SemanticAnalyzer,
     match_expr: ast.MatchExpr,
     subject_type: *const ast.TypeInfo,
-    location: Reporting.Location,
+    location: reporting.Location,
 ) !void {
     if (matchHasElseArm(match_expr)) return;
     const ref = (subject_type.custom_type orelse return).resolved();
@@ -560,7 +560,7 @@ fn canonicalizeUnion(
 }
 
 /// The kind of declaration a named type is.
-fn declKind(self: *const SemanticAnalyzer, ref: TypeRef) ?Types.CustomTypeKind {
+fn declKind(self: *const SemanticAnalyzer, ref: TypeRef) ?types_mod.CustomTypeKind {
     const decl = self.graph.declOf(.{ .module = ref.module, .name = ref.name, .kind = .Type }) orelse return null;
     return switch (decl) {
         .@"struct" => .Struct,
@@ -602,7 +602,7 @@ pub const Incompleteness = enum {
 
 /// A declared destination may never be read. Check it here as well as
 /// checking inferred expression types when analysis finishes.
-pub fn checkArrayStorage(self: *SemanticAnalyzer, t: *const ast.TypeInfo, location: ?Reporting.Location) ErrorList!void {
+pub fn checkArrayStorage(self: *SemanticAnalyzer, t: *const ast.TypeInfo, location: ?reporting.Location) ErrorList!void {
     const message = incompleteness(t).storageError() orelse return;
     self.reporter.reportCompileError(location, ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{message});
     self.fatal_error = true;
@@ -1072,7 +1072,7 @@ pub fn lowerStructFieldTypes(self: *SemanticAnalyzer) !void {
 }
 
 pub fn registerEnumType(self: *SemanticAnalyzer, ref: TypeRef, variants: []const []const u8) !void {
-    const enum_variants = try self.allocator.alloc(Types.EnumVariant, variants.len);
+    const enum_variants = try self.allocator.alloc(types_mod.EnumVariant, variants.len);
     for (variants, 0..) |variant_name, index| {
         enum_variants[index] = .{ .name = variant_name, .index = @intCast(index) };
     }
@@ -1091,7 +1091,7 @@ pub fn declareGroupType(self: *SemanticAnalyzer, ref: TypeRef, name: ast.Token, 
         return;
     }
 
-    const sources = try self.allocator.alloc(Types.GroupMemberSource, members.len);
+    const sources = try self.allocator.alloc(types_mod.GroupMemberSource, members.len);
     for (members, sources) |member, *source| {
         const location = if (member.path.len > 0) ast.SourceSpan.fromToken(member.path[0]).location else null;
         const spelled = try qualifiedName(self.allocator, member.path);
@@ -1123,7 +1123,7 @@ pub fn flattenGroupType(self: *SemanticAnalyzer, ref: TypeRef) !void {
 
 fn flattenGroupMembers(
     self: *SemanticAnalyzer,
-    sources: []const Types.GroupMemberSource,
+    sources: []const types_mod.GroupMemberSource,
     flat: *std.ArrayListUnmanaged(GroupTable.Member),
     /// The groups being flattened, outermost first: a group found among
     /// them includes itself. A group reached twice by two paths (a diamond)
@@ -1178,7 +1178,7 @@ fn qualifiedName(allocator: std.mem.Allocator, path: []const ast.Token) ![]const
     return out.toOwnedSlice();
 }
 
-pub fn getLocationFromBase(base: ast.Base) Reporting.Location {
+pub fn getLocationFromBase(base: ast.Base) reporting.Location {
     return base.location();
 }
 

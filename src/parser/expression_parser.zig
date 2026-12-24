@@ -7,11 +7,11 @@ const Precedence = @import("./precedence.zig").Precedence;
 const statement_parser = @import("./statement_parser.zig");
 const declaration_parser = @import("./declaration_parser.zig");
 const string_interpolation = @import("string_interpolation.zig");
-const Reporting = @import("../utils/reporting.zig");
-const Reporter = Reporting.Reporter;
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const reporting = @import("../utils/reporting.zig");
+const Reporter = reporting.Reporter;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 pub fn parseExpression(self: *Parser) ErrorList!?*ast.Expr {
     return try precedence.parsePrecedence(self, Precedence.ASSIGNMENT);
 }
@@ -793,7 +793,7 @@ pub fn parseIfExpr(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.
     } else {
         condition.deinit(self.allocator);
         self.allocator.destroy(condition);
-        const location: Reporting.Location = .{
+        const location: reporting.Location = .{
             .file = self.current_file,
             .range = .{
                 .start_line = self.peek().line,

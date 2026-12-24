@@ -2,8 +2,8 @@
 
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
-const Types = @import("../types/types.zig");
-const CustomTypeInfo = Types.CustomTypeInfo;
+const types = @import("../types/types.zig");
+const CustomTypeInfo = types.CustomTypeInfo;
 const SemanticAnalyzer = @import("../analysis/semantic/semantic.zig").SemanticAnalyzer;
 const StructMethodInfo = @import("../analysis/semantic/semantic.zig").StructMethodInfo;
 const MemoryManager = @import("../utils/memory.zig").MemoryManager;

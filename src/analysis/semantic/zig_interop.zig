@@ -4,14 +4,14 @@ const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
 const TypeRef = ast.TypeRef;
-const Errors = @import("../../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
-const ErrorCode = Errors.ErrorCode;
+const errors = @import("../../utils/errors.zig");
+const ErrorList = errors.ErrorList;
+const ErrorCode = errors.ErrorCode;
 const names = @import("names.zig");
 const graph_mod = @import("../../module/graph.zig");
 const ModuleRecord = graph_mod.ModuleRecord;
 const resolution = @import("resolution.zig");
-const Types = @import("../../types/types.zig");
+const types = @import("../../types/types.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const Location = @import("../../utils/reporting.zig").Location;
 const returns = @import("returns.zig");
@@ -132,7 +132,7 @@ fn checkErrorStruct(self: *SemanticAnalyzer, record: *ModuleRecord, sig: *const 
 
 /// The enum of a struct that can hold any Zig error: the error's kind, then a
 /// `string` for its name. Null for any other struct.
-fn errorKind(self: *SemanticAnalyzer, info: Types.CustomTypeInfo) ErrorList!?TypeRef {
+fn errorKind(self: *SemanticAnalyzer, info: types.CustomTypeInfo) ErrorList!?TypeRef {
     const fields = info.struct_fields orelse return null;
     if (fields.len != 2 or fields[1].field_type_info.base != .String) return null;
     const ref = refOf(fields[0].field_type_info) orelse return null;
@@ -323,7 +323,7 @@ const StructCheck = struct {
     }
 };
 
-fn kindName(kind: Types.CustomTypeKind) []const u8 {
+fn kindName(kind: types.CustomTypeKind) []const u8 {
     return switch (kind) {
         .Struct => "a struct",
         .Enum => "an enum",

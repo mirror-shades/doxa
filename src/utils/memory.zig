@@ -1,20 +1,14 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
 const TypeInfo = ast.TypeInfo;
-const Reporting = @import("reporting.zig");
-const Location = Reporting.Location;
-const TokenImport = @import("../types/token.zig");
-const Token = TokenImport.Token;
-const TypesImport = @import("../types/types.zig");
-const TokenLiteral = TypesImport.TokenLiteral;
+const reporting = @import("reporting.zig");
+const Location = reporting.Location;
+const token = @import("../types/token.zig");
+const Token = token.Token;
 
 pub const ValueStorage = struct {
     type_info: *TypeInfo,
     constant: bool,
-    /// The value of a `const` whose initializer is a constant expression
-    /// (`consteval`); null for every other binding. Nothing else about a
-    /// binding's value is known at compile time.
-    comptime_value: ?TokenLiteral = null,
 };
 
 pub const Variable = struct {

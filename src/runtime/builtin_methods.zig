@@ -1,6 +1,9 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
 
+/// Builtins lowered as internal calls. @assert has its own AST node.
+pub const Intrinsic = enum { type, length, int, float, string, pack, unpack, byte, push, pop, insert, remove, slice, clear, find, exit, panic, print, std };
+
 pub const BuiltinMethodInfo = struct {
     arg_count_min: usize,
     arg_count_max: ?usize,
@@ -298,4 +301,17 @@ const METHODS = [_]BuiltinMethodInfo{
 /// the compiler and the language server's completion/signature help.
 pub fn all() []const BuiltinMethodInfo {
     return &METHODS;
+}
+
+comptime {
+    @setEvalBranchQuota(20000);
+    for (METHODS) |method| {
+        if (std.mem.eql(u8, method.name, "assert")) continue;
+        if (std.meta.stringToEnum(Intrinsic, method.name) == null)
+            @compileError("missing intrinsic for " ++ method.name);
+    }
+    for (std.meta.fields(Intrinsic)) |field| {
+        if (getMethodInfoByName(field.name) == null)
+            @compileError("missing builtin for " ++ field.name);
+    }
 }

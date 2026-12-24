@@ -1,0 +1,10 @@
+module limits from "./moddata/folded_global.doxa"
+struct Pair { public first :: int }
+entry function main() {
+    const answer is 42
+    const p is $Pair {first is 2}
+    answer?
+    limits.LIMIT?
+    p.first?
+    3?
+}

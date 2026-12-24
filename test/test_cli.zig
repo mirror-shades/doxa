@@ -364,3 +364,18 @@ test "cli: the deepest file compiles whatever stack the system gives a program" 
         try testing.expectEqualStrings(printed, capture.stdout);
     }
 }
+
+test "peek displays source paths after folding and linking" {
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, testing.io);
+    defer doxa.deinit(allocator);
+    const capture = try doxa.run(allocator, testing.io, .{ .args = &.{ "run", "test/misc/peek_folded.doxa" } });
+    defer capture.deinit(allocator);
+    try expectExit(capture, 0);
+    for ([_][]const u8{
+        "] answer :: int is 42",
+        "] limits.LIMIT :: int is 7",
+        "] p.first :: int is 2",
+        "] :: int is 3",
+    }) |row| try testing.expect(std.mem.indexOf(u8, capture.stderr, row) != null);
+}

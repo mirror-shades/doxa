@@ -6,9 +6,9 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const Location = @import("../../utils/reporting.zig").Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
-const ErrorList = Errors.ErrorList;
+const errors = @import("../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
+const ErrorList = errors.ErrorList;
 const generator = @import("generator.zig");
 const lower_expr = @import("lower_expr.zig");
 const ir = @import("register/ir.zig");
@@ -381,6 +381,14 @@ const Join = struct {
 
 pub fn ifExpr(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
     const data = e.data.If;
+    // A folded condition selects control flow, not the expression's type.
+    if (l.g.semantic.selected_then.get(e.base.id)) |take_then| {
+        const arm = (if (take_then) data.then_branch else data.else_branch) orelse return try l.nothing();
+        const ty: HIRType = if (want) try l.g.typeOf(e) else .Nothing;
+        if (ty == .Nothing) return effect(l, arm);
+        const value = try l.expr(arm) orelse return null;
+        return try l.convert(value, try l.g.typeOf(arm), ty);
+    }
     const c = try l.cond(data.condition.?) orelse return null;
     const then = try l.b.createBlock();
     const otherwise = try l.b.createBlock();

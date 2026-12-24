@@ -1,9 +1,9 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
-const SoxaTypes = @import("types.zig");
-const HIRType = SoxaTypes.HIRType;
-const Errors = @import("../../utils/errors.zig");
-const Reporting = @import("../../utils/reporting.zig");
+const hir_types = @import("types.zig");
+const HIRType = hir_types.HIRType;
+const errors = @import("../../utils/errors.zig");
+const reporting = @import("../../utils/reporting.zig");
 const SemanticAnalyzer = @import("../../analysis/semantic/semantic.zig").SemanticAnalyzer;
 const UnionTable = @import("../../common/union_table.zig").UnionTable;
 const type_lowering = @import("../../common/type_lowering.zig");
@@ -16,14 +16,14 @@ const TypeRef = ast.TypeRef;
 /// type is the analyzer's answer wherever the analyzer recorded one.
 pub const TypeSystem = struct {
     allocator: std.mem.Allocator,
-    reporter: *Reporting.Reporter,
+    reporter: *reporting.Reporter,
     semantic: *const SemanticAnalyzer,
     /// The analyzer's union table: the one part of analysis codegen extends,
     /// since lowering may name a union analysis never spelled.
     unions: *UnionTable,
 
     /// The HIR type of a named type.
-    pub fn init(allocator: std.mem.Allocator, reporter: *Reporting.Reporter, semantic: *const SemanticAnalyzer, unions: *UnionTable) TypeSystem {
+    pub fn init(allocator: std.mem.Allocator, reporter: *reporting.Reporter, semantic: *const SemanticAnalyzer, unions: *UnionTable) TypeSystem {
         return TypeSystem{
             .allocator = allocator,
             .reporter = reporter,
@@ -46,23 +46,23 @@ pub const TypeSystem = struct {
 
     /// The HIR type of an analyzed type. Analysis hands codegen complete
     /// types; one it cannot lower is a compiler bug and fails the compile.
-    pub fn lowerType(self: *const TypeSystem, type_info: *const ast.TypeInfo) Errors.ErrorList!HIRType {
+    pub fn lowerType(self: *const TypeSystem, type_info: *const ast.TypeInfo) errors.ErrorList!HIRType {
         return self.lowering().lower(type_info) catch |err| self.loweringFailed(err, @tagName(type_info.base));
     }
 
     /// The type a named type's declaration declares.
-    pub fn typeForRef(self: *const TypeSystem, ref: TypeRef) Errors.ErrorList!HIRType {
+    pub fn typeForRef(self: *const TypeSystem, ref: TypeRef) errors.ErrorList!HIRType {
         return self.lowering().named(ref) catch |err| self.loweringFailed(err, ref.name);
     }
 
-    fn loweringFailed(self: *const TypeSystem, err: TypeLoweringError, what: []const u8) Errors.ErrorList {
+    fn loweringFailed(self: *const TypeSystem, err: TypeLoweringError, what: []const u8) errors.ErrorList {
         if (err == error.OutOfMemory) return error.OutOfMemory;
         self.reporter.reportInternal(
             "cannot lower the analyzed type {s} ({s}). This is a compiler bug, not an error in the program",
             .{ what, @errorName(err) },
             @src(),
         );
-        return Errors.ErrorList.IncompleteType;
+        return errors.ErrorList.IncompleteType;
     }
 
     /// The struct a group contributes for a field read. A field can only be read

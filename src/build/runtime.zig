@@ -12,7 +12,7 @@ const shared_file = @import("../utils/shared_file.zig");
 const paths = @import("paths.zig");
 const config = @import("config.zig");
 
-const MAX_RUNTIME_SOURCE_BYTES = 4 * 1024 * 1024;
+const max_runtime_source_bytes = 4 * 1024 * 1024;
 
 pub fn compile(build: *const Build) ![]u8 {
     build.profiler.begin("runtime");
@@ -115,7 +115,7 @@ fn readRuntimeSources(io: std.Io, allocator: std.mem.Allocator, src_dir: []const
     while (try it.next(io)) |entry| {
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.name, ".zig")) continue;
-        const content = try src.readFileAlloc(io, entry.name, allocator, .limited(MAX_RUNTIME_SOURCE_BYTES));
+        const content = try src.readFileAlloc(io, entry.name, allocator, .limited(max_runtime_source_bytes));
         errdefer allocator.free(content);
         const name = try allocator.dupe(u8, entry.name);
         try list.append(.{ .name = name, .content = content });

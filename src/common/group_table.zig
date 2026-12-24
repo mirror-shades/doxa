@@ -1,10 +1,10 @@
 const std = @import("std");
 const ast = @import("../ast/ast.zig");
-const HIRTypes = @import("../codegen/hir/types.zig");
+const hir_types = @import("../codegen/hir/types.zig");
 const TypeTable = @import("type_index.zig").TypeTable;
 const ModuleGraph = @import("../module/graph.zig").ModuleGraph;
 
-const GroupId = HIRTypes.GroupId;
+const GroupId = hir_types.GroupId;
 const TypeRef = ast.TypeRef;
 
 /// Every group of the compilation, by identity, with its flattened members.

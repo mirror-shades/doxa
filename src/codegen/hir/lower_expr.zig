@@ -6,11 +6,10 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const Location = @import("../../utils/reporting.zig").Location;
-const Errors = @import("../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
-const ErrorList = Errors.ErrorList;
+const errors = @import("../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
+const ErrorList = errors.ErrorList;
 const module_graph = @import("../../module/graph.zig");
-const builtin_methods = @import("../../runtime/builtin_methods.zig");
 const generator = @import("generator.zig");
 const lower_control = @import("lower_control.zig");
 const ir = @import("register/ir.zig");
@@ -67,7 +66,7 @@ pub fn expr(l: *Lowering, e: *ast.Expr) Error!?ValueId {
         .Assignment => assignment(l, e),
         .CompoundAssign => compoundAssign(l, e),
         .Held => |owner| l.held.get(owner).?,
-        .Peek => |p| peek(l, p.expr, p.location),
+        .Peek => |p| peek(l, e.base.id, p.expr, p.location),
         // A default argument is replaced at its call; type-position
         // expressions never reach a value context the analyzer accepts.
         .DefaultArgPlaceholder, .TypeExpr => unexpected(l, e),
@@ -818,65 +817,24 @@ pub fn structLiteralIn(l: *Lowering, e: *ast.Expr, arena: ValueId) Error!?ValueI
     const saved = try l.enter(e.base.location());
     defer l.leave(saved);
     const literal_data = e.data.StructLiteral;
-    const ref = l.g.resolutionOf(e).?.type;
-    const struct_id = l.g.semantic.struct_table.idOf(ref).?;
+    const plan = l.g.semantic.struct_literals.get(e.base.id) orelse {
+        l.g.reporter.reportInternal("missing analyzed struct literal field mapping", .{}, @src());
+        return ErrorList.MissingFieldTypes;
+    };
+    const struct_id = plan.id;
     const declared = l.g.semantic.struct_table.fields(struct_id).?;
-    if (!validateLiteralFields(l, literal_data.name, literal_data.fields, declared)) return ErrorList.TypeMismatch;
 
     // Fields are laid out in declared order, whatever order the literal
     // writes them in, and evaluated in that order.
     const values = try l.g.alloc.alloc(ValueId, declared.len);
-    for (declared, values) |field, *out| {
-        const written = for (literal_data.fields) |f| {
-            if (std.mem.eql(u8, f.name.lexeme, field.name)) break f;
-        } else unreachable; // `validateLiteralFields` matched every field
+    for (declared, plan.written_indices, values) |field, written_index, *out| {
+        const written = literal_data.fields[written_index];
         out.* = if (try checkedForm(l, written.value, field.hir_type, field.type_info)) |fixed|
             try writtenAs(l, written.value, field.hir_type, fixed, arena) orelse return null
         else
             try l.placedAs(written.value, field.hir_type, arena) orelse return null;
     }
     return try l.define(.{ .struct_new = .{ .arena = arena, .fields = values } }, .{ .Struct = struct_id });
-}
-
-/// Report every undeclared, missing or duplicate field of a struct literal.
-/// False when the literal does not map onto the declaration one-to-one.
-fn validateLiteralFields(
-    l: *Lowering,
-    name: ast.Token,
-    written: []const *ast.StructInstanceField,
-    declared: anytype,
-) bool {
-    var valid = true;
-    if (written.len != declared.len) {
-        l.g.report(ast.SourceSpan.fromToken(name).location, ErrorCode.STRUCT_FIELD_COUNT_MISMATCH, "struct '{s}' expects {d} field{s}, but this literal provides {d}", .{
-            name.lexeme, declared.len, if (declared.len == 1) "" else "s", written.len,
-        });
-        valid = false;
-    }
-    for (written) |w| {
-        const found = for (declared) |d| {
-            if (std.mem.eql(u8, d.name, w.name.lexeme)) break true;
-        } else false;
-        if (found) continue;
-        var list: std.ArrayListUnmanaged(u8) = .empty;
-        for (declared, 0..) |d, i| {
-            if (i > 0) list.appendSlice(l.g.alloc, ", ") catch {};
-            list.appendSlice(l.g.alloc, d.name) catch {};
-        }
-        if (declared.len == 0) list.appendSlice(l.g.alloc, "(none)") catch {};
-        l.g.report(ast.SourceSpan.fromToken(w.name).location, ErrorCode.STRUCT_FIELD_NAME_MISMATCH, "struct '{s}' has no field '{s}'; declared fields: {s}", .{ name.lexeme, w.name.lexeme, list.items });
-        valid = false;
-    }
-    for (declared) |d| {
-        const found = for (written) |w| {
-            if (std.mem.eql(u8, d.name, w.name.lexeme)) break true;
-        } else false;
-        if (!found) {
-            l.g.report(ast.SourceSpan.fromToken(name).location, ErrorCode.STRUCT_FIELD_NAME_MISMATCH, "struct '{s}' is missing field '{s}'", .{ name.lexeme, d.name });
-            valid = false;
-        }
-    }
-    return valid;
 }
 
 // ── Calls ──
@@ -1048,18 +1006,10 @@ fn zigCall(l: *Lowering, id: ir.ZigFunctionId, arguments: []const ast.CallArgume
 
 fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const call_data = e.data.InternalCall;
-    const name = call_data.method.lexeme;
     const subject = call_data.receiver;
     const args = call_data.arguments;
-    if (!std.mem.eql(u8, name, "std")) {
-        if (builtin_methods.getArgCountRangeByName(name)) |count| {
-            if (args.len + 1 < count.min or args.len + 1 > count.max) return ErrorList.InvalidArgumentCount;
-        }
-    }
-
-    const Intrinsic = enum { type, length, int, float, string, pack, unpack, byte, push, pop, insert, remove, slice, clear, find, exit, panic, print, std };
-    const which = std.meta.stringToEnum(Intrinsic, name) orelse {
-        l.g.reporter.reportInternal("the unknown builtin '@{s}' reached lowering", .{name}, @src());
+    const which = l.g.semantic.intrinsics.get(e.base.id) orelse {
+        l.g.reporter.reportInternal("missing analyzed intrinsic", .{}, @src());
         return ErrorList.NotImplemented;
     };
     const subject_type: HIRType = if (which == .std) .Nothing else try l.g.typeOf(subject);
@@ -1240,7 +1190,7 @@ fn typeName(info: *const ast.TypeInfo) []const u8 {
 
 // ── Input and output ──
 
-fn peek(l: *Lowering, e: *ast.Expr, location: Location) Error!?ValueId {
+fn peek(l: *Lowering, node: ast.NodeId, e: *ast.Expr, location: Location) Error!?ValueId {
     const ty = try l.g.typeOf(e);
     try l.g.markReflected(ty);
     const v = try expr(l, e) orelse return null;
@@ -1254,7 +1204,7 @@ fn peek(l: *Lowering, e: *ast.Expr, location: Location) Error!?ValueId {
         if (l.g.resolutionOf(e.data.FieldAccess.object)) |resolved| resolved == .type else false;
     const names_variant = through_group or through_enum;
     var display: ir.PeekDisplay = .{
-        .path = if (names_variant) null else try peekPath(l, e),
+        .path = if (names_variant) null else l.g.semantic.peek_paths.get(node),
     };
     if (ty.isBoxed()) {
         const names = try memberNames(l, ty);
@@ -1270,19 +1220,6 @@ fn peek(l: *Lowering, e: *ast.Expr, location: Location) Error!?ValueId {
     defer l.leave(saved);
     try l.effect(.{ .peek = .{ .operand = shown, .display = display } });
     return v;
-}
-
-/// The path a peek shows for `e`: a name, or a chain of fields from one.
-fn peekPath(l: *Lowering, e: *const ast.Expr) Error!?[]const u8 {
-    return switch (e.data) {
-        // A global carries its link name; a peek shows what was written.
-        .Variable => |token| try l.g.alloc.dupe(u8, module_graph.displayName(token.lexeme)),
-        .FieldAccess => |field| if (try peekPath(l, field.object)) |base|
-            try std.fmt.allocPrint(l.g.alloc, "{s}.{s}", .{ base, field.field.lexeme })
-        else
-            try l.g.alloc.dupe(u8, field.field.lexeme),
-        else => null,
-    };
 }
 
 /// The names a peek lists for a box's members.

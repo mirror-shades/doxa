@@ -3,13 +3,13 @@
 const std = @import("std");
 const ast = @import("../../../ast/ast.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
-const Errors = @import("../../../utils/errors.zig");
-const ErrorCode = Errors.ErrorCode;
+const errors = @import("../../../utils/errors.zig");
+const ErrorCode = errors.ErrorCode;
 const helpers = @import("../helpers.zig");
 const type_ops = @import("../type_ops.zig");
 const getLocationFromBase = helpers.getLocationFromBase;
 const names = @import("../names.zig");
-const Memory = @import("../../../utils/memory.zig");
+const memory = @import("../../../utils/memory.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
 const elements = @import("../elements.zig");
@@ -200,7 +200,7 @@ pub fn assignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Type
 
 /// Check a store of `value` (of `value_type`) into the name `variable`
 /// through `store`, the node its store target is keyed by.
-fn checkNameStore(self: *SemanticAnalyzer, store: *const ast.Expr, name: ast.Token, variable: *const Memory.Variable, value_type: *ast.TypeInfo, value: *ast.Expr) SemanticError!void {
+fn checkNameStore(self: *SemanticAnalyzer, store: *const ast.Expr, name: ast.Token, variable: *const memory.Variable, value_type: *ast.TypeInfo, value: *ast.Expr) SemanticError!void {
     try elements.replace(self, store.base.id);
     // A store into a union `^` parameter keeps its member only
     // through a narrowing of it to one member: un-narrowed, or

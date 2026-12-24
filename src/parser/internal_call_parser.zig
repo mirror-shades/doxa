@@ -5,8 +5,8 @@ const precedence = @import("./precedence.zig");
 const Precedence = precedence.Precedence;
 const expression_parser = @import("expression_parser.zig");
 
-const Errors = @import("../utils/errors.zig");
-const ErrorList = Errors.ErrorList;
+const errors = @import("../utils/errors.zig");
+const ErrorList = errors.ErrorList;
 
 const Parser = @import("parser_types.zig").Parser;
 

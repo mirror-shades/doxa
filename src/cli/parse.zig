@@ -3,8 +3,8 @@
 //! exit status.
 
 const std = @import("std");
-const Reporting = @import("../utils/reporting.zig");
-const ReporterOptions = Reporting.ReporterOptions;
+const reporting = @import("../utils/reporting.zig");
+const ReporterOptions = reporting.ReporterOptions;
 const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
 const scope_arena = @import("../runtime/scope_arena.zig");
