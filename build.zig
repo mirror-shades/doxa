@@ -42,8 +42,9 @@ fn installDoxa(
         .install_dir = prefix,
         .install_subdir = "lib/std",
     });
-    step.dependOn(&lib.step);
-    step.dependOn(&Prune.create(b, "std", b.getInstallPath(prefix, "lib/std")).step);
+    const prune = Prune.create(b, "std", b.getInstallPath(prefix, "lib/std"));
+    prune.step.dependOn(&lib.step);
+    step.dependOn(&prune.step);
     const runtime = b.addInstallDirectory(.{
         .source_dir = b.path("src/runtime"),
         .install_dir = prefix,
@@ -67,7 +68,9 @@ fn installDoxa(
 /// Deletes what an earlier install left in `installed` and `source` no longer
 /// has. Zig's install step only adds and overwrites, and a module left behind
 /// could still be imported. What `source` still has is not touched, so a
-/// compile running meanwhile never finds the library missing.
+/// compile running meanwhile never finds the library missing. Neither is a file
+/// that cannot be imported: another build may be copying through it, since Zig
+/// writes to a temporary file, named without an extension, and renames it.
 const Prune = struct {
     step: std.Build.Step,
     source: []const u8,
@@ -102,6 +105,8 @@ const Prune = struct {
         var stale: std.ArrayList([]const u8) = .empty;
         var walker = try installed.walk(arena);
         while (try walker.next(io)) |entry| {
+            const extension = std.fs.path.extension(entry.basename);
+            if (entry.kind != .directory and !std.mem.eql(u8, extension, ".doxa") and !std.mem.eql(u8, extension, ".zig")) continue;
             source.access(io, entry.path, .{}) catch |err| switch (err) {
                 error.FileNotFound => try stale.append(arena, try arena.dupe(u8, entry.path)),
                 else => return err,
