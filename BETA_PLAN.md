@@ -174,12 +174,11 @@ Mostly verification of existing code; close gaps found in Phase 0.
 - [x] Fresh clone builds and tests from `external/` archives with no hidden
       local `doxa/lib/zig` state. Passed on Linux x64, 2026-12-21, with empty
       Doxa, Zig and home caches. CI repeats it on every target.
-- [ ] Installed layout (`bin/`, `lib/std`, `lib/runtime`, `lib/zig`) works when
-      moved outside the checkout. Checked by hand on Linux x64, 2026-12-21: an
-      install in a path with a space ran, was moved again, and kept working with
-      the same project cache. The archive smoke test in `release.yml` now moves
-      the install into a path with a space and rebuilds; it passed locally on
-      Linux x64. The other targets wait on the release workflow.
+- [x] Installed layout (`bin/`, `lib/std`, `lib/runtime`, `lib/zig`) works when
+      moved outside the checkout. The archive smoke test in `release.yml` moves
+      the install into a path with a space and rebuilds with the same project
+      cache. Passed on all five targets, 2026-12-25
+      ([run 51719348302](https://github.com/mirror-shades/doxa/actions/runs/51719348302)).
 - [x] Isolate concurrent builds sharing a cache (B9, `test/test_shared_cache.zig`).
 - [x] Verify module graph and artifact cache behavior outside the fresh-checkout
       path: cold and warm cache runs, moved stdlib, and the existing
@@ -228,26 +227,28 @@ Mostly verification of existing code; close gaps found in Phase 0.
       because it passed `nothing` to `@print`. PR #37 merged the fix
       (`fe90f9b1`), and `master` passed on all five targets at `7908a351`
       ([run 51529948595](https://github.com/mirror-shades/doxa/actions/runs/51529948595)).
-- [ ] Explain the `http_server` hang. Its compiled program timed out after 900s
-      on Linux arm64 in [run 50894789475](https://github.com/mirror-shades/doxa/actions/runs/50894789475),
-      in the 70-connection phase. The test's own 15s stall check never fired, so
-      the server thread was probably blocked inside a call. The same test failed
-      on Linux x64 on 2026-12-17. No HTTP code has changed since.
-- [ ] Release rehearsal. The release workflow automates it, but its latest runs
-      (three on 2026-12-17, before the cutoff) failed in the test jobs, so its
-      archive smoke tests have never run. Rehearsed locally on Linux x64,
-      2026-12-21, as `0.5.0-beta.1` from the uncommitted tree on `a31d1d52`.
+- [x] Explain the `http_server` hang. It timed out on Linux arm64 in
+      [run 50894789475](https://github.com/mirror-shades/doxa/actions/runs/50894789475)
+      and [run 51718237685](https://github.com/mirror-shades/doxa/actions/runs/51718237685).
+      `std.http.close` gave a connection to the supervisor before it had finished
+      with it. A connection whose task had returned could be freed in between, and
+      the program then locked a mutex in freed memory. It could wait forever, or
+      close another client's connection. `close` now stops a connection before
+      giving it up. The unfixed test hung in 1 of 301 runs on Linux x64 and the
+      fixed one in 0 of 1,020. A failure on Linux x64 on 2026-12-17 was not
+      traced, and may have been the same.
+- [ ] Release rehearsal. Passed in full for the first time as `v0.5.0-beta.1` at
+      `7e7d5ee4`, 2026-12-25
+      ([run 51719348302](https://github.com/mirror-shades/doxa/actions/runs/51719348302)).
       Rerun the workflow on the new cutoff:
   - [x] all five archives produced with deterministic names, each holding
         binaries for its own target
   - [x] `SHA256SUMS` verified
-  - [ ] archive smoke test from outside the checkout passes on all five targets
-        (Linux x64 passed locally, with an empty home directory)
+  - [x] archive smoke test from outside the checkout passes on all five targets
   - [x] prerelease tag rules work: the workflow's scripts, run with `zig` and `gh`
         stubbed, publish `v0.5.0-beta.1` as a prerelease and `v0.5.0` as a
         normal release, and refuse `v0.5.0+x`, `0.5.0` and `vx`
-  - [ ] `doxa --version` matches the release tag (Linux x64 passed; the smoke
-        test checks it on every target)
+  - [x] `doxa --version` matches the release tag on all five targets
 - [ ] Repo hygiene:
   - [x] Remove tracked cruft: three unreferenced fixtures (`long_test_atomic.doxa`
         and `long_test_molecular.doxa`, which no longer compiled, and

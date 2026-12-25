@@ -1319,14 +1319,16 @@ fn connOf(handle: i64) ?*Conn {
 }
 
 /// Removes a connection's handle and leaves the rest to its tasks and the
-/// supervisor. Caller holds `Engine.mutex`.
+/// supervisor, which may free it as soon as `Engine.mutex` is released: the
+/// caller holds that mutex and must not touch `conn` after. `stopConn` first.
 fn retireConnLocked(conn: *Conn) void {
     _ = Engine.entries.remove(conn.handle);
     Engine.retired_conns.append(gpa, conn) catch {};
 }
 
-/// Tells a retired connection's tasks to finish: flush what is queued, then
-/// stop. A reader blocked on the socket has to be cancelled.
+/// Tells a connection's tasks to finish: flush what is queued, then stop. A
+/// reader blocked on the socket has to be cancelled. The connection must not be
+/// retired yet: if its tasks had returned, it could be freed meanwhile.
 fn stopConn(conn: *Conn, io: Io) void {
     conn.mutex.lockUncancelable(io);
     conn.user_closed = true;
@@ -1586,10 +1588,7 @@ pub fn close(handle: i64) error{InvalidHandle}!void {
         if (Engine.entries.get(handle)) |entry| {
             found = true;
             switch (entry) {
-                .conn => |conn| {
-                    retireConnLocked(conn);
-                    owned.append(gpa, conn) catch {};
-                },
+                .conn => |conn| owned.append(gpa, conn) catch {},
                 .listener => |listener| {
                     // A listener's connections report through it, so they go
                     // with it.
@@ -1598,7 +1597,7 @@ pub fn close(handle: i64) error{InvalidHandle}!void {
                         .conn => |conn| if (conn.owner == handle) owned.append(gpa, conn) catch {},
                         .listener => {},
                     };
-                    for (owned.items) |conn| retireConnLocked(conn);
+                    // Gone first, so its acceptor registers no more of them.
                     _ = Engine.entries.remove(handle);
                     Engine.retired_listeners.append(gpa, listener) catch {};
                 },
@@ -1606,7 +1605,11 @@ pub fn close(handle: i64) error{InvalidHandle}!void {
         }
     }
     if (!found) return error.InvalidHandle;
+    // Only this thread retires connections, so these stay valid until it does.
     for (owned.items) |conn| stopConn(conn, io);
+    Engine.mutex.lockUncancelable(io);
+    for (owned.items) |conn| retireConnLocked(conn);
+    Engine.mutex.unlock(io);
     Engine.supervisor_wake.set(io);
 }
 
