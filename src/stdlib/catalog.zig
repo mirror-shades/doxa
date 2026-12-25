@@ -140,6 +140,23 @@ pub fn load(allocator: Allocator, io: std.Io, std_dir: []const u8) !Catalog {
     return .{ .modules = try modules.toOwnedSlice() };
 }
 
+/// The public declarations of `modules` that no comment describes, each written
+/// as a program names it: `std.json.Node.kind`.
+pub fn undocumented(allocator: Allocator, modules: []const Module) Allocator.Error![]const []const u8 {
+    var names = std.array_list.Managed([]const u8).init(allocator);
+    for (modules) |module| try appendUndocumented(allocator, &names, module.name, module.decls);
+    return names.toOwnedSlice();
+}
+
+fn appendUndocumented(allocator: Allocator, names: *std.array_list.Managed([]const u8), module: []const u8, decls: []const Decl) Allocator.Error!void {
+    for (decls) |decl| {
+        if (std.mem.trim(u8, decl.doc orelse "", " \t\n").len == 0) {
+            try names.append(try std.fmt.allocPrint(allocator, "std.{s}.{s}", .{ module, decl.name }));
+        }
+        try appendUndocumented(allocator, names, module, decl.members);
+    }
+}
+
 /// Renders one parameter as the editor shows it: `^name: type` for an alias
 /// parameter, `name: type` otherwise, and the bare type when it is unnamed.
 pub fn parameterLabel(allocator: Allocator, param: *const Param) ![]u8 {

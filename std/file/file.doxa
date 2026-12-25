@@ -140,7 +140,7 @@ zig File {
     }
 
     pub fn isFile(path: []const u8) bool {
-        const file = std.Io.Dir.cwd().openFile(io(), path, .{}) catch return false;
+        const file = std.Io.Dir.cwd().openFile(io(), path, .{ .allow_directory = false }) catch return false;
         file.close(io());
         return true;
     }
@@ -171,66 +171,91 @@ zig File {
     }
 }
 
+# Make the directory `path`. Its parent must exist; a `path` that is already
+# there is `AlreadyExists`.
 public function makeDir(path :: string) returns nothing | error.Err {
     return File.makeDir(path)
 }
 
+# Make the directory `path` and every missing parent. One that is already there
+# is no failure.
 public function makePath(path :: string) returns nothing | error.Err {
     return File.makePath(path)
 }
 
+# Copy the file `source` to `destination`, replacing a file already there.
 public function copyFile(source :: string, destination :: string) returns nothing | error.Err {
     return File.copyFile(source, destination)
 }
 
+# Delete the file or directory `path`. A directory that is not empty is `Other`,
+# `DirNotEmpty`, unless `recursive`, which deletes everything in it.
 public function delete(path :: string, recursive :: tetra) returns nothing | error.Err {
     return File.delete(path, recursive)
 }
 
+# Copy the directory `source` and everything under it into `destination`, made if
+# missing. Files already there are replaced or kept, never removed. Only files
+# and directories are copied: a symbolic link is skipped. A failure can leave
+# part of the copy behind.
 public function copyDir(source :: string, destination :: string) returns nothing | error.Err {
     return File.copyDir(source, destination)
 }
 
+# Extract the ZIP archive `zip_path` into the directory `unzip_path`, made if
+# missing. A failure can leave part of the archive extracted.
 public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | error.Err {
     return File.unzipFile(zip_path, unzip_path)
 }
 
+# Whether `path` is a directory that can be opened.
 public function isDir(path :: string) returns tetra {
     return File.isDir(path)
 }
 
+# `rename`, for a directory.
 public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err {
     return File.rename(old_folder, new_folder)
 }
 
+# Move the file or directory `old_path` to `new_path`. A file already at
+# `new_path` is replaced.
 public function rename(old_path :: string, new_path :: string) returns nothing | error.Err {
     return File.rename(old_path, new_path)
 }
 
+# The whole content of the file `path`.
 public function read(path :: string) returns string | error.Err {
     return File.read(path)
 }
 
+# Make `content` the whole content of the file `path`, created if missing.
 public function write(path :: string, content :: string) returns nothing | error.Err {
     return File.write(path, content)
 }
 
+# Add `content` to the end of the file `path`, created if missing.
 public function append(path :: string, content :: string) returns nothing | error.Err {
     return File.append(path, content)
 }
 
+# Whether anything the program can reach is at `path`.
 public function isPresent(path :: string) returns tetra {
     return File.isPresent(path)
 }
 
+# Whether `path` is a file, not a directory, that can be opened for reading.
 public function isFile(path :: string) returns tetra {
     return File.isFile(path)
 }
 
+# The names of the entries in the directory `path`, without `.` and `..`, in no
+# particular order. Each is a name, not a path.
 public function list(path :: string) returns string[] | error.Err {
     return File.list(path)
 }
 
+# Create an empty file at `path`. A file already there keeps its content.
 public function touch(path :: string) returns nothing | error.Err {
     return File.touch(path)
 }

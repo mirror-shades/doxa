@@ -34,26 +34,34 @@ zig Time {
     }
 }
 
+# Seconds since the Unix epoch, by the wall clock.
 public function unix() returns int {
     return Time.unixSeconds();
 }
 
+# Nanoseconds since the Unix epoch, by the wall clock. The clock can be set back:
+# measure elapsed time with `monotonic`.
 public function tick() returns int {
     return Time.tickNs();
 }
 
+# Nanoseconds on a clock that never goes back, for measuring elapsed time. Only
+# the difference between two readings means anything.
 public function monotonic() returns int {
     return Time.monotonicNs();
 }
 
+# Milliseconds since the Unix epoch, by the wall clock.
 public function unixMs() returns int {
     return Time.unixMillis();
 }
 
+# Pause the program for `ms` milliseconds. Zero or less returns at once.
 public function sleep(ms :: int) {
     Time.sleepMs(@string(ms));
 }
 
+# Pause the program for `s` seconds. Zero or less returns at once.
 public function sleepSeconds(s :: int) {
     Time.sleepSeconds(@string(s));
 }

@@ -122,18 +122,23 @@ zig IO {
     }
 }
 
+# Write `text` to standard output, with nothing added.
 public function print(text :: string) returns nothing | error.Err {
     return IO.print(text)
 }
 
+# Write `text` and a line ending (`\r\n` on Windows, `\n` elsewhere) to
+# standard output.
 public function println(text :: string) returns nothing | error.Err {
     return IO.println(text)
 }
 
+# `print`, to standard error.
 public function eprint(text :: string) returns nothing | error.Err {
     return IO.eprint(text)
 }
 
+# `println`, to standard error.
 public function eprintln(text :: string) returns nothing | error.Err {
     return IO.eprintln(text)
 }

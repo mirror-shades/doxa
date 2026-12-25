@@ -6,7 +6,8 @@ const usage_text =
     \\Usage: gen_stdlib_docs [std-dir] [output-file] [--check]
     \\  std-dir       Directory containing the standard library (default: std)
     \\  output-file   Markdown page to write (default: docs/stdlib-api.md)
-    \\  --check       Write nothing; fail if the page differs from what std/ generates
+    \\  --check       Write nothing; fail if the page differs from what std/ generates,
+    \\                or if a public declaration has no description
     \\
 ;
 
@@ -30,6 +31,10 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(1);
     };
     const page = try render(allocator, cat.modules);
+    const undocumented = try catalog.undocumented(allocator, cat.modules);
+    for (undocumented) |name| {
+        std.debug.print("gen_stdlib_docs: {s} has no description; write a comment directly above it\n", .{name});
+    }
     if (check) {
         const committed = std.Io.Dir.cwd().readFileAlloc(init.io, out_path, allocator, .unlimited) catch |err| {
             std.debug.print("gen_stdlib_docs: cannot read {s}: {s}\n", .{ out_path, @errorName(err) });
@@ -41,6 +46,7 @@ pub fn main(init: std.process.Init) !void {
             std.debug.print("gen_stdlib_docs: {s} is stale; run `zig build docs`\n", .{out_path});
             std.process.exit(1);
         }
+        if (undocumented.len > 0) std.process.exit(1);
         std.debug.print("gen_stdlib_docs: {s} is current\n", .{out_path});
         return;
     }
@@ -69,8 +75,8 @@ fn render(allocator: Allocator, modules: []const catalog.Module) ![]u8 {
     try w.writeAll("> `scripts/gen_stdlib_docs.zig`. Do not edit by hand; run `zig build docs`\n");
     try w.writeAll("> to regenerate it after changing anything under `std/`.\n\n");
     try w.writeAll("Each section is one standard-library module. Every entry shows its declared\n");
-    try w.writeAll("signature, the description comment that precedes it in the source (when one\n");
-    try w.writeAll("exists), and a collapsible copy of the full source declaration.\n\n");
+    try w.writeAll("signature, the description comment that precedes it in the source, and a\n");
+    try w.writeAll("collapsible copy of the full source declaration.\n\n");
 
     if (modules.len == 0) {
         try w.writeAll("_No public declarations found._\n");

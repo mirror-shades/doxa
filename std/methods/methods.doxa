@@ -79,36 +79,45 @@ public function push(^collection :: string | int[] | float[] | byte[] | tetra[] 
     }
 }
 
+# Remove and return the last character. An empty collection is `EmptyCollection`.
 public function popString(^collection :: string) returns string | error.Method {
     if @length(collection) == 0 then return error.Method.EmptyCollection
     return @pop(collection)
 }
 
+# Remove and return the last element. An empty collection is `EmptyCollection`.
 public function popInt(^collection :: int[]) returns int | error.Method {
     if @length(collection) == 0 then return error.Method.EmptyCollection
     return @pop(collection)
 }
 
+# Remove and return the last element. An empty collection is `EmptyCollection`.
 public function popFloat(^collection :: float[]) returns float | error.Method {
     if @length(collection) == 0 then return error.Method.EmptyCollection
     return @pop(collection)
 }
 
+# Remove and return the last element. An empty collection is `EmptyCollection`.
 public function popByte(^collection :: byte[]) returns byte | error.Method {
     if @length(collection) == 0 then return error.Method.EmptyCollection
     return @pop(collection)
 }
 
+# Remove and return the last element. An empty collection is `EmptyCollection`.
 public function popTetra(^collection :: tetra[]) returns tetra | error.Method {
     if @length(collection) == 0 then return error.Method.EmptyCollection
     return @pop(collection)
 }
 
+# Remove and return the last element. An empty collection is `EmptyCollection`.
 public function popStringArray(^collection :: string[]) returns string | error.Method {
     if @length(collection) == 0 then return error.Method.EmptyCollection
     return @pop(collection)
 }
 
+# Insert `value` before position `index`; the collection's length is the end. An
+# index outside that is `OutOfBounds`, and a value that is not the collection's
+# element type `Unexpected`.
 public function insert(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], index :: int, value :: string | int | float | byte | tetra) returns nothing | error.Method {
     match collection {
         string then {
@@ -150,42 +159,55 @@ public function insert(^collection :: string | int[] | float[] | byte[] | tetra[
     }
 }
 
+# Remove and return the character at `index`. An index outside the collection is
+# `OutOfBounds`.
 public function removeString(^collection :: string, index :: int) returns string | error.Method {
     const len is @length(collection)
     if outOfBounds(index, len) then return error.Method.OutOfBounds
     return @remove(collection, index)
 }
 
+# Remove and return the element at `index`. An index outside the collection is
+# `OutOfBounds`.
 public function removeInt(^collection :: int[], index :: int) returns int | error.Method {
     const len is @length(collection)
     if outOfBounds(index, len) then return error.Method.OutOfBounds
     return @remove(collection, index)
 }
 
+# Remove and return the element at `index`. An index outside the collection is
+# `OutOfBounds`.
 public function removeFloat(^collection :: float[], index :: int) returns float | error.Method {
     const len is @length(collection)
     if outOfBounds(index, len) then return error.Method.OutOfBounds
     return @remove(collection, index)
 }
 
+# Remove and return the element at `index`. An index outside the collection is
+# `OutOfBounds`.
 public function removeByte(^collection :: byte[], index :: int) returns byte | error.Method {
     const len is @length(collection)
     if outOfBounds(index, len) then return error.Method.OutOfBounds
     return @remove(collection, index)
 }
 
+# Remove and return the element at `index`. An index outside the collection is
+# `OutOfBounds`.
 public function removeTetra(^collection :: tetra[], index :: int) returns tetra | error.Method {
     const len is @length(collection)
     if outOfBounds(index, len) then return error.Method.OutOfBounds
     return @remove(collection, index)
 }
 
+# Remove and return the element at `index`. An index outside the collection is
+# `OutOfBounds`.
 public function removeStringArray(^collection :: string[], index :: int) returns string | error.Method {
     const len is @length(collection)
     if outOfBounds(index, len) then return error.Method.OutOfBounds
     return @remove(collection, index)
 }
 
+# Remove every element.
 public function clear(^collection :: string | int[] | float[] | byte[] | tetra[] | string[]) {
     match collection {
         string then { @clear(collection) }
@@ -197,6 +219,9 @@ public function clear(^collection :: string | int[] | float[] | byte[] | tetra[]
     }
 }
 
+# The index of the first element equal to `value`, or of the first occurrence of
+# `value` in a string. -1 when there is none, or when `value` is not the
+# collection's element type.
 public function find(collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns int {
     match collection {
         string then {
@@ -227,36 +252,52 @@ public function find(collection :: string | int[] | float[] | byte[] | tetra[] |
     return -1
 }
 
+# A copy of the `length` characters from `start` on. A range that does not fit the
+# collection is `OutOfBounds`.
 public function sliceString(collection :: string, start :: int, length :: int) returns string | error.Method {
     if sliceOutOfBounds(start, length, @length(collection)) then return error.Method.OutOfBounds
     return @slice(collection, start, length)
 }
 
+# A copy of the `length` elements from `start` on. A range that does not fit the
+# collection is `OutOfBounds`.
 public function sliceInt(collection :: int[], start :: int, length :: int) returns int[] | error.Method {
     if sliceOutOfBounds(start, length, @length(collection)) then return error.Method.OutOfBounds
     return @slice(collection, start, length)
 }
 
+# A copy of the `length` elements from `start` on. A range that does not fit the
+# collection is `OutOfBounds`.
 public function sliceFloat(collection :: float[], start :: int, length :: int) returns float[] | error.Method {
     if sliceOutOfBounds(start, length, @length(collection)) then return error.Method.OutOfBounds
     return @slice(collection, start, length)
 }
 
+# A copy of the `length` elements from `start` on. A range that does not fit the
+# collection is `OutOfBounds`.
 public function sliceByte(collection :: byte[], start :: int, length :: int) returns byte[] | error.Method {
     if sliceOutOfBounds(start, length, @length(collection)) then return error.Method.OutOfBounds
     return @slice(collection, start, length)
 }
 
+# A copy of the `length` elements from `start` on. A range that does not fit the
+# collection is `OutOfBounds`.
 public function sliceTetra(collection :: tetra[], start :: int, length :: int) returns tetra[] | error.Method {
     if sliceOutOfBounds(start, length, @length(collection)) then return error.Method.OutOfBounds
     return @slice(collection, start, length)
 }
 
+# A copy of the `length` elements from `start` on. A range that does not fit the
+# collection is `OutOfBounds`.
 public function sliceStringArray(collection :: string[], start :: int, length :: int) returns string[] | error.Method {
     if sliceOutOfBounds(start, length, @length(collection)) then return error.Method.OutOfBounds
     return @slice(collection, start, length)
 }
 
+# `value` as an `int`. A float loses its fraction; NaN is `InvalidNumber` and a
+# float outside the range of `int` is `Overflow`. Text is read as a whole number,
+# in decimal or with a `0x`, `0o` or `0b` prefix; any other text, or a number
+# that does not fit, is `InvalidNumber`.
 public function toInt(value :: int | float | byte | string) returns int | error.Method {
     match value {
         int then {
@@ -264,7 +305,8 @@ public function toInt(value :: int | float | byte | string) returns int | error.
         } 
         float then {
         if value != value then return error.Method.InvalidNumber
-        if value > 9223372036854775807.0 then return error.Method.Overflow
+        # 2^63, one past the largest int: no float lies between the two.
+        if value >= 9223372036854775808.0 then return error.Method.Overflow
         if value < -9223372036854775808.0 then return error.Method.Overflow
         return @int(value)
         }
@@ -273,11 +315,14 @@ public function toInt(value :: int | float | byte | string) returns int | error.
             return @int(value)
         }
         string then {
-            return Parse.parseIntSafe(value)
+            if Parse.isInt(value) then return Parse.parseIntSafe(value)
+            return error.Method.InvalidNumber
         }
     }
 }
 
+# `value` as a `float`. NaN, as a float or as text, is `InvalidNumber`, and so is
+# text that is not a number.
 public function toFloat(value :: int | float | byte | string) returns float | error.Method {
     match value {
         float then {
@@ -291,12 +336,18 @@ public function toFloat(value :: int | float | byte | string) returns float | er
             return @float(value)
         }
         string then {
-            if Parse.isFloat(value) then return Parse.parseFloatSafe(value)
-            return error.Method.InvalidNumber
+            if not Parse.isFloat(value) then return error.Method.InvalidNumber
+            const parsed is Parse.parseFloatSafe(value)
+            # `nan` parses, to the one float that differs from itself.
+            if parsed != parsed then return error.Method.InvalidNumber
+            return parsed
         }
     }
 }
 
+# `value` as a `byte`. A float loses its fraction. A number outside 0 to 255 is
+# `Overflow`; NaN, or text that is not a whole number in that range, is
+# `InvalidNumber`.
 public function toByte(value :: int | float | byte | string) returns byte | error.Method {
     match value {
         byte then {

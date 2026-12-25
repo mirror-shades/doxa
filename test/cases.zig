@@ -375,6 +375,11 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_stdlib_methods_results[0..],
     },
     .{
+        .name = "std.methods conversions refuse NaN, other text and what does not fit",
+        .path = "./test/misc/std_conversions.doxa",
+        .expected_print = answers.expected_std_conversions_results[0..],
+    },
+    .{
         .name = "nesting at the limit compiles and runs",
         .path = "./test/misc/nesting_at_limit.doxa",
         .expected_print = answers.expected_nesting_at_limit_results[0..],
@@ -1262,6 +1267,9 @@ const shared_cases = [_]Case{
             .{ .value = "empty directory: []" },
             .{ .value = "written: nothing" },
             .{ .value = "empty file: []" },
+            .{ .value = "a file: true false" },
+            .{ .value = "a folder: false true" },
+            .{ .value = "neither: false false" },
             .{ .value = "not a zip: { kind: .Other, res: \"ZipNoEndRecord\" }" },
             .{ .value = "not empty: { kind: .Other, res: \"DirNotEmpty\" }" },
             .{ .value = "removed: nothing false" },

@@ -256,10 +256,13 @@ public function args() returns string[] {
     return result
 }
 
+# How many command-line arguments there are, the program's own path included.
 public function argc() returns int {
     return Process.argCount()
 }
 
+# Argument `index`, where 0 is the program's own path. An index outside
+# `0..argc() - 1` is `OutOfBounds`.
 public function argv(index :: int) returns string | error.Method {
     if index < 0 or index >= argc() then return error.Method.OutOfBounds
     return Process.argAt(index)
@@ -270,6 +273,8 @@ public function exit(code :: int) {
     Process.exit(code)
 }
 
+# The absolute path of the working directory. One that has been deleted is
+# `NotFound` on Linux.
 public function cwd() returns string | error.Err {
     return Process.cwd()
 }

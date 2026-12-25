@@ -5,8 +5,8 @@
 > to regenerate it after changing anything under `std/`.
 
 Each section is one standard-library module. Every entry shows its declared
-signature, the description comment that precedes it in the source (when one
-exists), and a collapsible copy of the full source declaration.
+signature, the description comment that precedes it in the source, and a
+collapsible copy of the full source declaration.
 
 ## `std.io`
 
@@ -15,6 +15,8 @@ exists), and a collapsible copy of the full source declaration.
 ```doxa
 public function print(text :: string) returns nothing | error.Err
 ```
+
+Write `text` to standard output, with nothing added.
 
 <details>
 <summary>Source</summary>
@@ -33,6 +35,9 @@ public function print(text :: string) returns nothing | error.Err {
 public function println(text :: string) returns nothing | error.Err
 ```
 
+Write `text` and a line ending (`\r\n` on Windows, `\n` elsewhere) to
+standard output.
+
 <details>
 <summary>Source</summary>
 
@@ -50,6 +55,8 @@ public function println(text :: string) returns nothing | error.Err {
 public function eprint(text :: string) returns nothing | error.Err
 ```
 
+`print`, to standard error.
+
 <details>
 <summary>Source</summary>
 
@@ -66,6 +73,8 @@ public function eprint(text :: string) returns nothing | error.Err {
 ```doxa
 public function eprintln(text :: string) returns nothing | error.Err
 ```
+
+`println`, to standard error.
 
 <details>
 <summary>Source</summary>
@@ -407,6 +416,8 @@ public function args() returns string[] {
 public function argc() returns int
 ```
 
+How many command-line arguments there are, the program's own path included.
+
 <details>
 <summary>Source</summary>
 
@@ -423,6 +434,9 @@ public function argc() returns int {
 ```doxa
 public function argv(index :: int) returns string | error.Method
 ```
+
+Argument `index`, where 0 is the program's own path. An index outside
+`0..argc() - 1` is `OutOfBounds`.
 
 <details>
 <summary>Source</summary>
@@ -460,6 +474,9 @@ public function exit(code :: int) {
 ```doxa
 public function cwd() returns string | error.Err
 ```
+
+The absolute path of the working directory. One that has been deleted is
+`NotFound` on Linux.
 
 <details>
 <summary>Source</summary>
@@ -502,6 +519,9 @@ public function getenv(name :: string) returns string | nothing {
 public function makeDir(path :: string) returns nothing | error.Err
 ```
 
+Make the directory `path`. Its parent must exist; a `path` that is already
+there is `AlreadyExists`.
+
 <details>
 <summary>Source</summary>
 
@@ -518,6 +538,9 @@ public function makeDir(path :: string) returns nothing | error.Err {
 ```doxa
 public function makePath(path :: string) returns nothing | error.Err
 ```
+
+Make the directory `path` and every missing parent. One that is already there
+is no failure.
 
 <details>
 <summary>Source</summary>
@@ -536,6 +559,8 @@ public function makePath(path :: string) returns nothing | error.Err {
 public function copyFile(source :: string, destination :: string) returns nothing | error.Err
 ```
 
+Copy the file `source` to `destination`, replacing a file already there.
+
 <details>
 <summary>Source</summary>
 
@@ -552,6 +577,9 @@ public function copyFile(source :: string, destination :: string) returns nothin
 ```doxa
 public function delete(path :: string, recursive :: tetra) returns nothing | error.Err
 ```
+
+Delete the file or directory `path`. A directory that is not empty is `Other`,
+`DirNotEmpty`, unless `recursive`, which deletes everything in it.
 
 <details>
 <summary>Source</summary>
@@ -570,6 +598,11 @@ public function delete(path :: string, recursive :: tetra) returns nothing | err
 public function copyDir(source :: string, destination :: string) returns nothing | error.Err
 ```
 
+Copy the directory `source` and everything under it into `destination`, made if
+missing. Files already there are replaced or kept, never removed. Only files
+and directories are copied: a symbolic link is skipped. A failure can leave
+part of the copy behind.
+
 <details>
 <summary>Source</summary>
 
@@ -586,6 +619,9 @@ public function copyDir(source :: string, destination :: string) returns nothing
 ```doxa
 public function unzipFile(zip_path :: string, unzip_path :: string) returns nothing | error.Err
 ```
+
+Extract the ZIP archive `zip_path` into the directory `unzip_path`, made if
+missing. A failure can leave part of the archive extracted.
 
 <details>
 <summary>Source</summary>
@@ -604,6 +640,8 @@ public function unzipFile(zip_path :: string, unzip_path :: string) returns noth
 public function isDir(path :: string) returns tetra
 ```
 
+Whether `path` is a directory that can be opened.
+
 <details>
 <summary>Source</summary>
 
@@ -620,6 +658,8 @@ public function isDir(path :: string) returns tetra {
 ```doxa
 public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err
 ```
+
+`rename`, for a directory.
 
 <details>
 <summary>Source</summary>
@@ -638,6 +678,9 @@ public function renameDir(old_folder :: string, new_folder :: string) returns no
 public function rename(old_path :: string, new_path :: string) returns nothing | error.Err
 ```
 
+Move the file or directory `old_path` to `new_path`. A file already at
+`new_path` is replaced.
+
 <details>
 <summary>Source</summary>
 
@@ -654,6 +697,8 @@ public function rename(old_path :: string, new_path :: string) returns nothing |
 ```doxa
 public function read(path :: string) returns string | error.Err
 ```
+
+The whole content of the file `path`.
 
 <details>
 <summary>Source</summary>
@@ -672,6 +717,8 @@ public function read(path :: string) returns string | error.Err {
 public function write(path :: string, content :: string) returns nothing | error.Err
 ```
 
+Make `content` the whole content of the file `path`, created if missing.
+
 <details>
 <summary>Source</summary>
 
@@ -688,6 +735,8 @@ public function write(path :: string, content :: string) returns nothing | error
 ```doxa
 public function append(path :: string, content :: string) returns nothing | error.Err
 ```
+
+Add `content` to the end of the file `path`, created if missing.
 
 <details>
 <summary>Source</summary>
@@ -706,6 +755,8 @@ public function append(path :: string, content :: string) returns nothing | erro
 public function isPresent(path :: string) returns tetra
 ```
 
+Whether anything the program can reach is at `path`.
+
 <details>
 <summary>Source</summary>
 
@@ -722,6 +773,8 @@ public function isPresent(path :: string) returns tetra {
 ```doxa
 public function isFile(path :: string) returns tetra
 ```
+
+Whether `path` is a file, not a directory, that can be opened for reading.
 
 <details>
 <summary>Source</summary>
@@ -740,6 +793,9 @@ public function isFile(path :: string) returns tetra {
 public function list(path :: string) returns string[] | error.Err
 ```
 
+The names of the entries in the directory `path`, without `.` and `..`, in no
+particular order. Each is a name, not a path.
+
 <details>
 <summary>Source</summary>
 
@@ -756,6 +812,8 @@ public function list(path :: string) returns string[] | error.Err {
 ```doxa
 public function touch(path :: string) returns nothing | error.Err
 ```
+
+Create an empty file at `path`. A file already there keeps its content.
 
 <details>
 <summary>Source</summary>
@@ -816,6 +874,8 @@ public function download(url :: string) returns int | error.Err {
 public struct Response
 ```
 
+A server's answer to a request.
+
 <details>
 <summary>Source</summary>
 
@@ -835,14 +895,18 @@ public struct Response {
         return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)
     }
 
+    ## The status, such as 200 or 404. ##
     public method statusCode() returns int {
         return this.status_code
     }
 
+    ## The whole body. ##
     public method body() returns string {
         return this.body_text
     }
 
+    ## Every value of the header `name`, in the order received; empty when there is
+       none. A name matches whatever its case. ##
     public method header(name :: string) returns string[] {
         var values :: string[]
         const count is HTTP.headerCount(this.raw_headers)
@@ -854,6 +918,7 @@ public struct Response {
         return values
     }
 
+    ## Whether there is a header `name`. A name matches whatever its case. ##
     public method hasHeader(name :: string) returns tetra {
         const count is HTTP.headerCount(this.raw_headers)
         for i while i < count do i += 1 {
@@ -896,6 +961,8 @@ public function send(verb :: string, url :: string, req :: Request) returns Resp
 public method statusCode() returns int
 ```
 
+The status, such as 200 or 404.
+
 <details>
 <summary>Source</summary>
 
@@ -913,6 +980,8 @@ public method statusCode() returns int {
 public method body() returns string
 ```
 
+The whole body.
+
 <details>
 <summary>Source</summary>
 
@@ -929,6 +998,9 @@ public method body() returns string {
 ```doxa
 public method header(name :: string) returns string[]
 ```
+
+Every value of the header `name`, in the order received; empty when there is
+none. A name matches whatever its case.
 
 <details>
 <summary>Source</summary>
@@ -954,6 +1026,8 @@ public method header(name :: string) returns string[] {
 public method hasHeader(name :: string) returns tetra
 ```
 
+Whether there is a header `name`. A name matches whatever its case.
+
 <details>
 <summary>Source</summary>
 
@@ -975,6 +1049,10 @@ public method hasHeader(name :: string) returns tetra {
 public function listen(port :: int) returns int | error.Err
 ```
 
+Start a server on `port` of this machine's loopback address and return the
+listener's handle. Port 0 takes a free one, which `localAddr` returns. A port
+outside 0 to 65535 is `InvalidInput`, `InvalidPort`.
+
 <details>
 <summary>Source</summary>
 
@@ -991,6 +1069,9 @@ public function listen(port :: int) returns int | error.Err {
 ```doxa
 public function localAddr(handle :: int) returns int | error.Err
 ```
+
+The port a listener is on. A handle that is not an open listener is
+`InvalidInput`, `InvalidHandle`.
 
 <details>
 <summary>Source</summary>
@@ -1009,6 +1090,10 @@ public function localAddr(handle :: int) returns int | error.Err {
 public function accept(handle :: int) returns int | error.Err
 ```
 
+Wait, with no time limit, for the listener's next connection and return its
+handle. A server that has more than one connection uses `poll` instead. An
+unknown listener is `InvalidInput`, `InvalidHandle`.
+
 <details>
 <summary>Source</summary>
 
@@ -1025,6 +1110,8 @@ public function accept(handle :: int) returns int | error.Err {
 ```doxa
 public struct ServerRequest
 ```
+
+A request a client sent to this server.
 
 <details>
 <summary>Source</summary>
@@ -1046,14 +1133,18 @@ public struct ServerRequest {
         }
     }
 
+    ## The request's target as sent, with any query string. ##
     public method path() returns string {
         return this.target
     }
 
+    ## The whole body. ##
     public method body() returns string {
         return this.body_text
     }
 
+    ## Every value of the header `name`, in the order received; empty when there is
+       none. A name matches whatever its case. ##
     public method header(name :: string) returns string[] {
         var values :: string[]
         const count is HTTP.headerCount(this.raw_headers)
@@ -1065,6 +1156,7 @@ public struct ServerRequest {
         return values
     }
 
+    ## Whether there is a header `name`. A name matches whatever its case. ##
     public method hasHeader(name :: string) returns tetra {
         const count is HTTP.headerCount(this.raw_headers)
         for i while i < count do i += 1 {
@@ -1107,6 +1199,8 @@ public function take(connection :: int) returns ServerRequest {
 public method path() returns string
 ```
 
+The request's target as sent, with any query string.
+
 <details>
 <summary>Source</summary>
 
@@ -1124,6 +1218,8 @@ public method path() returns string {
 public method body() returns string
 ```
 
+The whole body.
+
 <details>
 <summary>Source</summary>
 
@@ -1140,6 +1236,9 @@ public method body() returns string {
 ```doxa
 public method header(name :: string) returns string[]
 ```
+
+Every value of the header `name`, in the order received; empty when there is
+none. A name matches whatever its case.
 
 <details>
 <summary>Source</summary>
@@ -1164,6 +1263,8 @@ public method header(name :: string) returns string[] {
 ```doxa
 public method hasHeader(name :: string) returns tetra
 ```
+
+Whether there is a header `name`. A name matches whatever its case.
 
 <details>
 <summary>Source</summary>
@@ -1228,6 +1329,9 @@ public function isWebSocket(connection :: int) returns tetra {
 ```doxa
 public function keepAlive(connection :: int) returns tetra
 ```
+
+Whether the connection can carry another request after the waiting one. `false`
+when no request is waiting.
 
 <details>
 <summary>Source</summary>
@@ -1627,6 +1731,8 @@ public function setLimit(which :: Limit, value :: int) returns nothing | error.E
 public struct Route
 ```
 
+A pattern that matched a path, with what its `:name` segments captured.
+
 <details>
 <summary>Source</summary>
 
@@ -1662,6 +1768,8 @@ public struct Route {
         }
     }
 
+    ## What the segment `:name` captured, or `nothing` when the pattern has none by
+       that name. ##
     public method param(name :: string) returns string | nothing {
         for i while i < @length(this.param_names) do i += 1 {
             if this.param_names[i] == name then {
@@ -1721,6 +1829,9 @@ public function matching(id :: int, pattern :: string, path :: string) returns R
 public method param(name :: string) returns string | nothing
 ```
 
+What the segment `:name` captured, or `nothing` when the pattern has none by
+that name.
+
 <details>
 <summary>Source</summary>
 
@@ -1744,6 +1855,8 @@ public method param(name :: string) returns string | nothing {
 public struct Router
 ```
 
+Routes to choose from by verb and path. `find` returns the one that matches.
+
 <details>
 <summary>Source</summary>
 
@@ -1753,6 +1866,7 @@ public struct Router {
     patterns :: string[],
     ids :: int[],
 
+    ## A router with no routes. ##
     public function new() returns Router {
         return $Router {
             verbs is [],
@@ -1761,6 +1875,8 @@ public struct Router {
         }
     }
 
+    ## Add a route. `find` returns `id` with the route, to tell which one matched.
+       Routes are tried in the order they were added. ##
     public method add(verb :: string, pattern :: string, id :: int) {
         @push(this.verbs, verb)
         @push(this.patterns, pattern)
@@ -1789,6 +1905,8 @@ public struct Router {
 public function new() returns Router
 ```
 
+A router with no routes.
+
 <details>
 <summary>Source</summary>
 
@@ -1809,6 +1927,9 @@ public function new() returns Router {
 ```doxa
 public method add(verb :: string, pattern :: string, id :: int)
 ```
+
+Add a route. `find` returns `id` with the route, to tell which one matched.
+Routes are tried in the order they were added.
 
 <details>
 <summary>Source</summary>
@@ -1877,6 +1998,9 @@ public function respond(connection :: int, status :: int, headers :: string, bod
 public function close(handle :: int) returns nothing | error.Err
 ```
 
+Close a connection, or a listener and every connection it accepted. An unknown
+handle is `InvalidInput`, `InvalidHandle`.
+
 <details>
 <summary>Source</summary>
 
@@ -1894,6 +2018,9 @@ public function close(handle :: int) returns nothing | error.Err {
 public struct Request
 ```
 
+What to send with a client request. Each header is a `"Name: value"` string.
+`timeout_ms` bounds the whole exchange, and 0 means no limit.
+
 <details>
 <summary>Source</summary>
 
@@ -1904,6 +2031,7 @@ public struct Request {
     public timeout_ms :: int,
     public max_redirects :: int,
 
+    ## No headers, an empty body, a 30 second limit and up to three redirects. ##
     public function new() returns Request {
         return $Request {
             headers is [],
@@ -1922,6 +2050,8 @@ public struct Request {
 ```doxa
 public function new() returns Request
 ```
+
+No headers, an empty body, a 30 second limit and up to three redirects.
 
 <details>
 <summary>Source</summary>
@@ -1945,6 +2075,9 @@ public function new() returns Request {
 public function get(url :: string) returns Response | error.Err
 ```
 
+GET `url` with the settings of `Request.new`. A non-2xx status is still a
+`Response`.
+
 <details>
 <summary>Source</summary>
 
@@ -1962,6 +2095,8 @@ public function get(url :: string) returns Response | error.Err {
 ```doxa
 public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | error.Err
 ```
+
+`get`, with `timeout_ms` as the limit on the whole exchange.
 
 <details>
 <summary>Source</summary>
@@ -1982,6 +2117,8 @@ public function getWithTimeout(url :: string, timeout_ms :: int) returns Respons
 public function post(url :: string, ^req :: Request) returns Response | error.Err
 ```
 
+POST `req` to `url`.
+
 <details>
 <summary>Source</summary>
 
@@ -1998,6 +2135,8 @@ public function post(url :: string, ^req :: Request) returns Response | error.Er
 ```doxa
 public function put(url :: string, ^req :: Request) returns Response | error.Err
 ```
+
+PUT `req` to `url`.
 
 <details>
 <summary>Source</summary>
@@ -2016,6 +2155,8 @@ public function put(url :: string, ^req :: Request) returns Response | error.Err
 public function delete(url :: string, ^req :: Request) returns Response | error.Err
 ```
 
+Send `req` to `url` as a DELETE.
+
 <details>
 <summary>Source</summary>
 
@@ -2032,6 +2173,8 @@ public function delete(url :: string, ^req :: Request) returns Response | error.
 ```doxa
 public function head(url :: string, ^req :: Request) returns Response | error.Err
 ```
+
+Send `req` to `url` as a HEAD, whose response has headers and no body.
 
 <details>
 <summary>Source</summary>
@@ -2145,6 +2288,8 @@ public function wsWrite(connection :: int, op :: WsOp, data :: string) returns n
 public function wsText(connection :: int, data :: string) returns nothing | error.Err
 ```
 
+Send a text message. `wsSend` says how it can fail.
+
 <details>
 <summary>Source</summary>
 
@@ -2161,6 +2306,8 @@ public function wsText(connection :: int, data :: string) returns nothing | erro
 ```doxa
 public function wsBinary(connection :: int, data :: string) returns nothing | error.Err
 ```
+
+Send a binary message. `wsSend` says how it can fail.
 
 <details>
 <summary>Source</summary>
@@ -2179,6 +2326,8 @@ public function wsBinary(connection :: int, data :: string) returns nothing | er
 public function wsPing(connection :: int, data :: string) returns nothing | error.Err
 ```
 
+Send a ping carrying `data`. `wsSend` says how it can fail.
+
 <details>
 <summary>Source</summary>
 
@@ -2195,6 +2344,8 @@ public function wsPing(connection :: int, data :: string) returns nothing | erro
 ```doxa
 public function wsPong(connection :: int, data :: string) returns nothing | error.Err
 ```
+
+Send a pong carrying `data`. `wsSend` says how it can fail.
 
 <details>
 <summary>Source</summary>
@@ -2240,6 +2391,9 @@ public function wsClose(connection :: int) returns nothing | error.Err {
 public function os() returns string
 ```
 
+The operating system the program was compiled for, such as `"linux"`,
+`"macos"` or `"windows"`.
+
 <details>
 <summary>Source</summary>
 
@@ -2257,6 +2411,9 @@ public function os() returns string {
 public function arch() returns string
 ```
 
+The CPU architecture the program was compiled for, such as `"x86_64"` or
+`"aarch64"`.
+
 <details>
 <summary>Source</summary>
 
@@ -2273,6 +2430,8 @@ public function arch() returns string {
 ```doxa
 public function abi() returns string
 ```
+
+The ABI the program was compiled for, such as `"gnu"` or `"musl"`.
 
 <details>
 <summary>Source</summary>
@@ -2312,6 +2471,8 @@ public function cpu() returns string | error.Err {
 public function isWindows() returns tetra
 ```
 
+Whether the program was compiled for Windows.
+
 <details>
 <summary>Source</summary>
 
@@ -2329,6 +2490,8 @@ public function isWindows() returns tetra {
 public function isLinux() returns tetra
 ```
 
+Whether the program was compiled for Linux.
+
 <details>
 <summary>Source</summary>
 
@@ -2345,6 +2508,8 @@ public function isLinux() returns tetra {
 ```doxa
 public function isMac() returns tetra
 ```
+
+Whether the program was compiled for macOS.
 
 <details>
 <summary>Source</summary>
@@ -2427,6 +2592,8 @@ public function path(parts :: string[]) returns string {
 public function unix() returns int
 ```
 
+Seconds since the Unix epoch, by the wall clock.
+
 <details>
 <summary>Source</summary>
 
@@ -2443,6 +2610,9 @@ public function unix() returns int {
 ```doxa
 public function tick() returns int
 ```
+
+Nanoseconds since the Unix epoch, by the wall clock. The clock can be set back:
+measure elapsed time with `monotonic`.
 
 <details>
 <summary>Source</summary>
@@ -2461,6 +2631,9 @@ public function tick() returns int {
 public function monotonic() returns int
 ```
 
+Nanoseconds on a clock that never goes back, for measuring elapsed time. Only
+the difference between two readings means anything.
+
 <details>
 <summary>Source</summary>
 
@@ -2477,6 +2650,8 @@ public function monotonic() returns int {
 ```doxa
 public function unixMs() returns int
 ```
+
+Milliseconds since the Unix epoch, by the wall clock.
 
 <details>
 <summary>Source</summary>
@@ -2495,6 +2670,8 @@ public function unixMs() returns int {
 public function sleep(ms :: int)
 ```
 
+Pause the program for `ms` milliseconds. Zero or less returns at once.
+
 <details>
 <summary>Source</summary>
 
@@ -2511,6 +2688,8 @@ public function sleep(ms :: int) {
 ```doxa
 public function sleepSeconds(s :: int)
 ```
+
+Pause the program for `s` seconds. Zero or less returns at once.
 
 <details>
 <summary>Source</summary>
@@ -3548,34 +3727,42 @@ public struct Color {
         return $Color { value is -1 }
     }
 
+    ## The terminal's black. ##
     public function black() returns Color {
         return $Color { value is 0 }
     }
 
+    ## The terminal's red. ##
     public function red() returns Color {
         return $Color { value is 1 }
     }
 
+    ## The terminal's green. ##
     public function green() returns Color {
         return $Color { value is 2 }
     }
 
+    ## The terminal's yellow. ##
     public function yellow() returns Color {
         return $Color { value is 3 }
     }
 
+    ## The terminal's blue. ##
     public function blue() returns Color {
         return $Color { value is 4 }
     }
 
+    ## The terminal's magenta. ##
     public function magenta() returns Color {
         return $Color { value is 5 }
     }
 
+    ## The terminal's cyan. ##
     public function cyan() returns Color {
         return $Color { value is 6 }
     }
 
+    ## The terminal's white. ##
     public function white() returns Color {
         return $Color { value is 7 }
     }
@@ -3585,30 +3772,37 @@ public struct Color {
         return $Color { value is 8 }
     }
 
+    ## The terminal's bright red. ##
     public function brightRed() returns Color {
         return $Color { value is 9 }
     }
 
+    ## The terminal's bright green. ##
     public function brightGreen() returns Color {
         return $Color { value is 10 }
     }
 
+    ## The terminal's bright yellow. ##
     public function brightYellow() returns Color {
         return $Color { value is 11 }
     }
 
+    ## The terminal's bright blue. ##
     public function brightBlue() returns Color {
         return $Color { value is 12 }
     }
 
+    ## The terminal's bright magenta. ##
     public function brightMagenta() returns Color {
         return $Color { value is 13 }
     }
 
+    ## The terminal's bright cyan. ##
     public function brightCyan() returns Color {
         return $Color { value is 14 }
     }
 
+    ## The terminal's bright white. ##
     public function brightWhite() returns Color {
         return $Color { value is 15 }
     }
@@ -3660,6 +3854,8 @@ public function default() returns Color {
 public function black() returns Color
 ```
 
+The terminal's black.
+
 <details>
 <summary>Source</summary>
 
@@ -3676,6 +3872,8 @@ public function black() returns Color {
 ```doxa
 public function red() returns Color
 ```
+
+The terminal's red.
 
 <details>
 <summary>Source</summary>
@@ -3694,6 +3892,8 @@ public function red() returns Color {
 public function green() returns Color
 ```
 
+The terminal's green.
+
 <details>
 <summary>Source</summary>
 
@@ -3710,6 +3910,8 @@ public function green() returns Color {
 ```doxa
 public function yellow() returns Color
 ```
+
+The terminal's yellow.
 
 <details>
 <summary>Source</summary>
@@ -3728,6 +3930,8 @@ public function yellow() returns Color {
 public function blue() returns Color
 ```
 
+The terminal's blue.
+
 <details>
 <summary>Source</summary>
 
@@ -3744,6 +3948,8 @@ public function blue() returns Color {
 ```doxa
 public function magenta() returns Color
 ```
+
+The terminal's magenta.
 
 <details>
 <summary>Source</summary>
@@ -3762,6 +3968,8 @@ public function magenta() returns Color {
 public function cyan() returns Color
 ```
 
+The terminal's cyan.
+
 <details>
 <summary>Source</summary>
 
@@ -3778,6 +3986,8 @@ public function cyan() returns Color {
 ```doxa
 public function white() returns Color
 ```
+
+The terminal's white.
 
 <details>
 <summary>Source</summary>
@@ -3815,6 +4025,8 @@ public function gray() returns Color {
 public function brightRed() returns Color
 ```
 
+The terminal's bright red.
+
 <details>
 <summary>Source</summary>
 
@@ -3831,6 +4043,8 @@ public function brightRed() returns Color {
 ```doxa
 public function brightGreen() returns Color
 ```
+
+The terminal's bright green.
 
 <details>
 <summary>Source</summary>
@@ -3849,6 +4063,8 @@ public function brightGreen() returns Color {
 public function brightYellow() returns Color
 ```
 
+The terminal's bright yellow.
+
 <details>
 <summary>Source</summary>
 
@@ -3865,6 +4081,8 @@ public function brightYellow() returns Color {
 ```doxa
 public function brightBlue() returns Color
 ```
+
+The terminal's bright blue.
 
 <details>
 <summary>Source</summary>
@@ -3883,6 +4101,8 @@ public function brightBlue() returns Color {
 public function brightMagenta() returns Color
 ```
 
+The terminal's bright magenta.
+
 <details>
 <summary>Source</summary>
 
@@ -3900,6 +4120,8 @@ public function brightMagenta() returns Color {
 public function brightCyan() returns Color
 ```
 
+The terminal's bright cyan.
+
 <details>
 <summary>Source</summary>
 
@@ -3916,6 +4138,8 @@ public function brightCyan() returns Color {
 ```doxa
 public function brightWhite() returns Color
 ```
+
+The terminal's bright white.
 
 <details>
 <summary>Source</summary>
@@ -4012,34 +4236,42 @@ public struct Style {
         return $Style { fg_code is -1, bg_code is -1, flags is 0 }
     }
 
+    ## This style with `color` as its text color. ##
     public method fg(color :: Color) returns Style {
         return $Style { fg_code is color.code(), bg_code is this.bg_code, flags is this.flags }
     }
 
+    ## This style with `color` as its background. ##
     public method bg(color :: Color) returns Style {
         return $Style { fg_code is this.fg_code, bg_code is color.code(), flags is this.flags }
     }
 
+    ## This style, bold. ##
     public method bold() returns Style {
         return this.withFlag(1)
     }
 
+    ## This style, dimmed. ##
     public method dim() returns Style {
         return this.withFlag(2)
     }
 
+    ## This style, in italics. ##
     public method italic() returns Style {
         return this.withFlag(4)
     }
 
+    ## This style, underlined. ##
     public method underline() returns Style {
         return this.withFlag(8)
     }
 
+    ## This style with its text and background colors swapped. ##
     public method reverse() returns Style {
         return this.withFlag(16)
     }
 
+    ## This style, struck through. ##
     public method strike() returns Style {
         return this.withFlag(32)
     }
@@ -4086,6 +4318,8 @@ public function plain() returns Style {
 public method fg(color :: Color) returns Style
 ```
 
+This style with `color` as its text color.
+
 <details>
 <summary>Source</summary>
 
@@ -4102,6 +4336,8 @@ public method fg(color :: Color) returns Style {
 ```doxa
 public method bg(color :: Color) returns Style
 ```
+
+This style with `color` as its background.
 
 <details>
 <summary>Source</summary>
@@ -4120,6 +4356,8 @@ public method bg(color :: Color) returns Style {
 public method bold() returns Style
 ```
 
+This style, bold.
+
 <details>
 <summary>Source</summary>
 
@@ -4136,6 +4374,8 @@ public method bold() returns Style {
 ```doxa
 public method dim() returns Style
 ```
+
+This style, dimmed.
 
 <details>
 <summary>Source</summary>
@@ -4154,6 +4394,8 @@ public method dim() returns Style {
 public method italic() returns Style
 ```
 
+This style, in italics.
+
 <details>
 <summary>Source</summary>
 
@@ -4170,6 +4412,8 @@ public method italic() returns Style {
 ```doxa
 public method underline() returns Style
 ```
+
+This style, underlined.
 
 <details>
 <summary>Source</summary>
@@ -4188,6 +4432,8 @@ public method underline() returns Style {
 public method reverse() returns Style
 ```
 
+This style with its text and background colors swapped.
+
 <details>
 <summary>Source</summary>
 
@@ -4204,6 +4450,8 @@ public method reverse() returns Style {
 ```doxa
 public method strike() returns Style
 ```
+
+This style, struck through.
 
 <details>
 <summary>Source</summary>
@@ -4246,6 +4494,8 @@ public method code() returns int {
 public function random() returns float
 ```
 
+A random number from 0 up to, but not including, 1.
+
 <details>
 <summary>Source</summary>
 
@@ -4264,6 +4514,9 @@ public function random() returns float {
 ```doxa
 public enum Optimization
 ```
+
+How to optimize an artifact, from `None` (a debug build) to `Speed`, or for
+`Size`. `optModeName` gives the compiler's name for each.
 
 <details>
 <summary>Source</summary>
@@ -4310,6 +4563,8 @@ public function optModeName(o :: Optimization) returns string {
 public struct Target
 ```
 
+The platform to compile for, by the compiler's names for it.
+
 <details>
 <summary>Source</summary>
 
@@ -4323,6 +4578,7 @@ public struct Target {
     # triple's baseline CPU, so its binary runs on any machine of that triple.
     public native :: tetra,
 
+    # The machine running the build.
     public function host() returns Target {
         return $Target {
             arch is Build.hostArch(),
@@ -4344,14 +4600,17 @@ public struct Target {
         }
     }
 
+    # Whether the target is Windows.
     public method isWindows() returns tetra {
         return this.os == "windows"
     }
 
+    # Whether the target is Linux.
     public method isLinux() returns tetra {
         return this.os == "linux"
     }
 
+    # Whether the target is macOS.
     public method isMac() returns tetra {
         return this.os == "macos"
     }
@@ -4365,6 +4624,8 @@ public struct Target {
 ```doxa
 public function host() returns Target
 ```
+
+The machine running the build.
 
 <details>
 <summary>Source</summary>
@@ -4414,6 +4675,8 @@ public function cross(arch :: string, os :: string, abi :: string) returns Targe
 public method isWindows() returns tetra
 ```
 
+Whether the target is Windows.
+
 <details>
 <summary>Source</summary>
 
@@ -4430,6 +4693,8 @@ public method isWindows() returns tetra {
 ```doxa
 public method isLinux() returns tetra
 ```
+
+Whether the target is Linux.
 
 <details>
 <summary>Source</summary>
@@ -4448,6 +4713,8 @@ public method isLinux() returns tetra {
 public method isMac() returns tetra
 ```
 
+Whether the target is macOS.
+
 <details>
 <summary>Source</summary>
 
@@ -4465,6 +4732,9 @@ public method isMac() returns tetra {
 public struct Executable
 ```
 
+One program to compile: `entry_point` is its main source file and `output` the
+path of the binary.
+
 <details>
 <summary>Source</summary>
 
@@ -4481,6 +4751,8 @@ public struct Executable {
     # `--large-array-kib` flag; `nothing` keeps the compiler's default.
     public large_array_kib :: int | nothing,
 
+    # An executable with no include or library directories, libraries or
+    # frameworks yet.
     public function new(name :: string, entry_point :: string, output :: string) returns Executable {
         return $Executable {
             name is name,
@@ -4494,6 +4766,7 @@ public struct Executable {
         }
     }
 
+    # Add one include directory or several, the compiler's `--include` flag.
     public method include(x :: string | string[]) {
         x as string then @push(this.includes, x) else {
             var i is 0
@@ -4504,6 +4777,8 @@ public struct Executable {
         }
     }
 
+    # Add one library search directory or several, the compiler's `--libdir`
+    # flag.
     public method libdir(x :: string | string[]) {
         x as string then @push(this.libdirs, x) else {
             var i is 0
@@ -4514,6 +4789,7 @@ public struct Executable {
         }
     }
 
+    # Link one library or several, the compiler's `--link` flag.
     public method link(x :: string | string[]) {
         x as string then @push(this.links, x) else {
             var i is 0
@@ -4524,6 +4800,7 @@ public struct Executable {
         }
     }
 
+    # Link one macOS framework or several, the compiler's `--framework` flag.
     public method framework(x :: string | string[]) {
         x as string then @push(this.frameworks, x) else {
             var i is 0
@@ -4543,6 +4820,9 @@ public struct Executable {
 ```doxa
 public function new(name :: string, entry_point :: string, output :: string) returns Executable
 ```
+
+An executable with no include or library directories, libraries or
+frameworks yet.
 
 <details>
 <summary>Source</summary>
@@ -4570,6 +4850,8 @@ public function new(name :: string, entry_point :: string, output :: string) ret
 public method include(x :: string | string[])
 ```
 
+Add one include directory or several, the compiler's `--include` flag.
+
 <details>
 <summary>Source</summary>
 
@@ -4592,6 +4874,9 @@ public method include(x :: string | string[]) {
 ```doxa
 public method libdir(x :: string | string[])
 ```
+
+Add one library search directory or several, the compiler's `--libdir`
+flag.
 
 <details>
 <summary>Source</summary>
@@ -4616,6 +4901,8 @@ public method libdir(x :: string | string[]) {
 public method link(x :: string | string[])
 ```
 
+Link one library or several, the compiler's `--link` flag.
+
 <details>
 <summary>Source</summary>
 
@@ -4638,6 +4925,8 @@ public method link(x :: string | string[]) {
 ```doxa
 public method framework(x :: string | string[])
 ```
+
+Link one macOS framework or several, the compiler's `--framework` flag.
 
 <details>
 <summary>Source</summary>
@@ -4662,6 +4951,9 @@ public method framework(x :: string | string[]) {
 public struct Context
 ```
 
+What `run` and `execute` build: the artifacts, the target they share and how to
+optimize them. `debug` overrides `optimization` with the debug mode.
+
 <details>
 <summary>Source</summary>
 
@@ -4672,6 +4964,7 @@ public struct Context {
     public optimization :: Optimization,
     public artifacts :: Executable[],
 
+    # A context for `target` with no artifacts and no optimization.
     public function new(target :: Target) returns Context {
         return $Context {
             target is target,
@@ -4681,10 +4974,13 @@ public struct Context {
         }
     }
 
+    # `Context.new` for the machine running the build.
     public function host() returns Context {
         return Context.new(Target.host())
     }
 
+    # Add an executable to build. Artifacts compile in the order they were
+    # added.
     public method addArtifact(b :: Executable) {
         @push(this.artifacts, b)
     }
@@ -4698,6 +4994,8 @@ public struct Context {
 ```doxa
 public function new(target :: Target) returns Context
 ```
+
+A context for `target` with no artifacts and no optimization.
 
 <details>
 <summary>Source</summary>
@@ -4721,6 +5019,8 @@ public function new(target :: Target) returns Context {
 public function host() returns Context
 ```
 
+`Context.new` for the machine running the build.
+
 <details>
 <summary>Source</summary>
 
@@ -4737,6 +5037,9 @@ public function host() returns Context {
 ```doxa
 public method addArtifact(b :: Executable)
 ```
+
+Add an executable to build. Artifacts compile in the order they were
+added.
 
 <details>
 <summary>Source</summary>
@@ -4856,6 +5159,9 @@ public function compile(src :: string, out :: string, arch :: string, os :: stri
 public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err
 ```
 
+`compile` for the host's architecture, OS and ABI. It is still a cross target,
+so the binary is for that platform's baseline CPU.
+
 <details>
 <summary>Source</summary>
 
@@ -4936,6 +5242,7 @@ public struct Err {
     public kind :: Kind,
     public res :: string,
 
+    ## An `Err` of your own. ##
     public function new(kind :: Kind, res :: string) returns Err {
         return $Err { kind is kind, res is res }
     }
@@ -4949,6 +5256,8 @@ public struct Err {
 ```doxa
 public function new(kind :: Kind, res :: string) returns Err
 ```
+
+An `Err` of your own.
 
 <details>
 <summary>Source</summary>
@@ -4966,6 +5275,8 @@ public function new(kind :: Kind, res :: string) returns Err {
 ```doxa
 public group StdError
 ```
+
+Either error a library call can return, for code that handles both.
 
 <details>
 <summary>Source</summary>
@@ -5034,6 +5345,8 @@ public function push(^collection :: string | int[] | float[] | byte[] | tetra[] 
 public function popString(^collection :: string) returns string | error.Method
 ```
 
+Remove and return the last character. An empty collection is `EmptyCollection`.
+
 <details>
 <summary>Source</summary>
 
@@ -5051,6 +5364,8 @@ public function popString(^collection :: string) returns string | error.Method {
 ```doxa
 public function popInt(^collection :: int[]) returns int | error.Method
 ```
+
+Remove and return the last element. An empty collection is `EmptyCollection`.
 
 <details>
 <summary>Source</summary>
@@ -5070,6 +5385,8 @@ public function popInt(^collection :: int[]) returns int | error.Method {
 public function popFloat(^collection :: float[]) returns float | error.Method
 ```
 
+Remove and return the last element. An empty collection is `EmptyCollection`.
+
 <details>
 <summary>Source</summary>
 
@@ -5087,6 +5404,8 @@ public function popFloat(^collection :: float[]) returns float | error.Method {
 ```doxa
 public function popByte(^collection :: byte[]) returns byte | error.Method
 ```
+
+Remove and return the last element. An empty collection is `EmptyCollection`.
 
 <details>
 <summary>Source</summary>
@@ -5106,6 +5425,8 @@ public function popByte(^collection :: byte[]) returns byte | error.Method {
 public function popTetra(^collection :: tetra[]) returns tetra | error.Method
 ```
 
+Remove and return the last element. An empty collection is `EmptyCollection`.
+
 <details>
 <summary>Source</summary>
 
@@ -5124,6 +5445,8 @@ public function popTetra(^collection :: tetra[]) returns tetra | error.Method {
 public function popStringArray(^collection :: string[]) returns string | error.Method
 ```
 
+Remove and return the last element. An empty collection is `EmptyCollection`.
+
 <details>
 <summary>Source</summary>
 
@@ -5141,6 +5464,10 @@ public function popStringArray(^collection :: string[]) returns string | error.M
 ```doxa
 public function insert(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], index :: int, value :: string | int | float | byte | tetra) returns nothing | error.Method
 ```
+
+Insert `value` before position `index`; the collection's length is the end. An
+index outside that is `OutOfBounds`, and a value that is not the collection's
+element type `Unexpected`.
 
 <details>
 <summary>Source</summary>
@@ -5196,6 +5523,9 @@ public function insert(^collection :: string | int[] | float[] | byte[] | tetra[
 public function removeString(^collection :: string, index :: int) returns string | error.Method
 ```
 
+Remove and return the character at `index`. An index outside the collection is
+`OutOfBounds`.
+
 <details>
 <summary>Source</summary>
 
@@ -5214,6 +5544,9 @@ public function removeString(^collection :: string, index :: int) returns string
 ```doxa
 public function removeInt(^collection :: int[], index :: int) returns int | error.Method
 ```
+
+Remove and return the element at `index`. An index outside the collection is
+`OutOfBounds`.
 
 <details>
 <summary>Source</summary>
@@ -5234,6 +5567,9 @@ public function removeInt(^collection :: int[], index :: int) returns int | erro
 public function removeFloat(^collection :: float[], index :: int) returns float | error.Method
 ```
 
+Remove and return the element at `index`. An index outside the collection is
+`OutOfBounds`.
+
 <details>
 <summary>Source</summary>
 
@@ -5252,6 +5588,9 @@ public function removeFloat(^collection :: float[], index :: int) returns float 
 ```doxa
 public function removeByte(^collection :: byte[], index :: int) returns byte | error.Method
 ```
+
+Remove and return the element at `index`. An index outside the collection is
+`OutOfBounds`.
 
 <details>
 <summary>Source</summary>
@@ -5272,6 +5611,9 @@ public function removeByte(^collection :: byte[], index :: int) returns byte | e
 public function removeTetra(^collection :: tetra[], index :: int) returns tetra | error.Method
 ```
 
+Remove and return the element at `index`. An index outside the collection is
+`OutOfBounds`.
+
 <details>
 <summary>Source</summary>
 
@@ -5291,6 +5633,9 @@ public function removeTetra(^collection :: tetra[], index :: int) returns tetra 
 public function removeStringArray(^collection :: string[], index :: int) returns string | error.Method
 ```
 
+Remove and return the element at `index`. An index outside the collection is
+`OutOfBounds`.
+
 <details>
 <summary>Source</summary>
 
@@ -5309,6 +5654,8 @@ public function removeStringArray(^collection :: string[], index :: int) returns
 ```doxa
 public function clear(^collection :: string | int[] | float[] | byte[] | tetra[] | string[])
 ```
+
+Remove every element.
 
 <details>
 <summary>Source</summary>
@@ -5333,6 +5680,10 @@ public function clear(^collection :: string | int[] | float[] | byte[] | tetra[]
 ```doxa
 public function find(collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns int
 ```
+
+The index of the first element equal to `value`, or of the first occurrence of
+`value` in a string. -1 when there is none, or when `value` is not the
+collection's element type.
 
 <details>
 <summary>Source</summary>
@@ -5377,6 +5728,9 @@ public function find(collection :: string | int[] | float[] | byte[] | tetra[] |
 public function sliceString(collection :: string, start :: int, length :: int) returns string | error.Method
 ```
 
+A copy of the `length` characters from `start` on. A range that does not fit the
+collection is `OutOfBounds`.
+
 <details>
 <summary>Source</summary>
 
@@ -5394,6 +5748,9 @@ public function sliceString(collection :: string, start :: int, length :: int) r
 ```doxa
 public function sliceInt(collection :: int[], start :: int, length :: int) returns int[] | error.Method
 ```
+
+A copy of the `length` elements from `start` on. A range that does not fit the
+collection is `OutOfBounds`.
 
 <details>
 <summary>Source</summary>
@@ -5413,6 +5770,9 @@ public function sliceInt(collection :: int[], start :: int, length :: int) retur
 public function sliceFloat(collection :: float[], start :: int, length :: int) returns float[] | error.Method
 ```
 
+A copy of the `length` elements from `start` on. A range that does not fit the
+collection is `OutOfBounds`.
+
 <details>
 <summary>Source</summary>
 
@@ -5430,6 +5790,9 @@ public function sliceFloat(collection :: float[], start :: int, length :: int) r
 ```doxa
 public function sliceByte(collection :: byte[], start :: int, length :: int) returns byte[] | error.Method
 ```
+
+A copy of the `length` elements from `start` on. A range that does not fit the
+collection is `OutOfBounds`.
 
 <details>
 <summary>Source</summary>
@@ -5449,6 +5812,9 @@ public function sliceByte(collection :: byte[], start :: int, length :: int) ret
 public function sliceTetra(collection :: tetra[], start :: int, length :: int) returns tetra[] | error.Method
 ```
 
+A copy of the `length` elements from `start` on. A range that does not fit the
+collection is `OutOfBounds`.
+
 <details>
 <summary>Source</summary>
 
@@ -5466,6 +5832,9 @@ public function sliceTetra(collection :: tetra[], start :: int, length :: int) r
 ```doxa
 public function sliceStringArray(collection :: string[], start :: int, length :: int) returns string[] | error.Method
 ```
+
+A copy of the `length` elements from `start` on. A range that does not fit the
+collection is `OutOfBounds`.
 
 <details>
 <summary>Source</summary>
@@ -5485,6 +5854,11 @@ public function sliceStringArray(collection :: string[], start :: int, length ::
 public function toInt(value :: int | float | byte | string) returns int | error.Method
 ```
 
+`value` as an `int`. A float loses its fraction; NaN is `InvalidNumber` and a
+float outside the range of `int` is `Overflow`. Text is read as a whole number,
+in decimal or with a `0x`, `0o` or `0b` prefix; any other text, or a number
+that does not fit, is `InvalidNumber`.
+
 <details>
 <summary>Source</summary>
 
@@ -5496,7 +5870,8 @@ public function toInt(value :: int | float | byte | string) returns int | error.
         } 
         float then {
         if value != value then return error.Method.InvalidNumber
-        if value > 9223372036854775807.0 then return error.Method.Overflow
+        # 2^63, one past the largest int: no float lies between the two.
+        if value >= 9223372036854775808.0 then return error.Method.Overflow
         if value < -9223372036854775808.0 then return error.Method.Overflow
         return @int(value)
         }
@@ -5505,7 +5880,8 @@ public function toInt(value :: int | float | byte | string) returns int | error.
             return @int(value)
         }
         string then {
-            return Parse.parseIntSafe(value)
+            if Parse.isInt(value) then return Parse.parseIntSafe(value)
+            return error.Method.InvalidNumber
         }
     }
 }
@@ -5518,6 +5894,9 @@ public function toInt(value :: int | float | byte | string) returns int | error.
 ```doxa
 public function toFloat(value :: int | float | byte | string) returns float | error.Method
 ```
+
+`value` as a `float`. NaN, as a float or as text, is `InvalidNumber`, and so is
+text that is not a number.
 
 <details>
 <summary>Source</summary>
@@ -5536,8 +5915,11 @@ public function toFloat(value :: int | float | byte | string) returns float | er
             return @float(value)
         }
         string then {
-            if Parse.isFloat(value) then return Parse.parseFloatSafe(value)
-            return error.Method.InvalidNumber
+            if not Parse.isFloat(value) then return error.Method.InvalidNumber
+            const parsed is Parse.parseFloatSafe(value)
+            # `nan` parses, to the one float that differs from itself.
+            if parsed != parsed then return error.Method.InvalidNumber
+            return parsed
         }
     }
 }
@@ -5550,6 +5932,10 @@ public function toFloat(value :: int | float | byte | string) returns float | er
 ```doxa
 public function toByte(value :: int | float | byte | string) returns byte | error.Method
 ```
+
+`value` as a `byte`. A float loses its fraction. A number outside 0 to 255 is
+`Overflow`; NaN, or text that is not a whole number in that range, is
+`InvalidNumber`.
 
 <details>
 <summary>Source</summary>
@@ -5587,6 +5973,9 @@ public function toByte(value :: int | float | byte | string) returns byte | erro
 public enum Kind
 ```
 
+What a node holds. `Integer` is a number that fits an `int` and `Number` any
+other. `Invalid` is a node of a document that is gone.
+
 <details>
 <summary>Source</summary>
 
@@ -5611,6 +6000,9 @@ public enum Kind {
 public struct Node
 ```
 
+One value in a parsed document. Its methods read `nothing` when the node is not
+the kind they ask for.
+
 <details>
 <summary>Source</summary>
 
@@ -5633,6 +6025,7 @@ public struct Node {
         return Node.new(root)
     }
 
+    # What this node holds. It never fails.
     public method kind() returns Kind {
         const code is JSON.nodeKind(this.handle)
         return match code {
@@ -5658,12 +6051,16 @@ public struct Node {
         return JSON.nodeCount(this.handle)
     }
 
+    # Element `index` of an array, or the field at that position in an object.
+    # `nothing` for any other node or an index out of range.
     public method element(index :: int) returns Node | nothing {
         const child is JSON.nodeChild(this.handle, index)
         if child == 0 then return nothing
         return Node.new(child)
     }
 
+    # The value of the field `name`, or `nothing` when there is none or the node
+    # is not an object.
     public method field(name :: string) returns Node | nothing {
         const child is JSON.nodeField(this.handle, name)
         if child == 0 then return nothing
@@ -5677,21 +6074,27 @@ public struct Node {
         return JSON.nodeKey(this.handle)
     }
 
+    # The string this node holds, or `nothing` unless its kind is `Text`.
     public method text() returns string | nothing {
         if not this.holds(Kind.Text) then return nothing
         return JSON.nodeText(this.handle)
     }
 
+    # The number this node holds, or `nothing` unless its kind is `Integer`.
     public method intValue() returns int | nothing {
         if not this.holds(Kind.Integer) then return nothing
         return JSON.nodeIntValue(this.handle)
     }
 
+    # The number this node holds, or `nothing` unless its kind is `Number`: an
+    # `Integer` is read with `intValue`. A number too large for a `float` is
+    # infinity.
     public method floatValue() returns float | nothing {
         if not this.holds(Kind.Number) then return nothing
         return JSON.nodeFloatValue(this.handle)
     }
 
+    # The boolean this node holds, or `nothing` unless its kind is `Boolean`.
     public method booleanValue() returns tetra | nothing {
         if not this.holds(Kind.Boolean) then return nothing
         return JSON.nodeBooleanValue(this.handle)
@@ -5729,6 +6132,8 @@ public function parse(text :: string) returns Node | error.Err {
 ```doxa
 public method kind() returns Kind
 ```
+
+What this node holds. It never fails.
 
 <details>
 <summary>Source</summary>
@@ -5778,6 +6183,9 @@ public method count() returns int | nothing {
 public method element(index :: int) returns Node | nothing
 ```
 
+Element `index` of an array, or the field at that position in an object.
+`nothing` for any other node or an index out of range.
+
 <details>
 <summary>Source</summary>
 
@@ -5796,6 +6204,9 @@ public method element(index :: int) returns Node | nothing {
 ```doxa
 public method field(name :: string) returns Node | nothing
 ```
+
+The value of the field `name`, or `nothing` when there is none or the node
+is not an object.
 
 <details>
 <summary>Source</summary>
@@ -5837,6 +6248,8 @@ public method key() returns string | nothing {
 public method text() returns string | nothing
 ```
 
+The string this node holds, or `nothing` unless its kind is `Text`.
+
 <details>
 <summary>Source</summary>
 
@@ -5854,6 +6267,8 @@ public method text() returns string | nothing {
 ```doxa
 public method intValue() returns int | nothing
 ```
+
+The number this node holds, or `nothing` unless its kind is `Integer`.
 
 <details>
 <summary>Source</summary>
@@ -5873,6 +6288,10 @@ public method intValue() returns int | nothing {
 public method floatValue() returns float | nothing
 ```
 
+The number this node holds, or `nothing` unless its kind is `Number`: an
+`Integer` is read with `intValue`. A number too large for a `float` is
+infinity.
+
 <details>
 <summary>Source</summary>
 
@@ -5890,6 +6309,8 @@ public method floatValue() returns float | nothing {
 ```doxa
 public method booleanValue() returns tetra | nothing
 ```
+
+The boolean this node holds, or `nothing` unless its kind is `Boolean`.
 
 <details>
 <summary>Source</summary>
@@ -5909,6 +6330,12 @@ public method booleanValue() returns tetra | nothing {
 public function beginObject() returns nothing | error.Err
 ```
 
+Open an object. Each field is a `writeKey` and then its value; `end` closes it.
+
+Every write goes to one document, which `finish` returns. A write that JSON's
+grammar does not allow is `InvalidInput`, `SyntaxError`, and every later write
+to the document returns that same failure.
+
 <details>
 <summary>Source</summary>
 
@@ -5925,6 +6352,8 @@ public function beginObject() returns nothing | error.Err {
 ```doxa
 public function beginArray() returns nothing | error.Err
 ```
+
+Open an array. Each value written is an element, until `end` closes it.
 
 <details>
 <summary>Source</summary>
@@ -5943,6 +6372,8 @@ public function beginArray() returns nothing | error.Err {
 public function end() returns nothing | error.Err
 ```
 
+Close the innermost open object or array.
+
 <details>
 <summary>Source</summary>
 
@@ -5959,6 +6390,8 @@ public function end() returns nothing | error.Err {
 ```doxa
 public function writeKey(name :: string) returns nothing | error.Err
 ```
+
+Write a field's name. Its value is the next write.
 
 <details>
 <summary>Source</summary>
@@ -5977,6 +6410,9 @@ public function writeKey(name :: string) returns nothing | error.Err {
 public function writeText(text :: string) returns nothing | error.Err
 ```
 
+Write a string, escaped as JSON requires. Text that is not UTF-8 is
+`InvalidInput`, `InvalidUtf8`.
+
 <details>
 <summary>Source</summary>
 
@@ -5993,6 +6429,8 @@ public function writeText(text :: string) returns nothing | error.Err {
 ```doxa
 public function writeInt(value :: int) returns nothing | error.Err
 ```
+
+Write a whole number.
 
 <details>
 <summary>Source</summary>
@@ -6011,6 +6449,9 @@ public function writeInt(value :: int) returns nothing | error.Err {
 public function writeFloat(value :: float) returns nothing | error.Err
 ```
 
+Write a number. JSON has no NaN or infinity: either is `InvalidInput`,
+`SyntaxError`.
+
 <details>
 <summary>Source</summary>
 
@@ -6027,6 +6468,9 @@ public function writeFloat(value :: float) returns nothing | error.Err {
 ```doxa
 public function writeBoolean(value :: tetra) returns nothing | error.Err
 ```
+
+Write `true` or `false`. JSON has no `both` or `neither`: either is
+`InvalidInput`, `SyntaxError`.
 
 <details>
 <summary>Source</summary>
@@ -6045,6 +6489,8 @@ public function writeBoolean(value :: tetra) returns nothing | error.Err {
 ```doxa
 public function writeNull() returns nothing | error.Err
 ```
+
+Write `null`.
 
 <details>
 <summary>Source</summary>

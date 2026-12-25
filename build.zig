@@ -261,7 +261,7 @@ pub fn build(b: *std.Build) void {
     check_docs.setCwd(b.path("."));
     check_docs.addArg("--check");
     check_docs.has_side_effects = true;
-    const check_docs_step = b.step("check docs", "Verify docs/stdlib-api.md matches std/");
+    const check_docs_step = b.step("check docs", "Verify docs/stdlib-api.md matches std/ and describes every declaration");
     check_docs_step.dependOn(&check_docs.step);
 
     const answers_module = b.createModule(.{

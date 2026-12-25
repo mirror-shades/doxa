@@ -483,9 +483,10 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
       the new cutoff.
 - [ ] Freeze public stdlib signatures per module, after the error migration.
-- [ ] Add an automated check that every public stdlib function is documented;
-      fill gaps (the Phase 0 triage found no empty sections; `Host` is already
-      filled).
+- [x] Add an automated check that every public stdlib function is documented;
+      fill gaps. `zig build test` now fails on any public declaration without a
+      comment above it, and names it (`catalog.undocumented`, run by
+      `scripts/gen_stdlib_docs.zig --check`). 152 of 267 had none.
 - [ ] Enforce guarantees: no hidden mutable result state; failures returned
       as `error.Err`, with a stable `kind` and the native name in `res`, or as
       `error.Method`; add failure-path tests per module.

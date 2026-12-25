@@ -8,6 +8,7 @@ zig Random {
     }
 }
 
+# A random number from 0 up to, but not including, 1.
 public function random() returns float {
     return Random.floatUnit();
 }
