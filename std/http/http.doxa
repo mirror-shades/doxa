@@ -144,6 +144,7 @@ public function download(url :: string) returns int | error.Err {
     return HTTP.download(url)
 }
 
+## A server's answer to a request. ##
 public struct Response {
     status_code :: int,
     raw_headers :: string,
@@ -159,14 +160,18 @@ public struct Response {
         return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)
     }
 
+    ## The status, such as 200 or 404. ##
     public method statusCode() returns int {
         return this.status_code
     }
 
+    ## The whole body. ##
     public method body() returns string {
         return this.body_text
     }
 
+    ## Every value of the header `name`, in the order received; empty when there is
+       none. A name matches whatever its case. ##
     public method header(name :: string) returns string[] {
         var values :: string[]
         const count is HTTP.headerCount(this.raw_headers)
@@ -178,6 +183,7 @@ public struct Response {
         return values
     }
 
+    ## Whether there is a header `name`. A name matches whatever its case. ##
     public method hasHeader(name :: string) returns tetra {
         const count is HTTP.headerCount(this.raw_headers)
         for i while i < count do i += 1 {
@@ -187,18 +193,27 @@ public struct Response {
     }
 }
 
+## Start a server on `port` of this machine's loopback address and return the
+   listener's handle. Port 0 takes a free one, which `localAddr` returns. A port
+   outside 0 to 65535 is `InvalidInput`, `InvalidPort`. ##
 public function listen(port :: int) returns int | error.Err {
     return HTTP.listen(port)
 }
 
+## The port a listener is on. A handle that is not an open listener is
+   `InvalidInput`, `InvalidHandle`. ##
 public function localAddr(handle :: int) returns int | error.Err {
     return HTTP.localAddr(handle)
 }
 
+## Wait, with no time limit, for the listener's next connection and return its
+   handle. A server that has more than one connection uses `poll` instead. An
+   unknown listener is `InvalidInput`, `InvalidHandle`. ##
 public function accept(handle :: int) returns int | error.Err {
     return HTTP.accept(handle)
 }
 
+## A request a client sent to this server. ##
 public struct ServerRequest {
     public verb :: string,
     public target :: string,
@@ -215,14 +230,18 @@ public struct ServerRequest {
         }
     }
 
+    ## The request's target as sent, with any query string. ##
     public method path() returns string {
         return this.target
     }
 
+    ## The whole body. ##
     public method body() returns string {
         return this.body_text
     }
 
+    ## Every value of the header `name`, in the order received; empty when there is
+       none. A name matches whatever its case. ##
     public method header(name :: string) returns string[] {
         var values :: string[]
         const count is HTTP.headerCount(this.raw_headers)
@@ -234,6 +253,7 @@ public struct ServerRequest {
         return values
     }
 
+    ## Whether there is a header `name`. A name matches whatever its case. ##
     public method hasHeader(name :: string) returns tetra {
         const count is HTTP.headerCount(this.raw_headers)
         for i while i < count do i += 1 {
@@ -258,6 +278,8 @@ public function isWebSocket(connection :: int) returns tetra {
     return HTTP.isWebSocket(connection)
 }
 
+## Whether the connection can carry another request after the waiting one. `false`
+   when no request is waiting. ##
 public function keepAlive(connection :: int) returns tetra {
     return HTTP.keepAlive(connection)
 }
@@ -474,6 +496,7 @@ public function setLimit(which :: Limit, value :: int) returns nothing | error.E
     return HTTP.setLimit(which, value)
 }
 
+## A pattern that matched a path, with what its `:name` segments captured. ##
 public struct Route {
     public id :: int,
     public pattern :: string,
@@ -505,6 +528,8 @@ public struct Route {
         }
     }
 
+    ## What the segment `:name` captured, or `nothing` when the pattern has none by
+       that name. ##
     public method param(name :: string) returns string | nothing {
         for i while i < @length(this.param_names) do i += 1 {
             if this.param_names[i] == name then {
@@ -516,11 +541,13 @@ public struct Route {
     }
 }
 
+## Routes to choose from by verb and path. `find` returns the one that matches. ##
 public struct Router {
     verbs :: string[],
     patterns :: string[],
     ids :: int[],
 
+    ## A router with no routes. ##
     public function new() returns Router {
         return $Router {
             verbs is [],
@@ -529,6 +556,8 @@ public struct Router {
         }
     }
 
+    ## Add a route. `find` returns `id` with the route, to tell which one matched.
+       Routes are tried in the order they were added. ##
     public method add(verb :: string, pattern :: string, id :: int) {
         @push(this.verbs, verb)
         @push(this.patterns, pattern)
@@ -556,16 +585,21 @@ public function respond(connection :: int, status :: int, headers :: string, bod
     return HTTP.respond(connection, status, headers, body)
 }
 
+## Close a connection, or a listener and every connection it accepted. An unknown
+   handle is `InvalidInput`, `InvalidHandle`. ##
 public function close(handle :: int) returns nothing | error.Err {
     return HTTP.close(handle)
 }
 
+## What to send with a client request. Each header is a `"Name: value"` string.
+   `timeout_ms` bounds the whole exchange, and 0 means no limit. ##
 public struct Request {
     public headers :: string[],
     public body :: string,
     public timeout_ms :: int,
     public max_redirects :: int,
 
+    ## No headers, an empty body, a 30 second limit and up to three redirects. ##
     public function new() returns Request {
         return $Request {
             headers is [],
@@ -576,29 +610,36 @@ public struct Request {
     }
 }
 
+## GET `url` with the settings of `Request.new`. A non-2xx status is still a
+   `Response`. ##
 public function get(url :: string) returns Response | error.Err {
     var req is Request.new()
     return Response.send("GET", url, req)
 }
 
+## `get`, with `timeout_ms` as the limit on the whole exchange. ##
 public function getWithTimeout(url :: string, timeout_ms :: int) returns Response | error.Err {
     var req is Request.new()
     req.timeout_ms is timeout_ms
     return Response.send("GET", url, req)
 }
 
+## POST `req` to `url`. ##
 public function post(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("POST", url, req)
 }
 
+## PUT `req` to `url`. ##
 public function put(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("PUT", url, req)
 }
 
+## Send `req` to `url` as a DELETE. ##
 public function delete(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("DELETE", url, req)
 }
 
+## Send `req` to `url` as a HEAD, whose response has headers and no body. ##
 public function head(url :: string, ^req :: Request) returns Response | error.Err {
     return Response.send("HEAD", url, req)
 }
@@ -650,18 +691,22 @@ public function wsWrite(connection :: int, op :: WsOp, data :: string) returns n
     return wsSend(connection, op, data)
 }
 
+## Send a text message. `wsSend` says how it can fail. ##
 public function wsText(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Text, data)
 }
 
+## Send a binary message. `wsSend` says how it can fail. ##
 public function wsBinary(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Binary, data)
 }
 
+## Send a ping carrying `data`. `wsSend` says how it can fail. ##
 public function wsPing(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Ping, data)
 }
 
+## Send a pong carrying `data`. `wsSend` says how it can fail. ##
 public function wsPong(connection :: int, data :: string) returns nothing | error.Err {
     return wsSend(connection, WsOp.Pong, data)
 }

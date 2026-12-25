@@ -506,34 +506,42 @@ public struct Color {
         return $Color { value is -1 }
     }
 
+    ## The terminal's black. ##
     public function black() returns Color {
         return $Color { value is 0 }
     }
 
+    ## The terminal's red. ##
     public function red() returns Color {
         return $Color { value is 1 }
     }
 
+    ## The terminal's green. ##
     public function green() returns Color {
         return $Color { value is 2 }
     }
 
+    ## The terminal's yellow. ##
     public function yellow() returns Color {
         return $Color { value is 3 }
     }
 
+    ## The terminal's blue. ##
     public function blue() returns Color {
         return $Color { value is 4 }
     }
 
+    ## The terminal's magenta. ##
     public function magenta() returns Color {
         return $Color { value is 5 }
     }
 
+    ## The terminal's cyan. ##
     public function cyan() returns Color {
         return $Color { value is 6 }
     }
 
+    ## The terminal's white. ##
     public function white() returns Color {
         return $Color { value is 7 }
     }
@@ -543,30 +551,37 @@ public struct Color {
         return $Color { value is 8 }
     }
 
+    ## The terminal's bright red. ##
     public function brightRed() returns Color {
         return $Color { value is 9 }
     }
 
+    ## The terminal's bright green. ##
     public function brightGreen() returns Color {
         return $Color { value is 10 }
     }
 
+    ## The terminal's bright yellow. ##
     public function brightYellow() returns Color {
         return $Color { value is 11 }
     }
 
+    ## The terminal's bright blue. ##
     public function brightBlue() returns Color {
         return $Color { value is 12 }
     }
 
+    ## The terminal's bright magenta. ##
     public function brightMagenta() returns Color {
         return $Color { value is 13 }
     }
 
+    ## The terminal's bright cyan. ##
     public function brightCyan() returns Color {
         return $Color { value is 14 }
     }
 
+    ## The terminal's bright white. ##
     public function brightWhite() returns Color {
         return $Color { value is 15 }
     }
@@ -603,34 +618,42 @@ public struct Style {
         return $Style { fg_code is -1, bg_code is -1, flags is 0 }
     }
 
+    ## This style with `color` as its text color. ##
     public method fg(color :: Color) returns Style {
         return $Style { fg_code is color.code(), bg_code is this.bg_code, flags is this.flags }
     }
 
+    ## This style with `color` as its background. ##
     public method bg(color :: Color) returns Style {
         return $Style { fg_code is this.fg_code, bg_code is color.code(), flags is this.flags }
     }
 
+    ## This style, bold. ##
     public method bold() returns Style {
         return this.withFlag(1)
     }
 
+    ## This style, dimmed. ##
     public method dim() returns Style {
         return this.withFlag(2)
     }
 
+    ## This style, in italics. ##
     public method italic() returns Style {
         return this.withFlag(4)
     }
 
+    ## This style, underlined. ##
     public method underline() returns Style {
         return this.withFlag(8)
     }
 
+    ## This style with its text and background colors swapped. ##
     public method reverse() returns Style {
         return this.withFlag(16)
     }
 
+    ## This style, struck through. ##
     public method strike() returns Style {
         return this.withFlag(32)
     }

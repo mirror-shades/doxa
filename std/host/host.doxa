@@ -44,14 +44,19 @@ zig Host {
     }
 }
 
+# The operating system the program was compiled for, such as `"linux"`,
+# `"macos"` or `"windows"`.
 public function os() returns string {
     return Host.osName();
 }
 
+# The CPU architecture the program was compiled for, such as `"x86_64"` or
+# `"aarch64"`.
 public function arch() returns string {
     return Host.archName();
 }
 
+# The ABI the program was compiled for, such as `"gnu"` or `"musl"`.
 public function abi() returns string {
     return Host.abiName();
 }
@@ -63,14 +68,17 @@ public function cpu() returns string | error.Err {
     return Host.cpuName()
 }
 
+# Whether the program was compiled for Windows.
 public function isWindows() returns tetra {
     return Host.isWindows();
 }
 
+# Whether the program was compiled for Linux.
 public function isLinux() returns tetra {
     return Host.isLinux();
 }
 
+# Whether the program was compiled for macOS.
 public function isMac() returns tetra {
     return Host.isMac();
 }

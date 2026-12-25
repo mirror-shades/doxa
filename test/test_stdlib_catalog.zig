@@ -97,6 +97,39 @@ test "catalog captures struct members and enum variants" {
     try testing.expectEqualStrings("Null", kind.variants[1]);
 }
 
+test "undocumented names every declaration without a description" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    // `get` has a `#` comment and `Node.kind` a `##` one; `blank`'s is empty,
+    // and a blank line separates `apart` from the comment above it.
+    const decls = try catalog.parseSource(allocator, SAMPLE ++
+        \\#
+        \\public function blank() {
+        \\}
+        \\
+        \\# About something else.
+        \\
+        \\public function apart() {
+        \\}
+        \\
+    );
+    const names = try catalog.undocumented(allocator, &.{.{ .name = "sample", .decls = decls }});
+
+    const expected = [_][]const u8{
+        "std.sample.request",
+        "std.sample.version",
+        "std.sample.Node",
+        "std.sample.Kind",
+        "std.sample.afterZig",
+        "std.sample.blank",
+        "std.sample.apart",
+    };
+    try testing.expectEqual(expected.len, names.len);
+    for (expected, names) |want, got| try testing.expectEqualStrings(want, got);
+}
+
 test "signatureDetail renders a compact signature" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

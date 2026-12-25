@@ -486,9 +486,9 @@ wrapper overview.
 - `sliceString`, `sliceInt`, `sliceFloat`, `sliceByte`, `sliceTetra`, and
   `sliceStringArray` return the requested range or `error.Method.OutOfBounds`.
 - `toInt(value)`, `toFloat(value)`, and `toByte(value)` accept
-  `int | float | byte | string`. `toInt` treats a non-integer string as `0`;
-  a NaN float is `error.Method.InvalidNumber` and an out-of-range float is
-  `error.Method.Overflow`. `toFloat` returns `error.Method.InvalidNumber` for
+  `int | float | byte | string`. `toInt` returns `error.Method.InvalidNumber`
+  for a NaN float or for text that is not an integer in range, and
+  `error.Method.Overflow` for an out-of-range float. `toFloat` returns `error.Method.InvalidNumber` for
   invalid text or NaN. `toByte` returns `error.Method.InvalidNumber` for invalid
   text or NaN and `error.Method.Overflow` for a numeric value outside `0..255`.
 

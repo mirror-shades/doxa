@@ -437,6 +437,8 @@ zig JSON {
     }
 }
 
+# What a node holds. `Integer` is a number that fits an `int` and `Number` any
+# other. `Invalid` is a node of a document that is gone.
 public enum Kind {
     Invalid,
     Null,
@@ -448,6 +450,8 @@ public enum Kind {
     Object,
 }
 
+# One value in a parsed document. Its methods read `nothing` when the node is not
+# the kind they ask for.
 public struct Node {
     handle :: int,
 
@@ -466,6 +470,7 @@ public struct Node {
         return Node.new(root)
     }
 
+    # What this node holds. It never fails.
     public method kind() returns Kind {
         const code is JSON.nodeKind(this.handle)
         return match code {
@@ -491,12 +496,16 @@ public struct Node {
         return JSON.nodeCount(this.handle)
     }
 
+    # Element `index` of an array, or the field at that position in an object.
+    # `nothing` for any other node or an index out of range.
     public method element(index :: int) returns Node | nothing {
         const child is JSON.nodeChild(this.handle, index)
         if child == 0 then return nothing
         return Node.new(child)
     }
 
+    # The value of the field `name`, or `nothing` when there is none or the node
+    # is not an object.
     public method field(name :: string) returns Node | nothing {
         const child is JSON.nodeField(this.handle, name)
         if child == 0 then return nothing
@@ -510,60 +519,82 @@ public struct Node {
         return JSON.nodeKey(this.handle)
     }
 
+    # The string this node holds, or `nothing` unless its kind is `Text`.
     public method text() returns string | nothing {
         if not this.holds(Kind.Text) then return nothing
         return JSON.nodeText(this.handle)
     }
 
+    # The number this node holds, or `nothing` unless its kind is `Integer`.
     public method intValue() returns int | nothing {
         if not this.holds(Kind.Integer) then return nothing
         return JSON.nodeIntValue(this.handle)
     }
 
+    # The number this node holds, or `nothing` unless its kind is `Number`: an
+    # `Integer` is read with `intValue`. A number too large for a `float` is
+    # infinity.
     public method floatValue() returns float | nothing {
         if not this.holds(Kind.Number) then return nothing
         return JSON.nodeFloatValue(this.handle)
     }
 
+    # The boolean this node holds, or `nothing` unless its kind is `Boolean`.
     public method booleanValue() returns tetra | nothing {
         if not this.holds(Kind.Boolean) then return nothing
         return JSON.nodeBooleanValue(this.handle)
     }
 }
 
+# Open an object. Each field is a `writeKey` and then its value; `end` closes it.
+#
+# Every write goes to one document, which `finish` returns. A write that JSON's
+# grammar does not allow is `InvalidInput`, `SyntaxError`, and every later write
+# to the document returns that same failure.
 public function beginObject() returns nothing | error.Err {
     return JSON.writerBeginObject()
 }
 
+# Open an array. Each value written is an element, until `end` closes it.
 public function beginArray() returns nothing | error.Err {
     return JSON.writerBeginArray()
 }
 
+# Close the innermost open object or array.
 public function end() returns nothing | error.Err {
     return JSON.writerEnd()
 }
 
+# Write a field's name. Its value is the next write.
 public function writeKey(name :: string) returns nothing | error.Err {
     return JSON.writerKey(name)
 }
 
+# Write a string, escaped as JSON requires. Text that is not UTF-8 is
+# `InvalidInput`, `InvalidUtf8`.
 public function writeText(text :: string) returns nothing | error.Err {
     return JSON.writerText(text)
 }
 
+# Write a whole number.
 public function writeInt(value :: int) returns nothing | error.Err {
     return JSON.writerInt(value)
 }
 
+# Write a number. JSON has no NaN or infinity: either is `InvalidInput`,
+# `SyntaxError`.
 public function writeFloat(value :: float) returns nothing | error.Err {
     return JSON.writerFloat(value)
 }
 
+# Write `true` or `false`. JSON has no `both` or `neither`: either is
+# `InvalidInput`, `SyntaxError`.
 public function writeBoolean(value :: tetra) returns nothing | error.Err {
     if value == both or value == neither then return JSON.writerRefuse()
     return JSON.writerBoolean(value == true)
 }
 
+# Write `null`.
 public function writeNull() returns nothing | error.Err {
     return JSON.writerNull()
 }

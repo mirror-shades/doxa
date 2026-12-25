@@ -161,6 +161,16 @@ pub const expected_stdlib_methods_results = [_]print_result{
     .{ .value = "clear [] [] []" },
 };
 
+pub const expected_std_conversions_results = [_]print_result{
+    .{ .value = "int from float: 2 9223372036854774784 -9223372036854775808" },
+    .{ .value = "int out of range: Method.Overflow Method.Overflow" },
+    .{ .value = "int from text: 0 -42 16" },
+    .{ .value = "int from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
+    .{ .value = "float from text: 1.5 inf" },
+    .{ .value = "float from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
+    .{ .value = "byte: 0xFF Method.InvalidNumber Method.Overflow" },
+};
+
 pub const expected_int_pow_results = [_]print_result{
     .{ .value = "50031545098999707 -9223372036854775808 4611686018427387904 -27 0 1 -1 1 1 1 9223372030926249001 281474976710656" },
     .{ .value = "50031545098999707 -9223372036854775808 4611686018427387904 -27 0 1 -1 1 1 1 9223372030926249001 281474976710656" },

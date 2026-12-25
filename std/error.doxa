@@ -26,11 +26,13 @@ public struct Err {
     public kind :: Kind,
     public res :: string,
 
+    ## An `Err` of your own. ##
     public function new(kind :: Kind, res :: string) returns Err {
         return $Err { kind is kind, res is res }
     }
 }
 
+## Either error a library call can return, for code that handles both. ##
 public group StdError {
     Method,
     Err,

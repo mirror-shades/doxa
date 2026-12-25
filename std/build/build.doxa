@@ -52,6 +52,8 @@ zig Build {
     }
 }
 
+# How to optimize an artifact, from `None` (a debug build) to `Speed`, or for
+# `Size`. `optModeName` gives the compiler's name for each.
 public enum Optimization {
     None,
     Some,
@@ -70,6 +72,7 @@ public function optModeName(o :: Optimization) returns string {
     return "small"
 }
 
+# The platform to compile for, by the compiler's names for it.
 public struct Target {
     public arch :: string,
     public os :: string,
@@ -79,6 +82,7 @@ public struct Target {
     # triple's baseline CPU, so its binary runs on any machine of that triple.
     public native :: tetra,
 
+    # The machine running the build.
     public function host() returns Target {
         return $Target {
             arch is Build.hostArch(),
@@ -100,19 +104,24 @@ public struct Target {
         }
     }
 
+    # Whether the target is Windows.
     public method isWindows() returns tetra {
         return this.os == "windows"
     }
 
+    # Whether the target is Linux.
     public method isLinux() returns tetra {
         return this.os == "linux"
     }
 
+    # Whether the target is macOS.
     public method isMac() returns tetra {
         return this.os == "macos"
     }
 }
 
+# One program to compile: `entry_point` is its main source file and `output` the
+# path of the binary.
 public struct Executable {
     public name :: string,
     public entry_point :: string,
@@ -125,6 +134,8 @@ public struct Executable {
     # `--large-array-kib` flag; `nothing` keeps the compiler's default.
     public large_array_kib :: int | nothing,
 
+    # An executable with no include or library directories, libraries or
+    # frameworks yet.
     public function new(name :: string, entry_point :: string, output :: string) returns Executable {
         return $Executable {
             name is name,
@@ -138,6 +149,7 @@ public struct Executable {
         }
     }
 
+    # Add one include directory or several, the compiler's `--include` flag.
     public method include(x :: string | string[]) {
         x as string then @push(this.includes, x) else {
             var i is 0
@@ -148,6 +160,8 @@ public struct Executable {
         }
     }
 
+    # Add one library search directory or several, the compiler's `--libdir`
+    # flag.
     public method libdir(x :: string | string[]) {
         x as string then @push(this.libdirs, x) else {
             var i is 0
@@ -158,6 +172,7 @@ public struct Executable {
         }
     }
 
+    # Link one library or several, the compiler's `--link` flag.
     public method link(x :: string | string[]) {
         x as string then @push(this.links, x) else {
             var i is 0
@@ -168,6 +183,7 @@ public struct Executable {
         }
     }
 
+    # Link one macOS framework or several, the compiler's `--framework` flag.
     public method framework(x :: string | string[]) {
         x as string then @push(this.frameworks, x) else {
             var i is 0
@@ -179,12 +195,15 @@ public struct Executable {
     }
 }
 
+# What `run` and `execute` build: the artifacts, the target they share and how to
+# optimize them. `debug` overrides `optimization` with the debug mode.
 public struct Context {
     public target :: Target,
     public debug :: tetra,
     public optimization :: Optimization,
     public artifacts :: Executable[],
 
+    # A context for `target` with no artifacts and no optimization.
     public function new(target :: Target) returns Context {
         return $Context {
             target is target,
@@ -194,10 +213,13 @@ public struct Context {
         }
     }
 
+    # `Context.new` for the machine running the build.
     public function host() returns Context {
         return Context.new(Target.host())
     }
 
+    # Add an executable to build. Artifacts compile in the order they were
+    # added.
     public method addArtifact(b :: Executable) {
         @push(this.artifacts, b)
     }
@@ -292,6 +314,8 @@ public function compile(src :: string, out :: string, arch :: string, os :: stri
     return run(c)
 }
 
+# `compile` for the host's architecture, OS and ABI. It is still a cross target,
+# so the binary is for that platform's baseline CPU.
 public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err {
     return compile(src, out, Build.hostArch(), Build.hostOs(), Build.hostAbi(), debug)
 }
