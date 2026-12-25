@@ -116,8 +116,10 @@ These tables also keep facts that folding would otherwise erase. For example,
 folding `if true then 1 else "a"` records the selected branch and leaves the
 expression in place, so its type is still `int | string`.
 
-`consteval.zig` defines what a constant expression computes. Analysis and
-folding both call it, so they cannot disagree.
+Analysis and constant folding share the operator and conversion rules in
+`consteval.zig`. Each pass decides which expressions to evaluate. Analysis
+checks `const` initializers and array sizes. The folder walks the analyzed
+tree and simplifies expressions whose operands have become literals.
 
 ## Lowering to HIR
 
@@ -192,10 +194,12 @@ A failure is reported as an internal compiler error that quotes the block.
 
 ## The emitter
 
-`src/codegen/llvm/` turns each HIR value into one LLVM value and each block
-parameter into a `phi`. It reads types and arenas from the HIR and does not
-reconstruct them. `emit.zig` writes the module, `function.zig` writes each
-function, and `function/` holds the lowering of each kind of instruction.
+The LLVM emitter in `src/codegen/llvm/` maps entry-block parameters to
+function arguments. For each parameter of any other block, it emits a `phi`
+that selects the incoming value from the predecessor that ran. The emitter
+reads types and arenas from the HIR. `emit.zig` writes the module,
+`function.zig` writes each function, and `function/` holds the lowering of
+each kind of instruction.
 
 The rest of the directory makes the output faster or easier to debug.
 `ranges.zig`, `counters.zig` and `versioning.zig` prove that overflow and bounds
