@@ -236,19 +236,21 @@ The checks in the last column are required before switching each module.
 
 ### 1. Extend the bridge and migrate the library (before beta)
 
-- [ ] Let `DoxaError_<path>!T` name a struct of an enum and a `string`, as above.
+- [x] Let `DoxaError_<path>!T` name a struct of an enum and a `string`, as above.
       Cover every payload type, a listed and an unlisted error, a block without
       `kindOf`, a misspelled kind, each refused struct and a result kept after
       a second call, in both `run` and `compile` and under memory
       instrumentation. Update the `zig_error_names_struct_error` fixture, the
       Zig guide and the supported surface.
-- [ ] Add `Kind`, `Err.new`, the group and the table with its test. Port
+- [x] Add `Kind`, `Err.new`, the group and the table with its test. Port
       `file.read` as the first real operation. Check its failure paths in both
       `run` and `compile`.
-- [ ] Migrate the remaining modules in the table, their consumers and tests.
+- [x] Migrate the remaining modules in the table, their consumers and tests.
       Keep `std.zerr` available to the unmigrated modules during the work.
       Regenerate the API reference for each change to public declarations.
-- [ ] Add a JSON writer case to `test/benchmark`, which has none.
+      The acceptance checks in the table are still to be confirmed. Phase 3 of
+      `BETA_PLAN.md` tracks them.
+- [x] Add a JSON writer case to `test/benchmark`.
 
 ### 2. Remove the registry and verify the release (before beta)
 

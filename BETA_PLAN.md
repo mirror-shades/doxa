@@ -478,7 +478,8 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
       is an ordinary `E7005`. `zig build` now deletes files an earlier install
       left in `lib/std`, which could still be imported by path. The README and
       release notes say to extract an upgrade into a new directory.
-  - [ ] pass CI on all five targets with it gone
+  - [x] pass CI on all five targets with it gone, at `897cdb04`
+        ([run 51679942768](https://github.com/mirror-shades/doxa/actions/runs/51679942768))
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
       the new cutoff.
 - [ ] Freeze public stdlib signatures per module, after the error migration.
