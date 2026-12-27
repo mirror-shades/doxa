@@ -39,6 +39,9 @@ zig File {
         try checkPath(source);
         try checkPath(destination);
         const cwd = std.Io.Dir.cwd();
+        // Zig panics on a directory once it reads from it.
+        const file = try cwd.openFile(io(), source, .{ .allow_directory = false });
+        file.close(io());
         try std.Io.Dir.copyFile(cwd, source, cwd, destination, io(), .{});
     }
 
@@ -49,6 +52,12 @@ zig File {
             error.IsDir => if (recursive) try cwd.deleteTree(io(), path) else try cwd.deleteDir(io(), path),
             else => |e| return e,
         };
+    }
+
+    /// Whether the absolute path `inner` is `outer` or something in it.
+    fn isWithin(outer: []const u8, inner: []const u8) bool {
+        if (!std.mem.startsWith(u8, inner, outer)) return false;
+        return inner.len == outer.len or std.fs.path.isSep(inner[outer.len]) or std.fs.path.isSep(outer[outer.len - 1]);
     }
 
     pub fn copyDir(source: []const u8, destination: []const u8) @"DoxaError_error.Err"!void {
@@ -63,6 +72,15 @@ zig File {
         try stack.append(alloc, .{ .src = source, .dst = destination });
 
         const cwd = std.Io.Dir.cwd();
+        {
+            var src_dir = try cwd.openDir(io(), source, .{ .iterate = true });
+            defer src_dir.close(io());
+            try cwd.createDirPath(io(), destination);
+            // A copy inside its source would copy itself without end.
+            const from = try cwd.realPathFileAlloc(io(), source, alloc);
+            const to = try cwd.realPathFileAlloc(io(), destination, alloc);
+            if (isWithin(from, to)) return error.BadPathName;
+        }
         while (stack.pop()) |task| {
             var src_dir = try cwd.openDir(io(), task.src, .{ .iterate = true });
             defer src_dir.close(io());
@@ -96,7 +114,7 @@ zig File {
         var out_dir = try cwd.openDir(io(), out_dir_path, .{});
         defer out_dir.close(io());
 
-        var zip_file = try cwd.openFile(io(), zip_path, .{});
+        var zip_file = try cwd.openFile(io(), zip_path, .{ .allow_directory = false });
         defer zip_file.close(io());
 
         var buf: [std.compress.flate.max_window_len]u8 = undefined;
@@ -196,8 +214,9 @@ public function delete(path :: string, recursive :: tetra) returns nothing | err
 
 # Copy the directory `source` and everything under it into `destination`, made if
 # missing. Files already there are replaced or kept, never removed. Only files
-# and directories are copied: a symbolic link is skipped. A failure can leave
-# part of the copy behind.
+# and directories are copied: a symbolic link is skipped. A `destination` inside
+# `source` is `InvalidInput`, `BadPathName`. A failure can leave part of the copy
+# behind.
 public function copyDir(source :: string, destination :: string) returns nothing | error.Err {
     return File.copyDir(source, destination)
 }

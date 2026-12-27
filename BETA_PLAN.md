@@ -141,6 +141,7 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 | `src/analysis/semantic/infer/cast.zig:78-79` | Discarded values in `if`/`as` blocks, and `as` bindings unused because both branches return | Beta decision table: these two warnings are post-beta |
 | `src/analysis/semantic/infer/cast.zig:226` | Narrowing through `a.b.c` and `this.field` | The compiler rejects these reads. See [Unions](docs/unions.md) |
 | `src/codegen/hir/lower/arrays.zig:64` | Flat struct literal built in the arena and then copied instead of written in place | Correct today; performance only. Goes with the performance roadmap |
+| `src/codegen/hir/lower/loops.zig:83`, `src/codegen/hir/lower/patterns.zig:98`, `src/analysis/semantic/type_ops.zig:180` | `exists x in <const array> where x == arg` lowers to a runtime loop and string `match` lowers to a sequential `doxa_str_eq` chain; `const_literal` arrays are still heap-allocated in `__doxa_init` instead of becoming a static table | Correct today; performance only. Post-beta: keep constant elements visible to lowering and emit a length-dispatched compare chain (or perfect-hash lookup) shared by `exists`, `match` and `if` chains |
 | `std/tui/tui.zig:17, 66`, `std/tui/posix.zig:5`, `std/tui/windows.zig:6` | Terminal backends and kitty-keyboard cleanup | `std.tui` is experimental/headless in beta |
 | `std/tui/text.zig:17` | Unicode-generated width tables and UAX #29 segmentation | Experimental module; rename "Phase 7" to a post-beta label so it is not read as a phase of this plan |
 | `src/build/debug_info.zig:79`, `src/debug_split.zig:19` | Big-endian debug info | Big-endian is not a beta target |
@@ -255,8 +256,9 @@ Mostly verification of existing code; close gaps found in Phase 0.
         `lazy/bind_a.doxa`) and the unread `test/benchmark/stats_legacy.csv`.
         No tracked file matches an ignore rule.
   - [x] CI fails on `zig fmt --check`, which now also covers `test.zig`.
-  - [ ] Make the CI jobs required on `master`. It has no branch protection, and
-        its one ruleset ("basic") is disabled, so nothing blocks a red merge.
+  - [x] Make the CI jobs required on `master`. The "Require CI" ruleset has
+        required all five since 2026-12-25. "basic", which would block
+        force-pushes and deleting the branch, is still disabled.
 
 **Exit:** a clean clone builds, tests, packages, installs, and runs a scaffolded
 project on every supported target without hidden state.
@@ -469,7 +471,21 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
       in `std/error.zig` and a JSON benchmark. No library function returns
       `ZigError` any more. `zig build test` passed on Linux x64 at `fe90f9b1`,
       2026-12-24. Left to do:
-  - [ ] check each module against the acceptance checks in the migration plan
+  - [x] check each module against the acceptance checks in the migration plan.
+        Done 2026-12-26 on Linux x64. `host.cpu`'s failure cannot be provoked,
+        and `std.math` has none. New cases cover `std.methods`, `std.time`,
+        `std.random`, the rest of `std.file`, an unknown build target and a
+        prompt that cannot be written. Found and fixed:
+    - `methods.slice*` faulted with an integer overflow for a large length.
+    - `process.execArgsEnv` and `execCaptureEnv` crashed when the two arrays
+      differ in length, or a name is empty or holds `=`. A NUL byte silently
+      cut an argument, a command or a value short.
+    - `file.copyFile` crashed on a directory, `unzipFile` of one was `Other`,
+      `Streaming`, and `copyDir` into its own source copied itself until the
+      path was too long.
+    - A line ending in an HTTP client's URL or header entry was sent as is, and
+      could add headers to the request.
+  - [ ] pass CI on all five targets with these fixes
   - [x] pass CI on all five targets, at `7908a351`
         ([run 51529948595](https://github.com/mirror-shades/doxa/actions/runs/51529948595))
   - [x] merge PR #36 with its fix for batches: library wrappers now share
@@ -491,10 +507,11 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [ ] Enforce guarantees: no hidden mutable result state; failures returned
       as `error.Err`, with a stable `kind` and the native name in `res`, or as
       `error.Method`; add failure-path tests per module.
-- [ ] Implement the TUI decision: `std.tui` remains experimental/headless-only;
+- [x] Implement the TUI decision: `std.tui` remains experimental/headless-only;
       terminal entry returns `error.Err` with `Kind.Unsupported`; test headless and
       unsupported-terminal paths; keep docs/README consistent with no terminal
-      UI promise.
+      UI promise. `test/test_tui_terminal.zig` opens a pseudo-terminal on Linux
+      and macOS. A Windows console is not tested.
 - [x] Explicitly defer WASI-only gaps and non-supported debug-info formats.
 
 **Exit:** `std.zerr` removed; stdlib reference matches exports; no undocumented/stubbed public

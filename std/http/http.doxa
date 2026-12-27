@@ -155,6 +155,10 @@ public struct Response {
     public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
+            # A line ending would make one entry several headers.
+            if @find(req.headers[i], "\u{d}") >= 0 or @find(req.headers[i], "\u{a}") >= 0 then {
+                return error.Err.new(error.Kind.InvalidInput, "HttpHeadersInvalid")
+            }
             header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
         }
         return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)

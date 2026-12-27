@@ -43,6 +43,8 @@ pub fn kindOf(err: anytype) Kind {
         error.Overflow,
         error.UnknownHttpMethod,
         error.HttpHeadersInvalid,
+        error.InvalidArgument,
+        error.InvalidEnvironment,
         => error.InvalidInput,
 
         error.Timeout,

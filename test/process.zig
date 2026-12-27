@@ -40,6 +40,9 @@ pub const Options = struct {
     /// Written whole, then closed, before any output is read, so it must fit
     /// the pipe buffer. Stdin is the null device when absent.
     stdin: ?[]const u8 = null,
+    /// Hands the child this file as its stdin, for a program that asks what its
+    /// stdin is. `stdin` must then be null.
+    stdin_file: ?Io.File = null,
     /// Hands the child this file as its stdout instead of a pipe, for probes of
     /// how a program writes to a redirected, seekable stdout. `Capture.stdout`
     /// is then empty; the output is in the file.
@@ -166,7 +169,7 @@ fn spawn(io: Io, options: Options) !Child {
         .argv = options.argv,
         .cwd = if (options.cwd) |dir| .{ .path = dir } else .inherit,
         .environ_map = options.environ_map,
-        .stdin = if (options.stdin != null) .pipe else .ignore,
+        .stdin = if (options.stdin_file) |file| .{ .file = file } else if (options.stdin != null) .pipe else .ignore,
         .stdout = if (options.stdout_file) |file| .{ .file = file } else .pipe,
         .stderr = .pipe,
         .start_suspended = native_os == .windows,

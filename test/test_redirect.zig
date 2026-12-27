@@ -80,6 +80,8 @@ test "redirect: a write that fails says why" {
         \\for i while i < 2000 do i += 1 { long += "x" }
         \\io.eprintln("short: {io.println("x")}")
         \\io.eprintln("long: {io.print(long)}")
+        \\io.eprintln("prompt: {io.inputPrompt("> ")}")
+        \\io.eprintln("the line it left: {io.input()}")
         \\
     });
     var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
@@ -89,11 +91,13 @@ test "redirect: a write that fails says why" {
     const full = try std.Io.Dir.openFileAbsolute(io, "/dev/full", .{ .mode = .write_only });
     defer full.close(io);
 
-    const capture = try doxa.run(allocator, io, .{ .args = &.{ "run", "full.doxa" }, .cwd = cwd, .stdout_file = full });
+    const capture = try doxa.run(allocator, io, .{ .args = &.{ "run", "full.doxa" }, .cwd = cwd, .stdin = "typed\n", .stdout_file = full });
     defer capture.deinit(allocator);
     try testing.expectEqualStrings(
         \\short: { kind: .Other, res: "NoSpaceLeft" }
         \\long: { kind: .Other, res: "NoSpaceLeft" }
+        \\prompt: { kind: .Other, res: "NoSpaceLeft" }
+        \\the line it left: typed
         \\
     , capture.stderr);
 }

@@ -273,7 +273,8 @@ public function execArgs(program :: string, arguments :: string[]) returns Term 
 ```
 
 Run `program` with `arguments`, no shell. The child shares this process's
-stdout and stderr.
+stdout and stderr. Text holding a NUL byte, which no child can receive, is
+`InvalidInput`, `InvalidArgument`.
 
 <details>
 <summary>Source</summary>
@@ -293,7 +294,8 @@ public function execArgsEnv(program :: string, arguments :: string[], env_keys :
 ```
 
 `execArgs` with `env_keys[i]` set to `env_values[i]` in the child's
-environment, over this process's own.
+environment, over this process's own. Arrays of different lengths, an empty
+name or one with `=` in it are `InvalidInput`, `InvalidEnvironment`.
 
 <details>
 <summary>Source</summary>
@@ -600,8 +602,9 @@ public function copyDir(source :: string, destination :: string) returns nothing
 
 Copy the directory `source` and everything under it into `destination`, made if
 missing. Files already there are replaced or kept, never removed. Only files
-and directories are copied: a symbolic link is skipped. A failure can leave
-part of the copy behind.
+and directories are copied: a symbolic link is skipped. A `destination` inside
+`source` is `InvalidInput`, `BadPathName`. A failure can leave part of the copy
+behind.
 
 <details>
 <summary>Source</summary>
@@ -890,6 +893,10 @@ public struct Response {
     public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
+            # A line ending would make one entry several headers.
+            if @find(req.headers[i], "\u{d}") >= 0 or @find(req.headers[i], "\u{a}") >= 0 then {
+                return error.Err.new(error.Kind.InvalidInput, "HttpHeadersInvalid")
+            }
             header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
         }
         return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)
@@ -947,6 +954,10 @@ status is still a `Response`.
 public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
         var header_blob is ""
         for i while i < @length(req.headers) do i += 1 {
+            # A line ending would make one entry several headers.
+            if @find(req.headers[i], "\u{d}") >= 0 or @find(req.headers[i], "\u{a}") >= 0 then {
+                return error.Err.new(error.Kind.InvalidInput, "HttpHeadersInvalid")
+            }
             header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
         }
         return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)

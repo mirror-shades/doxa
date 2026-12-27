@@ -24,6 +24,8 @@ const Library = std.Io.File.OpenError ||
     std.json.ParseError(std.json.Scanner) ||
     // `std.json`'s writer, on text JSON cannot hold.
     error{InvalidUtf8} ||
+    // `std.process`, on what a child cannot be given.
+    error{ InvalidArgument, InvalidEnvironment } ||
     ErrorOf(http.performRequest) ||
     ErrorOf(http.respond) ||
     ErrorOf(http.setLimit) ||
