@@ -1,4 +1,4 @@
-//! The `doxa --help` text. README.md carries the same usage block, which
+//! The `doxa --help` text. docs/cli.md carries the same usage block, which
 //! `test/test_cli.zig` checks.
 
 const std = @import("std");

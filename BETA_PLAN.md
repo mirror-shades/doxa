@@ -186,9 +186,9 @@ Mostly verification of existing code; close gaps found in Phase 0.
       `test_module_graph.zig`, `test_artifact_cache.zig`, `test_shim_cache.zig`,
       and `test_native_cpu_cache.zig` suites pass with no hidden local state. Passed in the clean clone.
       A moved install and an edited stdlib were also checked by hand.
-- [x] CLI contract matches README:
+- [x] CLI contract matches [docs/cli.md](docs/cli.md):
   - [x] `doxa --version` prints the build version and exits 0.
-  - [x] top-level `doxa --help` and `-h` exit 0 and match README
+  - [x] top-level `doxa --help` and `-h` exit 0 and match it
         (`test/test_cli.zig` checks the exit and that no error precedes the usage).
   - [x] `doxa init` validates arguments, handles existing/non-empty directories,
         rejects unsafe paths, and produces a buildable project. All four tests in
@@ -196,8 +196,8 @@ Mostly verification of existing code; close gaps found in Phase 0.
         `DOXA_TEST_TIMEOUT=900` after the cold build exceeded 120 seconds.
         The generated `bin/app` printed `Hello, World!`.
   - [x] `run`, `compile`, `report`, `init`, `--lsp`, and debug/profile/instrument
-        flags match docs. `test/test_cli.zig` checks that the README's usage
-        block is the help text, that invalid command lines exit 1 with a
+        flags match docs. `test/test_cli.zig` checks that the usage block in
+        docs/cli.md is the help text, that invalid command lines exit 1 with a
         reason, and that each `--debug-` flag prints its stage. Removed
         `--debug-hir` (documented, never accepted) and `--debug-semantic`
         (accepted, did nothing). `run` now refuses `-o` and the cross-target
@@ -494,7 +494,7 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [x] Remove `std.zerr`, its generator and its build steps. Update README,
       [beta support](docs/supported-surface.md) and the stdlib docs. Importing it
       is an ordinary `E7005`. `zig build` now deletes files an earlier install
-      left in `lib/std`, which could still be imported by path. The README and
+      left in `lib/std`, which could still be imported by path. docs/cli.md and
       release notes say to extract an upgrade into a new directory.
   - [x] pass CI on all five targets with it gone, at `897cdb04`
         ([run 51679942768](https://github.com/mirror-shades/doxa/actions/runs/51679942768))

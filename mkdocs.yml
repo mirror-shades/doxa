@@ -45,6 +45,7 @@ plugins:
 nav:
   - Home: index.md
   - Beta Support: supported-surface.md
+  - Installing and Using Doxa: cli.md
   - Getting Started:
       - Hello World: getstarted/1-hello.md
       - Variables: getstarted/2-variables.md
@@ -70,3 +71,4 @@ nav:
   - Debugging: debugging.md
   - Performance: performance.md
   - Compiler Architecture: architecture.md
+  - Releasing Doxa: releasing.md

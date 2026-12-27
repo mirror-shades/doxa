@@ -15,6 +15,7 @@ Doxa is a simple to write, highly readible language based on four corned logical
 ## Documentation
 
 - [Beta support](supported-surface.md) — platforms, language features, library and editor support
+- [Installing and using Doxa](cli.md) — releases, the `doxa` commands, and building projects
 - [Getting started](getstarted/1-hello.md) — hello world, variables, types, and functions
 - [Language syntax](syntax.md) — primitives, operators, and core language rules
 - [Arithmetic](math.md) — operators, type promotion, division semantics
@@ -36,3 +37,4 @@ Doxa is a simple to write, highly readible language based on four corned logical
 - [Performance](performance.md) — the arena and type model, its structural advantages, and the measured state of the lowering
 - [Debugging](debugging.md) — debug info, backtraces, and what an external debugger or sampling profiler sees
 - [Compiler architecture](architecture.md) — for contributors: what each compiler stage does and which file owns it
+- [Releasing Doxa](releasing.md) — for maintainers: rehearsing and publishing a version

@@ -25,25 +25,25 @@ test "cli: top-level help prints the usage alone and succeeds" {
     }
 }
 
-/// The usage block starts at this line in both the help and the README.
+/// The usage block starts at this line in both the help and docs/cli.md.
 const usage_start = "Usage:\n";
 
-test "cli: the README's usage block is the help text" {
+test "cli: the usage block in docs/cli.md is the help text" {
     const allocator = testing.allocator;
     const doxa: harness.Doxa = try .init(allocator, testing.io);
     defer doxa.deinit(allocator);
     const capture = try doxa.run(allocator, testing.io, .{ .args = &.{"--help"} });
     defer capture.deinit(allocator);
-    const readme_bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, "README.md", allocator, .limited(1 << 20));
-    defer allocator.free(readme_bytes);
+    const guide_bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, "docs/cli.md", allocator, .limited(1 << 20));
+    defer allocator.free(guide_bytes);
     // A Windows checkout may have CRLF line endings.
-    const readme = try std.mem.replaceOwned(u8, allocator, readme_bytes, "\r\n", "\n");
-    defer allocator.free(readme);
+    const guide = try std.mem.replaceOwned(u8, allocator, guide_bytes, "\r\n", "\n");
+    defer allocator.free(guide);
 
     const help = capture.stderr[std.mem.indexOf(u8, capture.stderr, usage_start).?..];
-    const start = std.mem.indexOf(u8, readme, "```bash\n" ++ usage_start).? + "```bash\n".len;
-    const end = std.mem.indexOfPos(u8, readme, start, "```").?;
-    try testing.expectEqualStrings(readme[start..end], help);
+    const start = std.mem.indexOf(u8, guide, "```bash\n" ++ usage_start).? + "```bash\n".len;
+    const end = std.mem.indexOfPos(u8, guide, start, "```").?;
+    try testing.expectEqualStrings(guide[start..end], help);
 }
 
 test "cli: invalid command lines are refused with a reason and exit 1" {
