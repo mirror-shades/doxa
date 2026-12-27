@@ -93,6 +93,7 @@ zig Process {
     // cmd treats an empty variable as unset, so an empty command runs cmd's
     // no-op instead, and exits 0 as `sh -c ""` does.
     fn shellArgv(alloc: std.mem.Allocator, input: []const u8) ![]const []const u8 {
+        try checkArgument(input);
         if (builtin.os.tag == .windows) {
             if (input.len == 0) return &.{ "cmd", "/d", "/s", "/c", "rem" };
             return &.{ "cmd", "/d", "/s", "/c", "call", "%DOXA_EXEC_CMD%" };
@@ -105,7 +106,15 @@ zig Process {
         return null;
     }
 
+    // A child receives C strings, which end at a NUL: refuse text that holds
+    // one rather than pass on part of it.
+    fn checkArgument(text: []const u8) !void {
+        if (std.mem.indexOfScalar(u8, text, 0) != null) return error.InvalidArgument;
+    }
+
     fn argvOf(alloc: std.mem.Allocator, program: []const u8, args: []const []const u8) ![]const []const u8 {
+        try checkArgument(program);
+        for (args) |arg| try checkArgument(arg);
         const argv = try alloc.alloc([]const u8, args.len + 1);
         argv[0] = program;
         @memcpy(argv[1..], args);
@@ -113,9 +122,15 @@ zig Process {
     }
 
     // The parent's environment with the given `KEY`/`VALUE` overrides
-    // applied, or null (inherit it unchanged) when there are none.
+    // applied, or null (inherit it unchanged) when there are none. Zig asserts
+    // that a key is valid.
     fn environOf(alloc: std.mem.Allocator, env_keys: []const []const u8, env_values: []const []const u8) !?*const std.process.Environ.Map {
+        if (env_keys.len != env_values.len) return error.InvalidEnvironment;
         if (env_keys.len == 0) return null;
+        for (env_keys, env_values) |key, value| {
+            if (!std.process.Environ.Map.validateKeyForPut(key)) return error.InvalidEnvironment;
+            if (std.mem.indexOfScalar(u8, value, 0) != null) return error.InvalidEnvironment;
+        }
         const env = try alloc.create(std.process.Environ.Map);
         env.* = if (doxa_environ()) |parent| try parent.clone(alloc) else .init(alloc);
         for (env_keys, env_values) |key, value| try env.put(key, value);
@@ -211,13 +226,15 @@ public function exec(command :: string) returns Term | error.Err {
 }
 
 # Run `program` with `arguments`, no shell. The child shares this process's
-# stdout and stderr.
+# stdout and stderr. Text holding a NUL byte, which no child can receive, is
+# `InvalidInput`, `InvalidArgument`.
 public function execArgs(program :: string, arguments :: string[]) returns Term | error.Err {
     return Process.execArgs(program, arguments, [], [])
 }
 
 # `execArgs` with `env_keys[i]` set to `env_values[i]` in the child's
-# environment, over this process's own.
+# environment, over this process's own. Arrays of different lengths, an empty
+# name or one with `=` in it are `InvalidInput`, `InvalidEnvironment`.
 public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | error.Err {
     return Process.execArgs(program, arguments, env_keys, env_values)
 }

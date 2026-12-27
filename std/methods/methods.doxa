@@ -41,7 +41,8 @@ function sliceOutOfBounds(start :: int, length :: int, total :: int) returns tet
     if start < 0 then return true
     if length < 0 then return true
     if start > total then return true
-    if start + length > total then return true
+    # Not `start + length`, which overflows for a large `length`.
+    if length > total - start then return true
     return false
 }
 

@@ -114,6 +114,9 @@ test "build script: a build that cannot start says why, and a failed one is the 
         \\    @print("no artifacts: {build.run(nothing_to_do)}\n")
         \\    const nowhere is build.Context.new(build.Target.cross("x86_64", "", ""))
         \\    @print("no OS: {build.run(nowhere)}\n")
+        \\    var unknown is build.Context.new(build.Target.cross("x86_64", "no-such-os", ""))
+        \\    unknown.addArtifact(build.Executable.new("app", "app.doxa", "unknown"))
+        \\    @print("unknown OS: {build.run(unknown)}\n")
         \\    var c is build.Context.host()
         \\    c.addArtifact(build.Executable.new("first", "missing.doxa", "first"))
         \\    c.addArtifact(build.Executable.new("second", "app.doxa", "second"))
@@ -129,6 +132,7 @@ test "build script: a build that cannot start says why, and a failed one is the 
     try testing.expectStringStartsWith(failed.stdout,
         \\no artifacts: { kind: .Exited, code: 0 }
         \\no OS: { kind: .InvalidInput, res: "MissingOperatingSystem" }
+        \\unknown OS: { kind: .Exited, code: 1 }
         \\build exit code: 1
         \\
     );

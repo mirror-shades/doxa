@@ -92,6 +92,13 @@ function getting(reply :: string) returns string {
     return "{result}"
 }
 
+# What sending the one header `line` makes.
+function sending(line :: string) returns string {
+    var request is http.Request.new()
+    @push(request.headers, line)
+    return "{http.post("http://127.0.0.1/", ^request)}"
+}
+
 function downloading(destination :: string) returns string {
     const port is Peer.answering("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
     const result is http.downloadUrl("http://127.0.0.1:{port}/", destination)
@@ -131,6 +138,9 @@ entry function main() {
     @print("no host: {http.get("http:/path")}\n")
     @print("bad port: {http.get("http://127.0.0.1:port/")}\n")
     @print("scheme: {http.get("ftp://127.0.0.1/")}\n")
+    @print("a line ending in a URL: {http.get("http://127.0.0.1/ HTTP/1.1\r\nX: y")}\n")
+    @print("a line ending in a header: {sending("A: b\r\nX: y")}\n")
+    @print("not a header: {sending("no colon")}\n")
     @print("method: {http.Response.send("BREW", "http://127.0.0.1/", http.Request.new())}\n")
 
     @print("hangs up: {getting("")}\n")

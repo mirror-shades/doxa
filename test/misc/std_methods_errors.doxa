@@ -1,0 +1,29 @@
+# `std.methods` refuses what an intrinsic would fault on or clamp: an empty
+# collection, an index or range outside it, and a value of another type. A
+# refused call changes nothing.
+import math, methods from @std()
+
+entry function main() {
+    var text is ""
+    var ints :: int[]
+    var floats :: float[]
+    var bytes :: byte[]
+    var tetras :: tetra[]
+    var strings :: string[]
+    @print("pop: {methods.popString(^text)} {methods.popInt(^ints)} {methods.popFloat(^floats)}\n")
+    @print("pop: {methods.popByte(^bytes)} {methods.popTetra(^tetras)} {methods.popStringArray(^strings)}\n")
+    @print("remove: {methods.removeString(^text, 0)} {methods.removeInt(^ints, 0)} {methods.removeFloat(^floats, -1)}\n")
+    @print("remove: {methods.removeByte(^bytes, 0)} {methods.removeTetra(^tetras, 0)} {methods.removeStringArray(^strings, 1)}\n")
+
+    text is "abc"
+    ints is [1, 2, 3]
+    @print("insert outside: {methods.insert(^text, 4, "d")} {methods.insert(^ints, -1, 0)}\n")
+    @print("insert another type: {methods.insert(^text, 0, 1)} {methods.insert(^ints, 0, "x")}\n")
+    @print("insert at the end: {methods.insert(^text, 3, "d")} {methods.insert(^ints, 3, 4)}\n")
+    @print("remove outside: {methods.removeString(^text, 4)} {methods.removeInt(^ints, -1)}\n")
+    @print("slice outside: {methods.sliceInt(ints, 0, 5)} {methods.sliceInt(ints, 5, 0)} {methods.sliceInt(ints, -1, 1)} {methods.sliceString(text, 0, -1)}\n")
+    @print("slice of any length: {methods.sliceInt(ints, 1, math.maxInt())} {methods.sliceString(text, 4, math.maxInt())}\n")
+    @print("slice within: {methods.sliceInt(ints, 1, 3)} [{methods.sliceString(text, 4, 0)}]\n")
+    @print("kept: {text} {ints}\n")
+    @print("taken: {methods.popString(^text)} {methods.removeInt(^ints, 0)} {text} {ints}\n")
+}

@@ -35,7 +35,7 @@ result as error.Err then {
 | --- | --- |
 | `NotFound` | `FileNotFound`, `CurrentDirUnlinked` |
 | `AccessDenied` | `AccessDenied`, `PermissionDenied` |
-| `InvalidInput` | Paths: `BadPathName`, `NameTooLong`, `NotDir`, `IsDir`, `InvalidExe`. Text: `InvalidUtf8`, `InvalidWtf8`, `SyntaxError`, `UnexpectedEndOfInput`, `DuplicateField`. URLs and hosts: `UnexpectedCharacter`, `InvalidFormat`, `InvalidHostName`, `InvalidPort`, `UriMissingHost`. Other arguments: `InvalidHandle`, `Overflow`, `UnknownHttpMethod`, `HttpHeadersInvalid`, `MissingOperatingSystem`. |
+| `InvalidInput` | Paths: `BadPathName`, `NameTooLong`, `NotDir`, `IsDir`, `InvalidExe`. Text: `InvalidUtf8`, `InvalidWtf8`, `SyntaxError`, `UnexpectedEndOfInput`, `DuplicateField`. URLs and hosts: `UnexpectedCharacter`, `InvalidFormat`, `InvalidHostName`, `InvalidPort`, `UriMissingHost`. Other arguments: `InvalidHandle`, `Overflow`, `UnknownHttpMethod`, `HttpHeadersInvalid`, `InvalidArgument`, `InvalidEnvironment`, `MissingOperatingSystem`. |
 | `Timeout` | `Timeout` |
 | `Unsupported` | `Unsupported`, `OperationUnsupported`, `OpcodeNotSupported`, `UnsupportedUriScheme` |
 | `AlreadyExists` | `PathAlreadyExists` |
@@ -93,7 +93,8 @@ working directory. A failing call returns an [`error.Err`](#errors): a missing
 file is `NotFound`, making a directory that is there `AlreadyExists`, and
 deleting a non-empty one without `recursive` is `Other`, `DirNotEmpty`. A path
 that cannot be right is `InvalidInput`: an empty one, a directory read as a file
-or a file listed as a directory. `isDir`, `isFile` and `isPresent` answer a
+or copied as one, a file listed as a directory, or a directory copied into
+itself. `isDir`, `isFile` and `isPresent` answer a
 question and never fail.
 
 ## Host
@@ -533,8 +534,11 @@ const built is process.execOk("make all")
   and `stderr`. A non-zero exit is part of the result, not an error.
 - **Failures** are `error.Err` values: a program that does not exist is
   `NotFound`, one that cannot run `AccessDenied` or `InvalidInput`,
-  `InvalidExe`. A failure means the program never ran (or could not be waited
-  for); nothing of the result is built.
+  `InvalidExe`. Text holding a NUL byte is `InvalidInput`, `InvalidArgument`.
+  `env_keys` and `env_values` of different lengths, or a name that is empty or
+  holds `=`, are `InvalidInput`, `InvalidEnvironment`. A failure means the
+  program never ran (or could not be waited for); nothing of the result is
+  built.
 - **The program itself.** `args()` returns every argument, the program's own
   path first; `argc()` is how many, and `argv(index)` one of them, or
   `error.Method.OutOfBounds`. `cwd()` is the working directory, or an

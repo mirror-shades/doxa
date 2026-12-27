@@ -248,8 +248,8 @@ The checks in the last column are required before switching each module.
 - [x] Migrate the remaining modules in the table, their consumers and tests.
       Keep `std.zerr` available to the unmigrated modules during the work.
       Regenerate the API reference for each change to public declarations.
-      The acceptance checks in the table are still to be confirmed. Phase 3 of
-      `BETA_PLAN.md` tracks them.
+      The acceptance checks in the table were confirmed on 2026-12-26. Phase 3
+      of `BETA_PLAN.md` lists what they found.
 - [x] Add a JSON writer case to `test/benchmark`.
 
 ### 2. Remove the registry and verify the release (before beta)

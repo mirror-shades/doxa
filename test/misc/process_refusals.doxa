@@ -1,0 +1,14 @@
+# What no child can be given is refused before one starts: an environment that
+# does not pair up, a name that cannot be set, text with a NUL byte in it.
+import process from @std()
+
+entry function main() {
+    @print("unpaired: {process.execArgsEnv("tool", [], ["A", "B"], ["1"])}\n")
+    @print("unpaired: {process.execCaptureEnv("tool", [], [], ["1"])}\n")
+    @print("no name: {process.execCaptureEnv("tool", [], [""], ["1"])}\n")
+    @print("a name with =: {process.execCaptureEnv("tool", [], ["A=B"], ["1"])}\n")
+    @print("NUL in a value: {process.execCaptureEnv("tool", [], ["A"], ["1\u{0}2"])}\n")
+    @print("NUL in an argument: {process.execArgs("tool", ["a\u{0}b"])}\n")
+    @print("NUL in a program: {process.execCaptureArgs("tool\u{0}", [])}\n")
+    @print("NUL in a command: {process.exec("exit 0\u{0}")} {process.execCapture("\u{0}")} {process.execOk("exit 0\u{0}")}\n")
+}

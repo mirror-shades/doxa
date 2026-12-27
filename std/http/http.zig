@@ -1971,6 +1971,9 @@ fn executeJob(job: *Job, io: Io) !void {
         try headers.append(gpa, .{ .name = line[0..colon], .value = line[colon + 2 ..] });
     }
 
+    // `std.Uri` lets these through, and a line ending in the target would
+    // start a header of its own.
+    for (job.url) |byte| if (byte <= ' ' or byte == 0x7f) return error.UnexpectedCharacter;
     var uri = try std.Uri.parse(job.url);
     var redirects_left = job.max_redirects;
     var redirect_buffers: [2][8 * 1024]u8 = undefined;

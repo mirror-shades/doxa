@@ -77,6 +77,8 @@ pub const Doxa = struct {
         /// Inherited when null.
         environ_map: ?*const std.process.Environ.Map = null,
         stdin: ?[]const u8 = null,
+        /// See `process.Options.stdin_file`.
+        stdin_file: ?Io.File = null,
         /// See `process.Options.stdout_file`.
         stdout_file: ?Io.File = null,
     };
@@ -90,6 +92,7 @@ pub const Doxa = struct {
             .cwd = invocation.cwd orelse doxa.root,
             .environ_map = invocation.environ_map,
             .stdin = invocation.stdin,
+            .stdin_file = invocation.stdin_file,
             .stdout_file = invocation.stdout_file,
             .timeout = timeout(),
         });
