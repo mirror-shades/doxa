@@ -143,7 +143,7 @@ Wrapping arithmetic is never implicit: the operators `+%`, `-%` and `*%` are how
 - `@type(value)`
   - Does not currently fail for supported runtime values.
 
-A conversion of text that must not stop the program belongs to the standard library: `std.methods` has `isInt`, `isFloat` and `isByte` to test text first, and `parseIntSafe`, `parseFloatSafe` and `parseByteSafe` to read it with a fallback of zero.
+A conversion of text that must not stop the program belongs to the standard library: `std.methods` has `toInt`, `toFloat` and `toByte`, which return an `error.Method` instead.
 
 In a constant expression (`docs/math.md`) a conversion of text the program could not convert is a compile error (`E1037`) instead.
 
@@ -165,14 +165,14 @@ with bounds and empty-collection checks. Families whose return type does not
 depend on the collection's own type collapse to a single union-typed entry
 point:
 
-- `methods.push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value)` -> `nothing`
-- `methods.insert(^collection :: …, index, value)` -> `error.Method`
+- `methods.push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value)` -> `nothing | error.Method`
+- `methods.insert(^collection :: …, index, value)` -> `nothing | error.Method`
 - `methods.clear(^collection :: …)` -> `nothing`
 - `methods.find(collection :: …, value)` -> `int`
 
-The element type is checked at run time: a `methods.push` value that does not
-match the collection's element type panics, and a `methods.insert` value that
-does not match returns `error.Method.Unexpected`. `methods.pop`,
+The element type is checked at run time: a `methods.push` or `methods.insert`
+value that does not match the collection's element type returns
+`error.Method.Unexpected` and changes nothing. `methods.pop`,
 `methods.remove`, and `methods.slice` stay split per element type because their
 return type *is* the element type (or the collection's own type). See
 [stdlib-api.md](stdlib-api.md) for the generated signatures.

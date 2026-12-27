@@ -19,6 +19,7 @@ entry function main() {
     ints is [1, 2, 3]
     @print("insert outside: {methods.insert(^text, 4, "d")} {methods.insert(^ints, -1, 0)}\n")
     @print("insert another type: {methods.insert(^text, 0, 1)} {methods.insert(^ints, 0, "x")}\n")
+    @print("push another type: {methods.push(^text, 1)} {methods.push(^ints, "x")} {methods.push(^strings, 1.5)} {@length(strings)}\n")
     @print("insert at the end: {methods.insert(^text, 3, "d")} {methods.insert(^ints, 3, 4)}\n")
     @print("remove outside: {methods.removeString(^text, 4)} {methods.removeInt(^ints, -1)}\n")
     @print("slice outside: {methods.sliceInt(ints, 0, 5)} {methods.sliceInt(ints, 5, 0)} {methods.sliceInt(ints, -1, 1)} {methods.sliceString(text, 0, -1)}\n")

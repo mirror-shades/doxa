@@ -9,7 +9,7 @@ entry function main() {
 
     const gone is "{folder}/gone"
     @print("missing source: {file.copyFile(gone, "{folder}/x")} {file.copyDir(gone, "{folder}/x")}\n")
-    @print("missing source: {file.rename(gone, "{folder}/x")} {file.renameDir(gone, "{folder}/x")} {file.unzipFile(gone, folder)}\n")
+    @print("missing source: {file.rename(gone, "{folder}/x")} {file.unzipFile(gone, folder)}\n")
     @print("nothing made: {file.isPresent("{folder}/x")}\n")
     @print("missing parent: {file.makeDir("{gone}/x")} {file.write("{gone}/x", "")}\n")
     @print("missing parent: {file.append("{gone}/x", "")} {file.touch("{gone}/x")}\n")
@@ -25,6 +25,6 @@ entry function main() {
     @print("copyDir: {file.copyDir("{folder}/a", "{folder}/ab")} {file.read("{folder}/ab/one")} {file.isDir("{folder}/ab/b")}\n")
     @print("copyFile: {file.copyFile(one, "{folder}/two")} {file.read("{folder}/two")}\n")
     @print("rename: {file.rename("{folder}/two", "{folder}/three")} {file.isFile("{folder}/two")} {file.isFile("{folder}/three")}\n")
-    @print("renameDir: {file.renameDir("{folder}/ab", "{folder}/c")} {file.isDir("{folder}/ab")} {file.isDir("{folder}/c")}\n")
+    @print("rename a directory: {file.rename("{folder}/ab", "{folder}/c")} {file.isDir("{folder}/ab")} {file.isDir("{folder}/c")}\n")
     @print("removed: {file.delete(folder, true)} {file.isPresent(folder)}\n")
 }

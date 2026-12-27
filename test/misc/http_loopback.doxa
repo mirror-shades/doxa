@@ -331,7 +331,7 @@ zig Fixture {
 }
 
 const listener is std.http.listen(0) as int else 0
-const port is std.http.localAddr(listener) as int else 0
+const port is std.http.localPort(listener) as int else 0
 Fixture.startPrimitiveClient(port)
 const connection is std.http.accept(listener) as int else 0
 # `accept` bypasses the poll loop, so pump the socket through `poll` (which
@@ -347,7 +347,7 @@ if request_status == 1 then {
     const request is std.http.ServerRequest.take(connection)
     if request.verb == "GET" and request.target == "/" then primitive_ok is true
 }
-std.http.respond(connection, 200, "Content-Type: text/plain\u{d}\u{a}", "primitive")
+std.http.respond(connection, 200, ["Content-Type: text/plain"], "primitive")
 std.http.close(connection)
 std.http.close(listener)
 const primitive_result is Fixture.finishPrimitiveClient()
@@ -431,7 +431,7 @@ const post_port is Fixture.startMethodServer(3)
 var post_request is std.http.Request.new()
 post_request.body is "payload"
 @push(post_request.headers, "X-Preserve: yes")
-const post_result is std.http.post("http://127.0.0.1:{post_port}/post", ^post_request)
+const post_result is std.http.post("http://127.0.0.1:{post_port}/post", post_request)
 const post_server_error is Fixture.finishServer()
 var post_ok is responseMatches(post_result, 201, "verb result")
 if Fixture.requestMatched() != 1 or post_server_error != 0 then post_ok is false
@@ -440,7 +440,7 @@ const put_port is Fixture.startMethodServer(4)
 var put_request is std.http.Request.new()
 put_request.body is "payload"
 @push(put_request.headers, "X-Preserve: yes")
-const put_result is std.http.put("http://127.0.0.1:{put_port}/put", ^put_request)
+const put_result is std.http.put("http://127.0.0.1:{put_port}/put", put_request)
 const put_server_error is Fixture.finishServer()
 var put_ok is responseMatches(put_result, 201, "verb result")
 if Fixture.requestMatched() != 1 or put_server_error != 0 then put_ok is false
@@ -448,7 +448,7 @@ if Fixture.requestMatched() != 1 or put_server_error != 0 then put_ok is false
 const delete_port is Fixture.startMethodServer(5)
 var delete_request is std.http.Request.new()
 @push(delete_request.headers, "X-Preserve: yes")
-const delete_result is std.http.delete("http://127.0.0.1:{delete_port}/delete", ^delete_request)
+const delete_result is std.http.delete("http://127.0.0.1:{delete_port}/delete", delete_request)
 const delete_server_error is Fixture.finishServer()
 var delete_ok is responseMatches(delete_result, 201, "verb result")
 if Fixture.requestMatched() != 1 or delete_server_error != 0 then delete_ok is false
@@ -456,7 +456,7 @@ if Fixture.requestMatched() != 1 or delete_server_error != 0 then delete_ok is f
 const head_port is Fixture.startMethodServer(6)
 var head_request is std.http.Request.new()
 @push(head_request.headers, "X-Preserve: yes")
-const head_result is std.http.head("http://127.0.0.1:{head_port}/head", ^head_request)
+const head_result is std.http.head("http://127.0.0.1:{head_port}/head", head_request)
 const head_server_error is Fixture.finishServer()
 var head_ok is responseMatches(head_result, 201, "")
 if Fixture.requestMatched() != 1 or head_server_error != 0 then head_ok is false
@@ -497,7 +497,7 @@ function downloadStatus(result :: int | error.Err) returns int {
 
 const stream_port is Fixture.startDownloadServer(11)
 const stream_path is "test/out/http_download.bin"
-const stream_result is std.http.downloadUrl("http://127.0.0.1:{stream_port}/large", stream_path)
+const stream_result is std.http.downloadUrl("http://127.0.0.1:{stream_port}/large", stream_path, std.http.Request.new())
 const stream_server_error is Fixture.finishServer()
 const stream_size is Fixture.downloadedBytes(stream_path)
 if downloadStatus(stream_result) != 200 then @print("download stream returned {stream_result}\n")
@@ -505,7 +505,7 @@ else if stream_size == 262144 and stream_server_error == 0 then @print("download
 else @print("download streaming failed size={stream_size} server={stream_server_error}\n")
 
 const named_download_port is Fixture.startDownloadServer(11)
-const named_download_result is std.http.download("http://127.0.0.1:{named_download_port}/http_download.bin")
+const named_download_result is std.http.download("http://127.0.0.1:{named_download_port}/http_download.bin", std.http.Request.new())
 const named_download_server is Fixture.finishServer()
 const named_download_size is Fixture.downloadedBytes("http_download.bin")
 Fixture.removeDownloadedFile("http_download.bin")
@@ -514,7 +514,7 @@ else if named_download_size == 262144 and named_download_server == 0 then @print
 else @print("download filename failed size={named_download_size} server={named_download_server}\n")
 
 const download_error_port is Fixture.startDownloadServer(12)
-const download_error_result is std.http.downloadUrl("http://127.0.0.1:{download_error_port}/missing", "test/out/http_missing.bin")
+const download_error_result is std.http.downloadUrl("http://127.0.0.1:{download_error_port}/missing", "test/out/http_missing.bin", std.http.Request.new())
 const download_error_server is Fixture.finishServer()
 if downloadStatus(download_error_result) == 404 and download_error_server == 0 then @print("download status ok\n")
 else @print("download status failed\n")

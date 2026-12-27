@@ -237,11 +237,6 @@ public function isDir(path :: string) returns tetra {
     return File.isDir(path)
 }
 
-# `rename`, for a directory.
-public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err {
-    return File.rename(old_folder, new_folder)
-}
-
 # Move the file or directory `old_path` to `new_path`. A file already at
 # `new_path` is replaced.
 public function rename(old_path :: string, new_path :: string) returns nothing | error.Err {

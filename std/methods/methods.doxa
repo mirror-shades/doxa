@@ -48,33 +48,34 @@ function sliceOutOfBounds(start :: int, length :: int, total :: int) returns tet
 
 
 # The collection families that do not return the collection's own type collapse
-# to one union-typed entry point. The element type is checked at run time: a
-# value that does not match the collection's element type panics rather than
-# silently doing nothing.
-public function push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) {
+# to one union-typed entry point.
+
+# Add `value` to the end. A value that is not the collection's element type is
+# `Unexpected`, and changes nothing.
+public function push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns nothing | error.Method {
     match collection {
         string then {
-            const element is value as string else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as string else { return error.Method.Unexpected }
             @push(collection, element)
         }
         int[] then {
-            const element is value as int else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as int else { return error.Method.Unexpected }
             @push(collection, element)
         }
         float[] then {
-            const element is value as float else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as float else { return error.Method.Unexpected }
             @push(collection, element)
         }
         byte[] then {
-            const element is value as byte else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as byte else { return error.Method.Unexpected }
             @push(collection, element)
         }
         tetra[] then {
-            const element is value as tetra else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as tetra else { return error.Method.Unexpected }
             @push(collection, element)
         }
         string[] then {
-            const element is value as string else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as string else { return error.Method.Unexpected }
             @push(collection, element)
         }
     }

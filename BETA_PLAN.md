@@ -486,7 +486,8 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
     - `file.isDir` and `isPresent` of an empty path were true on Windows.
     - A line ending in an HTTP client's URL or header entry was sent as is, and
       could add headers to the request.
-  - [ ] pass CI on all five targets with these fixes
+  - [x] pass CI on all five targets with these fixes, at `ac09d926`
+        ([run 52050313333](https://github.com/mirror-shades/doxa/actions/runs/52050313333))
   - [x] pass CI on all five targets, at `7908a351`
         ([run 51529948595](https://github.com/mirror-shades/doxa/actions/runs/51529948595))
   - [x] merge PR #36 with its fix for batches: library wrappers now share
@@ -501,6 +502,24 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
       the new cutoff.
 - [ ] Freeze public stdlib signatures per module, after the error migration.
+      Reviewed 2026-12-26. `std.tui` is experimental and stays outside the freeze.
+  - [x] make the changes the review called for:
+    - `http.respond` takes headers as `string[]`. As one text, a line ending in
+      untrusted text could add headers to the answer.
+    - `http.download` and `downloadUrl` take a `Request`. No download could last
+      longer than 30 seconds.
+    - `ServerRequest.path()` leaves out the query string, which kept a `Router`
+      from matching.
+    - `json.Node.floatValue()` reads an `Integer`: `5.0` is written as `5`.
+    - `http.post`, `put`, `delete` and `head` take the request by value.
+    - `http.wsRead` replaces `wsNext` and `wsMessage`, and is `Closed` once the
+      peer has closed. `methods.push` returns `Unexpected` instead of ending the
+      program.
+    - Renamed `http.localAddr` to `localPort` and `time.tick` to `unixNs`.
+      Removed `build.compile`, `build.compileHost`, `file.renameDir`,
+      `http.wsWrite`, `http.wsBuffered`, and the `CloseReason` and `Limit`
+      variants of the deferred WebSocket client.
+  - [ ] pass CI on all five targets with these changes
 - [x] Add an automated check that every public stdlib function is documented;
       fill gaps. `zig build test` now fails on any public declaration without a
       comment above it, and names it (`catalog.undocumented`, run by

@@ -531,10 +531,11 @@ public struct Node {
         return JSON.nodeIntValue(this.handle)
     }
 
-    # The number this node holds, or `nothing` unless its kind is `Number`: an
-    # `Integer` is read with `intValue`. A number too large for a `float` is
-    # infinity.
+    # The number this node holds, or `nothing` unless its kind is `Number` or
+    # `Integer`: JSON does not tell 5.0 from 5. A number too large for a `float`
+    # is infinity, and an integer past 2^53 the nearest `float`.
     public method floatValue() returns float | nothing {
+        if this.holds(Kind.Integer) then return @float(JSON.nodeIntValue(this.handle))
         if not this.holds(Kind.Number) then return nothing
         return JSON.nodeFloatValue(this.handle)
     }

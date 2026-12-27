@@ -219,7 +219,8 @@ The checks in the last column are required before switching each module.
   `compileArtifact`, `compilerPath`, `inputPrompt` and `execute`. Test the
   installed compiler via `DOXA_BIN`. Preserve compiler stderr and avoid
   printing a second diagnostic for a normal nonzero compiler exit.
-- **HTTP.** Keep `readRequest` values 1/0/−1 and `wsNext` values 1/0/2.
+- **HTTP.** Keep `readRequest` values 1/0/−1 and `wsNext` values 1/0/2. (The
+  signature review of 2026-12-26 folded `wsNext` into `wsRead`.)
   None can double as a failure. Keep `wsRead`'s `nothing` and `closeReason`.
   Build events in Doxa from the existing parallel arrays only on success.
   Preserve `wsAccept`'s boolean convenience and 426 response for a non-upgrade

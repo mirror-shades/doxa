@@ -96,12 +96,12 @@ function getting(reply :: string) returns string {
 function sending(line :: string) returns string {
     var request is http.Request.new()
     @push(request.headers, line)
-    return "{http.post("http://127.0.0.1/", ^request)}"
+    return "{http.post("http://127.0.0.1/", request)}"
 }
 
 function downloading(destination :: string) returns string {
     const port is Peer.answering("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-    const result is http.downloadUrl("http://127.0.0.1:{port}/", destination)
+    const result is http.downloadUrl("http://127.0.0.1:{port}/", destination, http.Request.new())
     Peer.answered()
     return "{result}"
 }
@@ -109,7 +109,7 @@ function downloading(destination :: string) returns string {
 # Accept a WebSocket client, wait for it to end the connection unless it waits
 # for this side to, and close it. An ordinary end is no failure.
 function closing(label :: string, listener :: int, manner :: int) {
-    const port is http.localAddr(listener) as int else 0
+    const port is http.localPort(listener) as int else 0
     Peer.connect(port, manner)
     var connection is -1
     var ended is manner == 0 or manner == 4
@@ -124,11 +124,12 @@ function closing(label :: string, listener :: int, manner :: int) {
         var long is ""
         for i while i < 126 do i += 1 { long += "x" }
         @print("ping too long: {http.wsPing(connection, long)}\n")
-        @print("answer a socket: {http.respond(connection, 200, "", "")}\n")
+        @print("answer a socket: {http.respond(connection, 200, [], "")}\n")
     }
+    if manner == 1 then @print("read after the end: {http.wsRead(connection)}\n")
     if manner == 1 then @print("send after the end: {http.wsText(connection, "late")}\n")
     if manner == 4 then @print("more than it may queue: {http.wsText(connection, "a longer text")}\n")
-    if manner == 3 then @print("broken frame: {http.wsNext(connection)}\n")
+    if manner == 3 then @print("broken frame: {http.wsRead(connection)}\n")
     @print("{label}: {http.wsClose(connection)}\n")
     Peer.left()
 }
@@ -157,14 +158,20 @@ entry function main() {
     @print("saved to a full disk: {if file.isPresent("/dev/full") then downloading("/dev/full") else "\{ kind: .Other, res: \"NoSpaceLeft\" \}"}\n")
 
     const listener is http.listen(0) as int else return
-    const port is http.localAddr(listener) as int else return
+    const port is http.localPort(listener) as int else return
     @print("no answer in time: {http.getWithTimeout("http://127.0.0.1:{port}/", 50)}\n")
+    var hurried is http.Request.new()
+    hurried.timeout_ms is 50
+    @print("no download in time: {http.downloadUrl("http://127.0.0.1:{port}/", "test/out/http_late", hurried)}\n")
+    @push(hurried.headers, "A: b\nX: y")
+    @print("a line ending in a download's header: {http.downloadUrl("http://127.0.0.1:{port}/", "test/out/http_late", hurried)}\n")
     http.close(listener)
 
     @print("listen: {http.listen(70000)}\n")
     @print("limit: {http.setLimit(http.Limit.BodyBytes, -1)}\n")
     @print("handle: {http.close(-1)}\n")
-    @print("status: {http.respond(-1, 99, "", "")}\n")
+    @print("a line ending in an answer's header: {http.respond(-1, 200, ["X-Lang: en\r\nSet-Cookie: a=1"], "")}\n")
+    @print("status: {http.respond(-1, 99, [], "")}\n")
 
     const sockets is http.listen(0) as int else return
     closing("close a client that waits", sockets, 0)

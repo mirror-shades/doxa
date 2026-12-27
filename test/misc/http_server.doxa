@@ -51,7 +51,7 @@ zig Fixture {
         defer allocator.free(hello);
         const missing = std.fmt.allocPrint(allocator, "http://127.0.0.1:{d}/missing", .{port}) catch return fixtureStateType().results[index].store(-4, .release);
         defer allocator.free(missing);
-        const cookies = std.fmt.allocPrint(allocator, "http://127.0.0.1:{d}/cookies", .{port}) catch return fixtureStateType().results[index].store(-4, .release);
+        const cookies = std.fmt.allocPrint(allocator, "http://127.0.0.1:{d}/cookies?page=2", .{port}) catch return fixtureStateType().results[index].store(-4, .release);
         defer allocator.free(cookies);
         if (!fetch(&client, hello, 200, "hello", false)) {
             fixtureStateType().results[index].store(-1, .release);
@@ -229,16 +229,16 @@ function serve(listener :: int, total :: int) returns int {
                     const status is std.http.readRequest(event.handle) as int else -1
                     if status == 1 then {
                         const request is std.http.ServerRequest.take(event.handle)
-                        const matched is router.find(request.verb, request.target)
+                        const matched is router.find(request.verb, request.path())
                         matched as Route then {
                             const route is matched
                             if route.id == 1 then {
-                                std.http.respond(event.handle, 200, "Content-Type: text/plain\u{d}\u{a}", "hello")
+                                std.http.respond(event.handle, 200, ["Content-Type: text/plain"], "hello")
                             } else {
-                                std.http.respond(event.handle, 200, "Set-Cookie: a=1\u{d}\u{a}Set-Cookie: b=2\u{d}\u{a}Content-Type: text/plain\u{d}\u{a}", "cookies")
+                                std.http.respond(event.handle, 200, ["Set-Cookie: a=1", "Set-Cookie: b=2", "Content-Type: text/plain"], "cookies")
                             }
                         } else {
-                            std.http.respond(event.handle, 404, "Content-Type: text/plain\u{d}\u{a}", "nope")
+                            std.http.respond(event.handle, 404, ["Content-Type: text/plain"], "nope")
                         }
                         served += 1
                     } else if status == 0 then {
@@ -272,7 +272,7 @@ function serveExpect(listener :: int) returns int {
                 const status is std.http.readRequest(event.handle) as int else -1
                 if status == 1 then {
                     const request is std.http.ServerRequest.take(event.handle)
-                    std.http.respond(event.handle, 200, "Content-Type: text/plain\u{d}\u{a}", request.body_text)
+                    std.http.respond(event.handle, 200, ["Content-Type: text/plain"], request.body_text)
                     served += 1
                     std.http.close(event.handle)
                 } else if status == -1 then {
@@ -288,7 +288,7 @@ function serveExpect(listener :: int) returns int {
 }
 
 const first_listener is std.http.listen(0) as int else 0
-const first_port is std.http.localAddr(first_listener) as int else 0
+const first_port is std.http.localPort(first_listener) as int else 0
 Fixture.startClients(first_port, 1)
 const first_served is serve(first_listener, 3)
 const first_clients is Fixture.finishClients()
@@ -297,7 +297,7 @@ if first_served == 3 and first_clients == 1 then @print("keep-alive requests ok\
 else @print("keep-alive requests failed served={first_served} clients={first_clients}\n")
 
 const second_listener is std.http.listen(0) as int else 0
-const second_port is std.http.localAddr(second_listener) as int else 0
+const second_port is std.http.localPort(second_listener) as int else 0
 Fixture.startClients(second_port, 3)
 const second_served is serve(second_listener, 9)
 const second_clients is Fixture.finishClients()
@@ -306,7 +306,7 @@ if second_served == 9 and second_clients == 3 then @print("multiplex ok\n")
 else @print("multiplex failed served={second_served} clients={second_clients}\n")
 
 const expect_listener is std.http.listen(0) as int else 0
-const expect_port is std.http.localAddr(expect_listener) as int else 0
+const expect_port is std.http.localPort(expect_listener) as int else 0
 Fixture.startExpectClient(expect_port)
 const expect_served is serveExpect(expect_listener)
 const expect_clients is Fixture.finishClients()
@@ -317,7 +317,7 @@ else @print("expect continue failed served={expect_served} clients={expect_clien
 ## More than the old fixed 64-slot poll cap: 70 concurrent clients, three
    keep-alive requests each. ##
 const many_listener is std.http.listen(0) as int else 0
-const many_port is std.http.localAddr(many_listener) as int else 0
+const many_port is std.http.localPort(many_listener) as int else 0
 Fixture.startClients(many_port, 70)
 const many_served is serve(many_listener, 210)
 const many_clients is Fixture.finishClients()
