@@ -2,7 +2,20 @@
 [Documentation](https://mirror-shades.github.io/doxa/)  
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/mirror-shades/doxa)
 
-Doxa is high level, statically typed, memory managed language. It has a highly readable and consistant syntax aimed at reducing cognative load, and producing code which is simple and aesthetic. It features a novel memory management system based on arena allocation. It eschews privleged error and optional channels in favor of robust type union and narrowing system. It interfaces with Zig, which brings along all of Zig's C interoperability.
+### NOTE: DOXA IS IN BETA
+### PLEASE EXPECT BUGS
+### NOT RECOMMENDED FOR PRODUCTION CODE
+
+## Download the latest release
+[Download page](https://github.com/mirror-shades/doxa/releases#latest)
+Install for Linux:
+```
+curl -fsSL https://raw.githubusercontent.com/mirror-shades/doxa/master/scripts/install.sh | sh
+```
+[Installing and using Doxa](docs/cli.md) covers Windows and macOS, the `doxa`
+commands and building projects.
+
+Doxa is high level, statically typed language with automated region-based memory management. It features a highly readable and consistant syntax aimed at reducing cognative load and producing compact and readable code. It features a lexical memory management system based on arena allocation, allowing for users to retain a high level of memory management without the use of allocators or garbage collection. There are no error or optional channels, these can be handled using type union and narrowing. It interfaces directly with Zig, allowing for its first class C interoperability.
 
 Doxa is inspired by Nagarjuna's four cornered logic, known as Catuṣkoṭi. Doxa does not use bools but instead a novel logical type called a tetra. A tetra (short for tetralemma) has four possible states or corners:
 
@@ -13,123 +26,26 @@ P (true)
 -¬ ( P ∨ ¬ P ) (neither)
 ```
 
-## Install a release
+## Native Types
 
-Download the archive for your OS and CPU from [GitHub Releases](https://github.com/mirror-shades/doxa/releases).
-Windows x64 uses `.zip`. Linux and macOS each have `.tar.gz` builds for
-`x64` and `arm64`. Compare the archive's SHA-256 digest with its entry in
-`SHA256SUMS` using `Get-FileHash` on Windows, `sha256sum` on Linux, or
-`shasum -a 256` on macOS.
+Doxa is based upon a very small number of types with enums, structs, and type unions providing a huge degree of flexibility to how these core types can be used. Exhaustive match statements and union type narrowing allow for extremly simple yet powerful error handling patterns that takes the idea of errors as values very literally.
 
-Extract the whole archive and add the extracted directory's `bin` to
-`PATH`. Keep `bin` and `lib` together when moving Doxa, and extract an upgrade
-into a new directory: files an older version left behind could still be imported.
-The compiler finds its standard library, runtime sources, and bundled Zig
-relative to its own executable. No separate Zig installation is needed.
+### Scalar
 
-```sh
-doxa --version
-doxa init example
-cd example
-doxa run src/main.doxa
-```
+- int (64-bit integer)
+- float (64-bit float)
+- byte (8-bit uint hex literal)
+- string
+- enum
+- tetra (four-value logic unit)
+- nothing (void type)
 
-## Usage
+### Composite
 
-```bash
-Usage:
-  doxa --version                  # Print the compiler version
-  doxa init [project-name]        # Scaffold a new Doxa project
-  doxa run [build options] <file.doxa> [-- <program arguments>]
-  doxa compile [build options] [compile options] <file.doxa> -o <output>
-  doxa report <binary> [--json] [--cache-dir=<dir>]
-                                  # Show what --instrument / --emit-* found
-  doxa --lsp [--lsp-debug-io]     # Start the language server; optionally trace raw I/O
-  doxa --lsp-debug <file.doxa>    # Run the in-process LSP debug harness
-  doxa --help, -h                 # Show this help message
-
-Build options (run and compile):
-  --cache-dir=<dir>                 # Build cache directory (default: .doxa-cache)
-  --opt-mode=<debug|safe|fast|small># Zig release mode for the runtime and link step
-  -O0..-O3 | --opt=0..3             # clang -O level for the program (-O2 == zig cc -O2)
-  --strip                           # Omit debug info (on by default: debugger, profiler, backtraces)
-  --include=<dir>                   # Module and header search path (-I<dir>); repeatable
-  --link=<name>                     # Link a native library (-l<name>); repeatable
-  --libdir=<dir>                    # Library search path (-L<dir>); repeatable
-  --framework=<name>                # Link a macOS framework; repeatable
-  --instrument=calls,lines,memtrace # Count calls / statements / memory by site; read with doxa report
-  --instrument=memcheck             # Fault on a read of memory an arena reclaimed
-  --large-array-kib=<n>             # Size in KiB at which an array gets its own pages (default: 1024)
-  --emit-complexity                 # Write static loop findings; read with doxa report
-  --emit-memory                     # Write where allocations live and every copy; read with doxa report
-  --emit-hir                        # Also write the register HIR (<stem>.hir) to cache
-  --emit-opt-ir                     # Also write optimized LLVM IR (<stem>.opt.ll) to cache
-  --emit-asm                        # Also write target assembly (<stem>.s) to cache
-  --profile                         # Print a per-phase compilation profile
-  --profile-out=<path>              # Also write the profile as JSON to <path>
-  --debug-<stage>                   # Print debug output for lexer, parser or memory
-  --debug-verbose                   # Print debug output for all three stages
-
-Compile options:
-  -o, --output <path>               # Output executable path (required)
-  --arch=<arch>                     # Target CPU architecture (default: host)
-  --os=<os>                         # Target operating system (default: host)
-  --abi=<abi>                       # Target ABI (optional)
-
-Examples:
-  doxa run file.doxa
-  doxa compile file.doxa -o bin/myapp
-  doxa compile file.doxa -o bin/myapp --arch=x86_64 --os=linux -O2
-```
-
-### Building projects
-
-Builds are ordinary Doxa programs driven by the standard-library build module.
-`doxa init <name>` creates a new directory with `build.doxa` and `src/main.doxa`.
-Use a single name of up to 255 ASCII letters, digits, underscores or hyphens.
-Leading hyphens and Windows device names are reserved.
-
-The first build compiles the runtime and the standard library's Zig code, which
-takes a while. Those objects are kept in a cache shared by all your projects:
-`~/.cache/doxa` on Linux (or under `$XDG_CACHE_HOME`), `~/Library/Caches/doxa`
-on macOS and `%LOCALAPPDATA%\doxa\cache` on Windows. Set
-`DOXA_SHARED_CACHE_DIR` to put it elsewhere. If it cannot be written, they go in
-the project's own `.doxa-cache`. The bundled Zig keeps its own cache in
-`~/.cache/zig` (`%LOCALAPPDATA%\zig` on Windows, or `ZIG_GLOBAL_CACHE_DIR`), which
-moves beside Doxa's when it cannot be written, so a build needs no home
-directory. The shared cache is safe to delete, though on
-macOS the debug information of binaries already built is read from it.
-
-Doxa compiles missing standard-library Zig wrappers together. Projects importing
-the same modules in any order can reuse the resulting object. A project that
-adds modules can reuse the whole batch and compile just the additions. A project
-that needs only part of a batch may have to compile that part once.
-
-Run `doxa init` without a name to use the current directory. If it contains
-other files, confirm with `y` or `yes`. An existing `src` or `build.doxa`
-always stops initialization. From the project directory, build with
-
-```bash
-doxa run build.doxa
-```
-
-The script declares artifacts against a `build.Context`, then terminates with
-`build.execute(c)`, which invokes the compiler for each artifact and propagates
-the result through the process exit code. The compiler checks the program and
-its imports on every build. It keeps the program's object and its own inline
-Zig objects in `.doxa-cache` (or `--cache-dir`). Concurrent builds that need the
-same missing object wait for one compilation on filesystems with locking.
-
-For ordinary builds, the compiler also reuses an existing executable when the
-link inputs and output files still match. Deleting the binary or its separate
-debug file causes a fresh link. Builds with `--link`, `--libdir` or `--framework`
-always relink so changes to external libraries take effect. See
-[build profiling](docs/performance.md#build-profiling) to check what ran.
-
-Cross-compiling names the output for the target OS, not the host: `--os=windows`
-appends `.exe`, `--os=linux` does not. A cross target must name both its
-architecture and OS (`--arch=`/`--os=`); missing components are a compile error
-rather than a silent host default.
+- array (homogeneous)
+- struct
+- group
+- union
 
 ### Building from source
 
@@ -161,56 +77,7 @@ zig build fuzz --fuzz=1000  # bounded run of 1000 iterations per target
 `zig build fuzz` without `--fuzz` runs the seed corpus as ordinary tests.
 
 [Compiler architecture](docs/architecture.md) describes the stages and which file
-owns each decision.
-
-### Releasing Doxa
-
-Use **Actions → Release → Run workflow** to rehearse a version on a branch.
-The rehearsal runs CI and tests the archives on all five platforms. It leaves
-the packages and checksums in the `doxa-release` Actions artifact for seven days.
-
-To publish, push a new version tag on the intended commit, for example
-
-```sh
-git tag -a v0.5.0-alpha.1 -m "Doxa 0.5.0-alpha.1"
-git push origin v0.5.0-alpha.1
-```
-
-Use `vMAJOR.MINOR.PATCH` with an optional SemVer prerelease suffix and no
-build metadata. The tag supplies the version printed by `doxa --version`.
-Leave `build.zig.zon` at `0.0.0-dev` for unversioned builds. Once CI and all
-five archive tests pass, the workflow publishes the tested files and
-`SHA256SUMS` with generated notes. Tags with a suffix such as `-alpha.1`
-create GitHub prereleases.
-
-To build the same packages locally, use an empty output directory and
-Python 3.11 or newer for compression. This command writes archives under
-`release-out/dist/` and makes no changes to GitHub.
-
-```sh
-zig build compress "-Dversion=0.5.0-alpha.1" "-Doutput-dir=release-out"
-```
-
-## Native Types
-
-Doxa is based upon a very small number of types with enums, structs, and type unions providing a huge degree of flexibility to how these core types can be used. Exhaustive match statements and union type narrowing allow for extremly simple yet powerful error handling patterns that takes the idea of errors as values very literally.
-
-### Scalar
-
-- int (64-bit integer)
-- float (64-bit float)
-- byte (8-bit uint hex literal)
-- string
-- enum
-- tetra (four-value logic unit)
-- nothing (void type)
-
-### Composite
-
-- array (homogeneous)
-- struct
-- group
-- union
+owns each decision. [Releasing Doxa](docs/releasing.md) covers publishing a version.
 
 ## Known limitations
 
