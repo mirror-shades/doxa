@@ -285,11 +285,10 @@ public function run(c :: Context) returns process.Term | error.Err {
     return last
 }
 
-# Drive the compiler over every artifact and propagate the outcome through the
-# process exit code: a successful build exits 0, a failed compile exits with
-# the compiler's status, and a compiler that could not run, or ended by a
-# signal, prints why to stderr and exits 1. `execute` is the terminal statement
-# of a build script; it never returns.
+# Drive the compiler over every artifact and end the script when that fails: a
+# failed compile exits with the compiler's status, and a compiler that could not
+# run, or ended by a signal, prints why to stderr and exits 1. After a
+# successful build it returns, so a script can go on to use what it built.
 public function execute(c :: Context) {
     const outcome is run(c) as process.Term else {
         io.eprintln("Build failed: {outcome.res}")
@@ -302,20 +301,4 @@ public function execute(c :: Context) {
     # The compiler's own diagnostics already describe a failing artifact.
     @print("build exit code: {outcome.code}\n")
     if outcome.code != 0 then @exit(outcome.code)
-}
-
-# Low-level single-file compile, retained for direct use and the build test
-# harness. `debug` forces the debug optimization mode.
-public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | error.Err {
-    var c is Context.new(Target.cross(arch, os, abi))
-    c.debug is debug
-    c.optimization is Optimization.Speed
-    c.addArtifact(Executable.new(src, src, out))
-    return run(c)
-}
-
-# `compile` for the host's architecture, OS and ABI. It is still a cross target,
-# so the binary is for that platform's baseline CPU.
-public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err {
-    return compile(src, out, Build.hostArch(), Build.hostOs(), Build.hostAbi(), debug)
 }

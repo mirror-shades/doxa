@@ -58,7 +58,6 @@ const Limits = struct {
     pending_bytes: usize = 64 * 1024 * 1024,
     connections: usize = 256,
 
-    handshake_ms: i64 = 10_000,
     head_ms: i64 = 10_000,
     read_ms: i64 = 30_000,
     write_ms: i64 = 30_000,
@@ -76,7 +75,6 @@ pub const LimitKey = enum(i64) {
     inbox_messages,
     pending_bytes,
     connections,
-    handshake_ms,
     head_ms,
     read_ms,
     write_ms,
@@ -99,9 +97,6 @@ const CloseReason = enum(u8) {
     slow_consumer,
     too_large,
     protocol_error,
-    handshake_failed,
-    connect_failed,
-    tls_error,
 };
 
 // ---------------------------------------------------------------------------
@@ -231,7 +226,7 @@ const Stop = enum(u8) { none, kill, read_deadline, write_deadline };
 const Task = enum { reader, writer };
 
 /// Which wait a read deadline is guarding, so expiry maps to the right reason.
-const ReadWait = enum(u8) { idle, head, progress, handler, handshake, linger };
+const ReadWait = enum(u8) { idle, head, progress, handler, linger };
 
 const Phase = enum { reading, awaiting_reply, writing };
 
@@ -418,7 +413,6 @@ const Conn = struct {
             .head => conn.limits.head_ms,
             .progress => conn.limits.read_ms,
             .handler => conn.limits.handler_ms,
-            .handshake => conn.limits.handshake_ms,
             .linger => conn.limits.linger_ms,
         };
         conn.read_wait.store(wait, .release);
@@ -454,7 +448,6 @@ const Conn = struct {
                 .idle => .idle_timeout,
                 .head, .progress, .linger => .read_timeout,
                 .handler => .handler_timeout,
-                .handshake => .handshake_failed,
             },
         };
     }
@@ -1364,7 +1357,6 @@ pub fn setLimit(which: LimitKey, value: i64) error{Overflow}!void {
         .inbox_messages => limits.inbox_messages = @max(size, 1),
         .pending_bytes => limits.pending_bytes = size,
         .connections => limits.connections = @max(size, 1),
-        .handshake_ms => limits.handshake_ms = value,
         .head_ms => limits.head_ms = value,
         .read_ms => limits.read_ms = value,
         .write_ms => limits.write_ms = value,
@@ -1419,7 +1411,7 @@ pub fn listen(port: i64) !i64 {
     return listener.handle;
 }
 
-pub fn localAddr(handle: i64) error{InvalidHandle}!i64 {
+pub fn localPort(handle: i64) error{InvalidHandle}!i64 {
     if (Engine.started) {
         const io = engineIo();
         Engine.mutex.lockUncancelable(io);
@@ -2132,7 +2124,8 @@ pub fn performRequest(method: []const u8, url: []const u8, headers: []const u8, 
     return .{ .status = job.status, .head = Client.head, .body = Client.body };
 }
 
-fn filenameFromUrl(url: []const u8) []const u8 {
+/// The file name `url` ends in, for `download`.
+pub fn filenameFromUrl(url: []const u8) []const u8 {
     const without_query = url[0 .. std.mem.indexOfScalar(u8, url, '?') orelse url.len];
     const without_fragment = without_query[0 .. std.mem.indexOfScalar(u8, without_query, '#') orelse without_query.len];
     const trimmed = std.mem.trimEnd(u8, without_fragment, "/");
@@ -2143,23 +2136,18 @@ fn filenameFromUrl(url: []const u8) []const u8 {
 /// Streams `url`'s body into `destination` and returns the response status:
 /// a non-2xx status is the server's answer, not a failure, and its body is
 /// written like any other.
-pub fn downloadUrl(url: []const u8, destination: []const u8) !i64 {
+pub fn downloadUrl(url: []const u8, destination: []const u8, headers: []const u8, body: []const u8, timeout_ms: i64, max_redirects: i64) !i64 {
     var job: Job = .{
         .method = "GET",
         .url = url,
-        .headers = "",
-        .body = "",
-        .max_redirects = 3,
+        .headers = headers,
+        .body = body,
+        .max_redirects = std.math.cast(u16, max_redirects) orelse return error.Overflow,
         .destination = destination,
     };
-    try performJob(&job, 30_000);
+    try performJob(&job, timeout_ms);
     defer job.discard();
     return job.status;
-}
-
-/// `downloadUrl` into the file `url` names, in the working directory.
-pub fn download(url: []const u8) !i64 {
-    return downloadUrl(url, filenameFromUrl(url));
 }
 
 // ---------------------------------------------------------------------------

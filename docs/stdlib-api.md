@@ -656,25 +656,6 @@ public function isDir(path :: string) returns tetra {
 
 </details>
 
-### `renameDir`
-
-```doxa
-public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err
-```
-
-`rename`, for a directory.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function renameDir(old_folder :: string, new_folder :: string) returns nothing | error.Err {
-    return File.rename(old_folder, new_folder)
-}
-```
-
-</details>
-
 ### `rename`
 
 ```doxa
@@ -834,19 +815,23 @@ public function touch(path :: string) returns nothing | error.Err {
 ### `downloadUrl`
 
 ```doxa
-public function downloadUrl(url :: string, destination :: string) returns int | error.Err
+public function downloadUrl(url :: string, destination :: string, req :: Request) returns int | error.Err
 ```
 
 Stream `url`'s body into the file `destination` and return the response
 status. A non-2xx status is the server's answer, not a failure: its body is
-written like any other.
+written like any other. `req.timeout_ms` bounds the whole download, so a large
+file needs more than `Request.new`'s 30 seconds, or 0 for no limit.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function downloadUrl(url :: string, destination :: string) returns int | error.Err {
-    return HTTP.downloadUrl(url, destination)
+public function downloadUrl(url :: string, destination :: string, req :: Request) returns int | error.Err {
+    const lines is headerLines(req.headers) as string else {
+        return lines
+    }
+    return HTTP.downloadUrl(url, destination, lines, req.body, req.timeout_ms, req.max_redirects)
 }
 ```
 
@@ -855,7 +840,7 @@ public function downloadUrl(url :: string, destination :: string) returns int | 
 ### `download`
 
 ```doxa
-public function download(url :: string) returns int | error.Err
+public function download(url :: string, req :: Request) returns int | error.Err
 ```
 
 `downloadUrl` into the file `url` names, in the working directory.
@@ -864,8 +849,8 @@ public function download(url :: string) returns int | error.Err
 <summary>Source</summary>
 
 ```doxa
-public function download(url :: string) returns int | error.Err {
-    return HTTP.download(url)
+public function download(url :: string, req :: Request) returns int | error.Err {
+    return downloadUrl(url, HTTP.filenameFromUrl(url), req)
 }
 ```
 
@@ -891,15 +876,10 @@ public struct Response {
     ## Perform one request. The error arm means no response arrived; a non-2xx
        status is still a `Response`. ##
     public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
-        var header_blob is ""
-        for i while i < @length(req.headers) do i += 1 {
-            # A line ending would make one entry several headers.
-            if @find(req.headers[i], "\u{d}") >= 0 or @find(req.headers[i], "\u{a}") >= 0 then {
-                return error.Err.new(error.Kind.InvalidInput, "HttpHeadersInvalid")
-            }
-            header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
+        const lines is headerLines(req.headers) as string else {
+            return lines
         }
-        return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)
+        return HTTP.performRequest(verb, url, lines, req.body, req.timeout_ms, req.max_redirects)
     }
 
     ## The status, such as 200 or 404. ##
@@ -952,15 +932,10 @@ status is still a `Response`.
 
 ```doxa
 public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
-        var header_blob is ""
-        for i while i < @length(req.headers) do i += 1 {
-            # A line ending would make one entry several headers.
-            if @find(req.headers[i], "\u{d}") >= 0 or @find(req.headers[i], "\u{a}") >= 0 then {
-                return error.Err.new(error.Kind.InvalidInput, "HttpHeadersInvalid")
-            }
-            header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
+        const lines is headerLines(req.headers) as string else {
+            return lines
         }
-        return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)
+        return HTTP.performRequest(verb, url, lines, req.body, req.timeout_ms, req.max_redirects)
     }
 ```
 
@@ -1061,7 +1036,7 @@ public function listen(port :: int) returns int | error.Err
 ```
 
 Start a server on `port` of this machine's loopback address and return the
-listener's handle. Port 0 takes a free one, which `localAddr` returns. A port
+listener's handle. Port 0 takes a free one, which `localPort` returns. A port
 outside 0 to 65535 is `InvalidInput`, `InvalidPort`.
 
 <details>
@@ -1075,10 +1050,10 @@ public function listen(port :: int) returns int | error.Err {
 
 </details>
 
-### `localAddr`
+### `localPort`
 
 ```doxa
-public function localAddr(handle :: int) returns int | error.Err
+public function localPort(handle :: int) returns int | error.Err
 ```
 
 The port a listener is on. A handle that is not an open listener is
@@ -1088,8 +1063,8 @@ The port a listener is on. A handle that is not an open listener is
 <summary>Source</summary>
 
 ```doxa
-public function localAddr(handle :: int) returns int | error.Err {
-    return HTTP.localAddr(handle)
+public function localPort(handle :: int) returns int | error.Err {
+    return HTTP.localPort(handle)
 }
 ```
 
@@ -1144,9 +1119,12 @@ public struct ServerRequest {
         }
     }
 
-    ## The request's target as sent, with any query string. ##
+    ## The path the request is for, without any query string: what a `Router`
+       matches. `target` is the whole text as sent. ##
     public method path() returns string {
-        return this.target
+        const query is @find(this.target, "?")
+        if query < 0 then return this.target
+        return @slice(this.target, 0, query)
     }
 
     ## The whole body. ##
@@ -1210,14 +1188,17 @@ public function take(connection :: int) returns ServerRequest {
 public method path() returns string
 ```
 
-The request's target as sent, with any query string.
+The path the request is for, without any query string: what a `Router`
+matches. `target` is the whole text as sent.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
 public method path() returns string {
-        return this.target
+        const query is @find(this.target, "?")
+        if query < 0 then return this.target
+        return @slice(this.target, 0, query)
     }
 ```
 
@@ -1445,59 +1426,13 @@ public function wsSend(connection :: int, op :: WsOp, data :: string) returns no
 
 </details>
 
-### `wsNext`
-
-```doxa
-public function wsNext(connection :: int) returns int | error.Err
-```
-
-Take the connection's next message. Returns `1` when one is ready (read it
-with `wsMessage`), `0` when none is waiting (retry on the next `Readable`
-event), and `2` once the peer has closed. A message the peer broke (the
-protocol or a size limit) is `Other`, `ProtocolError`. Messages arrive
-whole: fragments are reassembled and text is validated before they are
-surfaced.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function wsNext(connection :: int) returns int | error.Err {
-    return HTTP.wsNext(connection)
-}
-```
-
-</details>
-
-### `wsMessage`
-
-```doxa
-public function wsMessage(connection :: int) returns Message
-```
-
-The message decoded by the last successful `wsNext`.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function wsMessage(connection :: int) returns Message {
-    return $Message {
-        op is wsOpFromCode(HTTP.wsMessageOp(connection)),
-        data is HTTP.wsMessageData(connection),
-    }
-}
-```
-
-</details>
-
 ### `wsPending`
 
 ```doxa
 public function wsPending(connection :: int) returns int
 ```
 
-How many messages are waiting for `wsNext`. The library stops reading from
+How many messages are waiting for `wsRead`. The library stops reading from
 a connection once `Limit.InboxMessages` are waiting, so this never grows
 past it.
 
@@ -1507,25 +1442,6 @@ past it.
 ```doxa
 public function wsPending(connection :: int) returns int {
     return HTTP.wsPending(connection)
-}
-```
-
-</details>
-
-### `wsBuffered`
-
-```doxa
-public function wsBuffered(connection :: int) returns tetra
-```
-
-Whether messages are waiting for `wsNext`.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function wsBuffered(connection :: int) returns tetra {
-    return HTTP.wsPending(connection) > 0
 }
 ```
 
@@ -1634,9 +1550,6 @@ public enum CloseReason {
     SlowConsumer,
     TooLarge,
     ProtocolError,
-    HandshakeFailed,
-    ConnectFailed,
-    TlsError,
 }
 ```
 
@@ -1681,7 +1594,6 @@ before the library stops reading from it.
 - `PendingBytes`: bytes waiting for the program across all connections
 before the library stops reading.
 - `Connections`: open connections; further ones wait to be accepted.
-- `HandshakeMs`: opening a client connection.
 - `HeadMs`: the rest of a request's headers once they have started.
 - `ReadMs`: a body or message making no progress.
 - `WriteMs`: a send making no progress.
@@ -1703,7 +1615,6 @@ public enum Limit {
     InboxMessages,
     PendingBytes,
     Connections,
-    HandshakeMs,
     HeadMs,
     ReadMs,
     WriteMs,
@@ -1984,20 +1895,24 @@ public method find(verb :: string, path :: string) returns Route | nothing {
 ### `respond`
 
 ```doxa
-public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | error.Err
+public function respond(connection :: int, status :: int, headers :: string[], body :: string) returns nothing | error.Err
 ```
 
 Answer the pending request. With no request waiting, or one already
 answered, the call is `Other`, `NotOpenForWriting`; a status that is not
-three digits, or a header line that could break framing, is
-`InvalidInput`, `HttpHeadersInvalid`.
+three digits, or a header that could break framing, is `InvalidInput`,
+`HttpHeadersInvalid`. Each header is a `"Name: value"` string, as in
+`Request`; `Content-Length` and `Connection` are the library's to send.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | error.Err {
-    return HTTP.respond(connection, status, headers, body)
+public function respond(connection :: int, status :: int, headers :: string[], body :: string) returns nothing | error.Err {
+    const lines is headerLines(headers) as string else {
+        return lines
+    }
+    return HTTP.respond(connection, status, lines, body)
 }
 ```
 
@@ -2125,7 +2040,7 @@ public function getWithTimeout(url :: string, timeout_ms :: int) returns Respons
 ### `post`
 
 ```doxa
-public function post(url :: string, ^req :: Request) returns Response | error.Err
+public function post(url :: string, req :: Request) returns Response | error.Err
 ```
 
 POST `req` to `url`.
@@ -2134,7 +2049,7 @@ POST `req` to `url`.
 <summary>Source</summary>
 
 ```doxa
-public function post(url :: string, ^req :: Request) returns Response | error.Err {
+public function post(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("POST", url, req)
 }
 ```
@@ -2144,7 +2059,7 @@ public function post(url :: string, ^req :: Request) returns Response | error.Er
 ### `put`
 
 ```doxa
-public function put(url :: string, ^req :: Request) returns Response | error.Err
+public function put(url :: string, req :: Request) returns Response | error.Err
 ```
 
 PUT `req` to `url`.
@@ -2153,7 +2068,7 @@ PUT `req` to `url`.
 <summary>Source</summary>
 
 ```doxa
-public function put(url :: string, ^req :: Request) returns Response | error.Err {
+public function put(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("PUT", url, req)
 }
 ```
@@ -2163,7 +2078,7 @@ public function put(url :: string, ^req :: Request) returns Response | error.Err
 ### `delete`
 
 ```doxa
-public function delete(url :: string, ^req :: Request) returns Response | error.Err
+public function delete(url :: string, req :: Request) returns Response | error.Err
 ```
 
 Send `req` to `url` as a DELETE.
@@ -2172,7 +2087,7 @@ Send `req` to `url` as a DELETE.
 <summary>Source</summary>
 
 ```doxa
-public function delete(url :: string, ^req :: Request) returns Response | error.Err {
+public function delete(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("DELETE", url, req)
 }
 ```
@@ -2182,7 +2097,7 @@ public function delete(url :: string, ^req :: Request) returns Response | error.
 ### `head`
 
 ```doxa
-public function head(url :: string, ^req :: Request) returns Response | error.Err
+public function head(url :: string, req :: Request) returns Response | error.Err
 ```
 
 Send `req` to `url` as a HEAD, whose response has headers and no body.
@@ -2191,7 +2106,7 @@ Send `req` to `url` as a HEAD, whose response has headers and no body.
 <summary>Source</summary>
 
 ```doxa
-public function head(url :: string, ^req :: Request) returns Response | error.Err {
+public function head(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("HEAD", url, req)
 }
 ```
@@ -2242,7 +2157,7 @@ public function wsAccept(connection :: int) returns tetra {
     if status != 1 then return false
     const upgraded is upgradeWebSocket(connection)
     upgraded as error.Err then {} else return true
-    respond(connection, 426, "Upgrade: websocket\u{d}\u{a}Sec-WebSocket-Version: 13", "")
+    respond(connection, 426, ["Upgrade: websocket", "Sec-WebSocket-Version: 13"], "")
     return false
 }
 ```
@@ -2255,39 +2170,27 @@ public function wsAccept(connection :: int) returns tetra {
 public function wsRead(connection :: int) returns Message | nothing | error.Err
 ```
 
-The next complete message, `nothing` when none is buffered yet or the peer
-closed, or an error on a protocol/transport failure. Fragmented messages are
-reassembled before they are surfaced.
+The next complete message, or `nothing` when none is waiting: try again after
+the next `Readable` event. Once the peer has closed and every message is read,
+or after a `Close` message, it is `Closed`. A message the peer broke (the
+protocol or a size limit) is `Other`, `ProtocolError`. Messages arrive whole:
+fragments are reassembled and text is validated first.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
 public function wsRead(connection :: int) returns Message | nothing | error.Err {
-    const status is wsNext(connection) as int else {
+    # 0 is none waiting, 1 a message, 2 the end of the connection.
+    const status is HTTP.wsNext(connection) as int else {
         return status
     }
-    if status == 1 then return wsMessage(connection)
-    return nothing
-}
-```
-
-</details>
-
-### `wsWrite`
-
-```doxa
-public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err
-```
-
-Send one frame with an explicit opcode.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err {
-    return wsSend(connection, op, data)
+    if status == 0 then return nothing
+    if status == 2 then return error.Err.new(error.Kind.Closed, "Closed")
+    return $Message {
+        op is wsOpFromCode(HTTP.wsMessageOp(connection)),
+        data is HTTP.wsMessageData(connection),
+    }
 }
 ```
 
@@ -2616,10 +2519,10 @@ public function unix() returns int {
 
 </details>
 
-### `tick`
+### `unixNs`
 
 ```doxa
-public function tick() returns int
+public function unixNs() returns int
 ```
 
 Nanoseconds since the Unix epoch, by the wall clock. The clock can be set back:
@@ -2629,8 +2532,8 @@ measure elapsed time with `monotonic`.
 <summary>Source</summary>
 
 ```doxa
-public function tick() returns int {
-    return Time.tickNs();
+public function unixNs() returns int {
+    return Time.unixNanos();
 }
 ```
 
@@ -5113,11 +5016,10 @@ public function run(c :: Context) returns process.Term | error.Err {
 public function execute(c :: Context)
 ```
 
-Drive the compiler over every artifact and propagate the outcome through the
-process exit code: a successful build exits 0, a failed compile exits with
-the compiler's status, and a compiler that could not run, or ended by a
-signal, prints why to stderr and exits 1. `execute` is the terminal statement
-of a build script; it never returns.
+Drive the compiler over every artifact and end the script when that fails: a
+failed compile exits with the compiler's status, and a compiler that could not
+run, or ended by a signal, prints why to stderr and exits 1. After a
+successful build it returns, so a script can go on to use what it built.
 
 <details>
 <summary>Source</summary>
@@ -5135,50 +5037,6 @@ public function execute(c :: Context) {
     # The compiler's own diagnostics already describe a failing artifact.
     @print("build exit code: {outcome.code}\n")
     if outcome.code != 0 then @exit(outcome.code)
-}
-```
-
-</details>
-
-### `compile`
-
-```doxa
-public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | error.Err
-```
-
-Low-level single-file compile, retained for direct use and the build test
-harness. `debug` forces the debug optimization mode.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function compile(src :: string, out :: string, arch :: string, os :: string, abi :: string, debug :: tetra) returns process.Term | error.Err {
-    var c is Context.new(Target.cross(arch, os, abi))
-    c.debug is debug
-    c.optimization is Optimization.Speed
-    c.addArtifact(Executable.new(src, src, out))
-    return run(c)
-}
-```
-
-</details>
-
-### `compileHost`
-
-```doxa
-public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err
-```
-
-`compile` for the host's architecture, OS and ABI. It is still a cross target,
-so the binary is for that platform's baseline CPU.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function compileHost(src :: string, out :: string, debug :: tetra) returns process.Term | error.Err {
-    return compile(src, out, Build.hostArch(), Build.hostOs(), Build.hostAbi(), debug)
 }
 ```
 
@@ -5306,42 +5164,40 @@ public group StdError {
 ### `push`
 
 ```doxa
-public function push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra)
+public function push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns nothing | error.Method
 ```
 
-The collection families that do not return the collection's own type collapse
-to one union-typed entry point. The element type is checked at run time: a
-value that does not match the collection's element type panics rather than
-silently doing nothing.
+Add `value` to the end. A value that is not the collection's element type is
+`Unexpected`, and changes nothing.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) {
+public function push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns nothing | error.Method {
     match collection {
         string then {
-            const element is value as string else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as string else { return error.Method.Unexpected }
             @push(collection, element)
         }
         int[] then {
-            const element is value as int else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as int else { return error.Method.Unexpected }
             @push(collection, element)
         }
         float[] then {
-            const element is value as float else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as float else { return error.Method.Unexpected }
             @push(collection, element)
         }
         byte[] then {
-            const element is value as byte else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as byte else { return error.Method.Unexpected }
             @push(collection, element)
         }
         tetra[] then {
-            const element is value as tetra else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as tetra else { return error.Method.Unexpected }
             @push(collection, element)
         }
         string[] then {
-            const element is value as string else { @panic("methods.push: value type does not match the collection element type") }
+            const element is value as string else { return error.Method.Unexpected }
             @push(collection, element)
         }
     }
@@ -6097,10 +5953,11 @@ public struct Node {
         return JSON.nodeIntValue(this.handle)
     }
 
-    # The number this node holds, or `nothing` unless its kind is `Number`: an
-    # `Integer` is read with `intValue`. A number too large for a `float` is
-    # infinity.
+    # The number this node holds, or `nothing` unless its kind is `Number` or
+    # `Integer`: JSON does not tell 5.0 from 5. A number too large for a `float`
+    # is infinity, and an integer past 2^53 the nearest `float`.
     public method floatValue() returns float | nothing {
+        if this.holds(Kind.Integer) then return @float(JSON.nodeIntValue(this.handle))
         if not this.holds(Kind.Number) then return nothing
         return JSON.nodeFloatValue(this.handle)
     }
@@ -6299,15 +6156,16 @@ public method intValue() returns int | nothing {
 public method floatValue() returns float | nothing
 ```
 
-The number this node holds, or `nothing` unless its kind is `Number`: an
-`Integer` is read with `intValue`. A number too large for a `float` is
-infinity.
+The number this node holds, or `nothing` unless its kind is `Number` or
+`Integer`: JSON does not tell 5.0 from 5. A number too large for a `float`
+is infinity, and an integer past 2^53 the nearest `float`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
 public method floatValue() returns float | nothing {
+        if this.holds(Kind.Integer) then return @float(JSON.nodeIntValue(this.handle))
         if not this.holds(Kind.Number) then return nothing
         return JSON.nodeFloatValue(this.handle)
     }

@@ -15,7 +15,7 @@ entry function main() {
 
     # 2026-01-01, in each clock's unit.
     const seconds is time.unix()
-    @print("unix: {seconds > 1767225600} {time.unixMs() >= seconds * 1000} {time.tick() >= seconds * 1000000000}\n")
+    @print("unix: {seconds > 1767225600} {time.unixMs() >= seconds * 1000} {time.unixNs() >= seconds * 1000000000}\n")
 
     var inside is true
     var changes is false

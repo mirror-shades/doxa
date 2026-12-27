@@ -6,23 +6,23 @@ module error from "std//error.doxa"
    become visible only after the first call into it, so `Message`, `WsOp`, and
    `ServerRequest` resolve in the functions that follow. ##
 const codec_listener is std.http.listen(0) as int else 0
-const codec_port is std.http.localAddr(codec_listener) as int else 0
+const codec_port is std.http.localPort(codec_listener) as int else 0
 const oversize_listener is std.http.listen(0) as int else 0
-const oversize_port is std.http.localAddr(oversize_listener) as int else 0
+const oversize_port is std.http.localPort(oversize_listener) as int else 0
 const large_listener is std.http.listen(0) as int else 0
-const large_port is std.http.localAddr(large_listener) as int else 0
+const large_port is std.http.localPort(large_listener) as int else 0
 const fragseq_listener is std.http.listen(0) as int else 0
-const fragseq_port is std.http.localAddr(fragseq_listener) as int else 0
+const fragseq_port is std.http.localPort(fragseq_listener) as int else 0
 const malformed_listener is std.http.listen(0) as int else 0
-const malformed_port is std.http.localAddr(malformed_listener) as int else 0
+const malformed_port is std.http.localPort(malformed_listener) as int else 0
 const partial_listener is std.http.listen(0) as int else 0
-const partial_port is std.http.localAddr(partial_listener) as int else 0
+const partial_port is std.http.localPort(partial_listener) as int else 0
 const sugar_listener is std.http.listen(0) as int else 0
-const sugar_port is std.http.localAddr(sugar_listener) as int else 0
+const sugar_port is std.http.localPort(sugar_listener) as int else 0
 const plain_listener is std.http.listen(0) as int else 0
-const plain_port is std.http.localAddr(plain_listener) as int else 0
+const plain_port is std.http.localPort(plain_listener) as int else 0
 const burst_listener is std.http.listen(0) as int else 0
-const burst_port is std.http.localAddr(burst_listener) as int else 0
+const burst_port is std.http.localPort(burst_listener) as int else 0
 
 zig WsFixture {
     const std = @import("std");
@@ -514,8 +514,8 @@ function wsRespond(connection :: int, message :: Message) returns tetra {
 
 ## Drive the multiplexed poll loop until the peer closes, a protocol error
    fails the connection, or the guard trips. Decoding is non-blocking: `poll`
-   buffers whatever arrived, `readRequest`/`wsNext` consume complete units and
-   return 0 when more bytes are needed, so a partial frame never stalls the loop. ##
+   buffers whatever arrived, `readRequest`/`wsRead` consume complete units and
+   say when more bytes are needed, so a partial frame never stalls the loop. ##
 function serve(listener :: int) returns int {
     var served is 0
     var done is false
@@ -539,11 +539,11 @@ function serve(listener :: int) returns int {
                 if std.http.isWebSocket(event.handle) then {
                     var reading is true
                     while reading and not done {
-                        # 1 = message, 0 = need more bytes, 2 = peer closed,
-                        # anything else is an error.
-                        const ws is std.http.wsNext(event.handle) as int else -1
-                        if ws == 1 then {
-                            const message is std.http.wsMessage(event.handle)
+                        # A message, nothing until more bytes come, or an
+                        # error, which the peer closing is as well.
+                        const ws is std.http.wsRead(event.handle)
+                        ws as Message then {
+                            const message is ws
                             const stop is wsRespond(event.handle, message)
                             served += 1
                             if stop then {
@@ -551,12 +551,12 @@ function serve(listener :: int) returns int {
                                 done is true
                                 reading is false
                             }
-                        } else if ws == 0 then {
-                            reading is false
                         } else {
-                            std.http.close(event.handle)
                             reading is false
-                            done is true
+                            ws as error.Err then {
+                                std.http.close(event.handle)
+                                done is true
+                            } else {}
                         }
                     }
                 }
@@ -589,20 +589,18 @@ function servePair(listener :: int, total :: int) returns int {
                 if std.http.isWebSocket(event.handle) then {
                     var reading is true
                     while reading {
-                        const ws is std.http.wsNext(event.handle) as int else -1
-                        if ws == 1 then {
-                            const message is std.http.wsMessage(event.handle)
+                        const ws is std.http.wsRead(event.handle)
+                        ws as Message then {
+                            const message is ws
                             const stop is wsRespond(event.handle, message)
                             served += 1
                             if stop then {
                                 std.http.close(event.handle)
                                 reading is false
                             }
-                        } else if ws == 0 then {
-                            reading is false
                         } else {
-                            std.http.close(event.handle)
                             reading is false
+                            ws as error.Err then std.http.close(event.handle) else {}
                         }
                     }
                 }
@@ -613,7 +611,7 @@ function servePair(listener :: int, total :: int) returns int {
 }
 
 ## The same echo server written with the Go-flavoured `wsAccept`/`wsRead`/
-   `wsWrite`/`wsClose` sugar instead of the primitives. ##
+   `wsSend`/`wsClose` sugar instead of the primitives. ##
 function serveSugar(listener :: int) returns int {
     var served is 0
     var done is false
@@ -632,7 +630,7 @@ function serveSugar(listener :: int) returns int {
                         m as Message then {
                             const message is m
                             if message.op == std.http.WsOp.Text or message.op == std.http.WsOp.Binary then {
-                                std.http.wsWrite(event.handle, message.op, message.data)
+                                std.http.wsSend(event.handle, message.op, message.data)
                                 served += 1
                             } else if message.op == std.http.WsOp.Ping then {
                                 std.http.wsPong(event.handle, message.data)
@@ -695,7 +693,7 @@ function serveBurst(listener :: int) returns int {
                             done is true
                             reading is false
                         } else {
-                            std.http.wsWrite(event.handle, message.op, message.data)
+                            std.http.wsSend(event.handle, message.op, message.data)
                         }
                     } else {
                         reading is false

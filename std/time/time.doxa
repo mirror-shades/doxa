@@ -9,7 +9,7 @@ zig Time {
         return std.Io.Timestamp.now(io(), .real).toSeconds();
     }
 
-    pub fn tickNs() i64 {
+    pub fn unixNanos() i64 {
         return @intCast(std.Io.Timestamp.now(io(), .real).toNanoseconds());
     }
 
@@ -41,8 +41,8 @@ public function unix() returns int {
 
 # Nanoseconds since the Unix epoch, by the wall clock. The clock can be set back:
 # measure elapsed time with `monotonic`.
-public function tick() returns int {
-    return Time.tickNs();
+public function unixNs() returns int {
+    return Time.unixNanos();
 }
 
 # Nanoseconds on a clock that never goes back, for measuring elapsed time. Only

@@ -16,7 +16,7 @@ if listener == 0 then {
 }
 
 while listener != 0 {
-    const events is std.http.poll(listener, 1000)
+    const events is std.http.poll(listener, 1000) as std.http.Event[] else @panic("the listener closed")
     for i while i < @length(events) do i += 1 {
         const event is events[i]
         if event.kind == std.http.EventKind.Closed then {
@@ -31,11 +31,11 @@ while listener != 0 {
                 var reading is true
                 while reading {
                     const m is std.http.wsRead(event.handle)
-                    m as Message then {
+                    m as std.http.Message then {
                         const message is m
                         if message.op == std.http.WsOp.Text or message.op == std.http.WsOp.Binary then {
                             @print("echo: {message.data}\n")
-                            std.http.wsWrite(event.handle, message.op, message.data)
+                            std.http.wsSend(event.handle, message.op, message.data)
                         } else if message.op == std.http.WsOp.Ping then {
                             std.http.wsPong(event.handle, message.data)
                         } else if message.op == std.http.WsOp.Close then {

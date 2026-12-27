@@ -22,12 +22,12 @@ zig HTTP {
         return .{ .status_code = response.status, .raw_headers = response.head, .body_text = response.body };
     }
 
-    pub fn downloadUrl(url: []const u8, destination: []const u8) @"DoxaError_error.Err"!i64 {
-        return engine.downloadUrl(url, destination);
+    pub fn downloadUrl(url: []const u8, destination: []const u8, headers: []const u8, body: []const u8, timeout_ms: i64, max_redirects: i64) @"DoxaError_error.Err"!i64 {
+        return engine.downloadUrl(url, destination, headers, body, timeout_ms, max_redirects);
     }
 
-    pub fn download(url: []const u8) @"DoxaError_error.Err"!i64 {
-        return engine.download(url);
+    pub fn filenameFromUrl(url: []const u8) []const u8 {
+        return engine.filenameFromUrl(url);
     }
 
     pub fn headerCount(raw_headers: []const u8) i64 {
@@ -46,8 +46,8 @@ zig HTTP {
         return engine.listen(port);
     }
 
-    pub fn localAddr(handle: i64) @"DoxaError_error.Err"!i64 {
-        return engine.localAddr(handle);
+    pub fn localPort(handle: i64) @"DoxaError_error.Err"!i64 {
+        return engine.localPort(handle);
     }
 
     pub fn accept(listener: i64) @"DoxaError_error.Err"!i64 {
@@ -132,16 +132,33 @@ zig HTTP {
     }
 }
 
+# The engine takes headers as one text of lines. A line ending inside an entry
+# would make it several headers, so none may hold one.
+function headerLines(headers :: string[]) returns string | error.Err {
+    var lines is ""
+    each header in headers {
+        if @find(header, "\u{d}") >= 0 or @find(header, "\u{a}") >= 0 then {
+            return error.Err.new(error.Kind.InvalidInput, "HttpHeadersInvalid")
+        }
+        lines is lines + header + "\u{d}\u{a}"
+    }
+    return lines
+}
+
 ## Stream `url`'s body into the file `destination` and return the response
    status. A non-2xx status is the server's answer, not a failure: its body is
-   written like any other. ##
-public function downloadUrl(url :: string, destination :: string) returns int | error.Err {
-    return HTTP.downloadUrl(url, destination)
+   written like any other. `req.timeout_ms` bounds the whole download, so a large
+   file needs more than `Request.new`'s 30 seconds, or 0 for no limit. ##
+public function downloadUrl(url :: string, destination :: string, req :: Request) returns int | error.Err {
+    const lines is headerLines(req.headers) as string else {
+        return lines
+    }
+    return HTTP.downloadUrl(url, destination, lines, req.body, req.timeout_ms, req.max_redirects)
 }
 
 ## `downloadUrl` into the file `url` names, in the working directory. ##
-public function download(url :: string) returns int | error.Err {
-    return HTTP.download(url)
+public function download(url :: string, req :: Request) returns int | error.Err {
+    return downloadUrl(url, HTTP.filenameFromUrl(url), req)
 }
 
 ## A server's answer to a request. ##
@@ -153,15 +170,10 @@ public struct Response {
     ## Perform one request. The error arm means no response arrived; a non-2xx
        status is still a `Response`. ##
     public function send(verb :: string, url :: string, req :: Request) returns Response | error.Err {
-        var header_blob is ""
-        for i while i < @length(req.headers) do i += 1 {
-            # A line ending would make one entry several headers.
-            if @find(req.headers[i], "\u{d}") >= 0 or @find(req.headers[i], "\u{a}") >= 0 then {
-                return error.Err.new(error.Kind.InvalidInput, "HttpHeadersInvalid")
-            }
-            header_blob is header_blob + req.headers[i] + "\u{d}\u{a}"
+        const lines is headerLines(req.headers) as string else {
+            return lines
         }
-        return HTTP.performRequest(verb, url, header_blob, req.body, req.timeout_ms, req.max_redirects)
+        return HTTP.performRequest(verb, url, lines, req.body, req.timeout_ms, req.max_redirects)
     }
 
     ## The status, such as 200 or 404. ##
@@ -198,7 +210,7 @@ public struct Response {
 }
 
 ## Start a server on `port` of this machine's loopback address and return the
-   listener's handle. Port 0 takes a free one, which `localAddr` returns. A port
+   listener's handle. Port 0 takes a free one, which `localPort` returns. A port
    outside 0 to 65535 is `InvalidInput`, `InvalidPort`. ##
 public function listen(port :: int) returns int | error.Err {
     return HTTP.listen(port)
@@ -206,8 +218,8 @@ public function listen(port :: int) returns int | error.Err {
 
 ## The port a listener is on. A handle that is not an open listener is
    `InvalidInput`, `InvalidHandle`. ##
-public function localAddr(handle :: int) returns int | error.Err {
-    return HTTP.localAddr(handle)
+public function localPort(handle :: int) returns int | error.Err {
+    return HTTP.localPort(handle)
 }
 
 ## Wait, with no time limit, for the listener's next connection and return its
@@ -234,9 +246,12 @@ public struct ServerRequest {
         }
     }
 
-    ## The request's target as sent, with any query string. ##
+    ## The path the request is for, without any query string: what a `Router`
+       matches. `target` is the whole text as sent. ##
     public method path() returns string {
-        return this.target
+        const query is @find(this.target, "?")
+        if query < 0 then return this.target
+        return @slice(this.target, 0, query)
     }
 
     ## The whole body. ##
@@ -338,34 +353,11 @@ public function wsSend(connection :: int, op :: WsOp, data :: string) returns no
     return HTTP.wsSend(connection, wsOpCode(op), data)
 }
 
-## Take the connection's next message. Returns `1` when one is ready (read it
-   with `wsMessage`), `0` when none is waiting (retry on the next `Readable`
-   event), and `2` once the peer has closed. A message the peer broke (the
-   protocol or a size limit) is `Other`, `ProtocolError`. Messages arrive
-   whole: fragments are reassembled and text is validated before they are
-   surfaced. ##
-public function wsNext(connection :: int) returns int | error.Err {
-    return HTTP.wsNext(connection)
-}
-
-## The message decoded by the last successful `wsNext`. ##
-public function wsMessage(connection :: int) returns Message {
-    return $Message {
-        op is wsOpFromCode(HTTP.wsMessageOp(connection)),
-        data is HTTP.wsMessageData(connection),
-    }
-}
-
-## How many messages are waiting for `wsNext`. The library stops reading from
+## How many messages are waiting for `wsRead`. The library stops reading from
    a connection once `Limit.InboxMessages` are waiting, so this never grows
    past it. ##
 public function wsPending(connection :: int) returns int {
     return HTTP.wsPending(connection)
-}
-
-## Whether messages are waiting for `wsNext`. ##
-public function wsBuffered(connection :: int) returns tetra {
-    return HTTP.wsPending(connection) > 0
 }
 
 ## Why a `poll` event fired. `Accepted` is a fresh connection. `Readable` is a
@@ -424,9 +416,6 @@ public enum CloseReason {
     SlowConsumer,
     TooLarge,
     ProtocolError,
-    HandshakeFailed,
-    ConnectFailed,
-    TlsError,
 }
 
 function closeReasonFromCode(code :: int) returns CloseReason {
@@ -441,9 +430,6 @@ function closeReasonFromCode(code :: int) returns CloseReason {
         8 then CloseReason.SlowConsumer,
         9 then CloseReason.TooLarge,
         10 then CloseReason.ProtocolError,
-        11 then CloseReason.HandshakeFailed,
-        12 then CloseReason.ConnectFailed,
-        13 then CloseReason.TlsError,
         else CloseReason.LocalClose,
     }
 }
@@ -467,7 +453,6 @@ public function closeReason(connection :: int) returns CloseReason {
    - `PendingBytes`: bytes waiting for the program across all connections
      before the library stops reading.
    - `Connections`: open connections; further ones wait to be accepted.
-   - `HandshakeMs`: opening a client connection.
    - `HeadMs`: the rest of a request's headers once they have started.
    - `ReadMs`: a body or message making no progress.
    - `WriteMs`: a send making no progress.
@@ -484,7 +469,6 @@ public enum Limit {
     InboxMessages,
     PendingBytes,
     Connections,
-    HandshakeMs,
     HeadMs,
     ReadMs,
     WriteMs,
@@ -583,10 +567,14 @@ public struct Router {
 
 ## Answer the pending request. With no request waiting, or one already
    answered, the call is `Other`, `NotOpenForWriting`; a status that is not
-   three digits, or a header line that could break framing, is
-   `InvalidInput`, `HttpHeadersInvalid`. ##
-public function respond(connection :: int, status :: int, headers :: string, body :: string) returns nothing | error.Err {
-    return HTTP.respond(connection, status, headers, body)
+   three digits, or a header that could break framing, is `InvalidInput`,
+   `HttpHeadersInvalid`. Each header is a `"Name: value"` string, as in
+   `Request`; `Content-Length` and `Connection` are the library's to send. ##
+public function respond(connection :: int, status :: int, headers :: string[], body :: string) returns nothing | error.Err {
+    const lines is headerLines(headers) as string else {
+        return lines
+    }
+    return HTTP.respond(connection, status, lines, body)
 }
 
 ## Close a connection, or a listener and every connection it accepted. An unknown
@@ -629,22 +617,22 @@ public function getWithTimeout(url :: string, timeout_ms :: int) returns Respons
 }
 
 ## POST `req` to `url`. ##
-public function post(url :: string, ^req :: Request) returns Response | error.Err {
+public function post(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("POST", url, req)
 }
 
 ## PUT `req` to `url`. ##
-public function put(url :: string, ^req :: Request) returns Response | error.Err {
+public function put(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("PUT", url, req)
 }
 
 ## Send `req` to `url` as a DELETE. ##
-public function delete(url :: string, ^req :: Request) returns Response | error.Err {
+public function delete(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("DELETE", url, req)
 }
 
 ## Send `req` to `url` as a HEAD, whose response has headers and no body. ##
-public function head(url :: string, ^req :: Request) returns Response | error.Err {
+public function head(url :: string, req :: Request) returns Response | error.Err {
     return Response.send("HEAD", url, req)
 }
 
@@ -658,10 +646,9 @@ public function getText(url :: string) returns string | error.Err {
 ## --- Go-flavoured WebSocket sugar over the `ws*` primitives above ---
    These fold the handshake and status/message boilerplate; the primitives stay
    public for full control. Decoding is non-blocking, so `wsRead` returns
-   `nothing` when no complete message is buffered: call it once per readable
-   event (or after `wsAccept`) and stop on `nothing`, then wait for the next
-   event. A peer close arrives as a `Closed` poll event or a `Close` message, so
-   `nothing` alone does not mean the connection is finished. ##
+   `nothing` when no complete message is buffered: read until then on each
+   readable event (or after `wsAccept`), and wait for the next event. A peer's
+   close is a `Close` message, or `Closed` when it sent none. ##
 
 ## Complete the handshake if `connection`'s buffered request is a WebSocket
    upgrade. Returns `true` once it is a WebSocket; while it is still `false`,
@@ -675,24 +662,26 @@ public function wsAccept(connection :: int) returns tetra {
     if status != 1 then return false
     const upgraded is upgradeWebSocket(connection)
     upgraded as error.Err then {} else return true
-    respond(connection, 426, "Upgrade: websocket\u{d}\u{a}Sec-WebSocket-Version: 13", "")
+    respond(connection, 426, ["Upgrade: websocket", "Sec-WebSocket-Version: 13"], "")
     return false
 }
 
-## The next complete message, `nothing` when none is buffered yet or the peer
-   closed, or an error on a protocol/transport failure. Fragmented messages are
-   reassembled before they are surfaced. ##
+## The next complete message, or `nothing` when none is waiting: try again after
+   the next `Readable` event. Once the peer has closed and every message is read,
+   or after a `Close` message, it is `Closed`. A message the peer broke (the
+   protocol or a size limit) is `Other`, `ProtocolError`. Messages arrive whole:
+   fragments are reassembled and text is validated first. ##
 public function wsRead(connection :: int) returns Message | nothing | error.Err {
-    const status is wsNext(connection) as int else {
+    # 0 is none waiting, 1 a message, 2 the end of the connection.
+    const status is HTTP.wsNext(connection) as int else {
         return status
     }
-    if status == 1 then return wsMessage(connection)
-    return nothing
-}
-
-## Send one frame with an explicit opcode. ##
-public function wsWrite(connection :: int, op :: WsOp, data :: string) returns nothing | error.Err {
-    return wsSend(connection, op, data)
+    if status == 0 then return nothing
+    if status == 2 then return error.Err.new(error.Kind.Closed, "Closed")
+    return $Message {
+        op is wsOpFromCode(HTTP.wsMessageOp(connection)),
+        data is HTTP.wsMessageData(connection),
+    }
 }
 
 ## Send a text message. `wsSend` says how it can fail. ##

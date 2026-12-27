@@ -20,4 +20,10 @@ entry function main() {
     @print("left open: {json.finish()}\n")
     json.writeInt(1)
     @print("next document: {json.finish()}\n")
+
+    # Not a refusal: JSON writes 5.0 as 5, which still reads as a float.
+    json.writeFloat(5.0)
+    const written is json.finish() as string else return
+    const five is json.Node.parse(written) as json.Node else return
+    @print("a whole float: {written} {five.kind()} {five.floatValue()} {five.intValue()}\n")
 }

@@ -115,12 +115,12 @@ function cCompile(src :: string, out :: string) returns string {
 
 # Runs one binary once, adding its wall and self-reported compute time.
 function sample(command :: string, ^wall :: int[], ^compute :: int[], ^checksum :: string) returns tetra {
-    const start is std.time.tick()
+    const start is std.time.unixNs()
     const run is std.process.execCapture(nativeCommand(command)) as std.process.Run else {
         std.io.println("Error executing command: {command}: {run}")
         return false
     }
-    const end is std.time.tick()
+    const end is std.time.unixNs()
     if not run.term.succeeded() then {
         std.io.println("Command ended {run.term.kind} {run.term.code}: {command}
 {run.stderr}")

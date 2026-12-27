@@ -69,9 +69,9 @@ result is a struct field, and an error is the returned union.
 ## Build
 
 `std.build` drives the compiler from a build script. `execute(c)` compiles
-every artifact in a `Context` and ends the script: it exits 0 when all compile,
-with the compiler's status when one fails, and with 1 (after printing why)
-when the compiler could not run or ended by a signal. `run(c)` does the same
+every artifact in a `Context` and returns when all compile. Otherwise it ends
+the script: with the compiler's status when one fails, and with 1 (after
+printing why) when the compiler could not run or ended by a signal. `run(c)` does the same
 work and returns the result instead, as `process.Term | error.Err`: how the
 first failing compile ended, or the last one. A cross target with no OS is
 `InvalidInput`, `MissingOperatingSystem`.
@@ -152,11 +152,12 @@ else {
   than `http` and `https`. A reply that is not HTTP is `Other`,
   `ProtocolError`.
 - `Request.new()` creates request settings with an empty `headers` array and
-  defaults of a 30-second response-read timeout and three followed redirects.
+  defaults of a 30-second limit on the whole exchange and three followed
+  redirects.
   Each header entry is a `"Name: value"` string. Set `body`, `timeout_ms`, or
   `max_redirects` on the request before calling
-  `Response.send(method, url, req)`. `post(url, ^req)`, `put(url, ^req)`,
-  `delete(url, ^req)`, and `head(url, ^req)` are thin method-specific wrappers
+  `Response.send(method, url, req)`. `post(url, req)`, `put(url, req)`,
+  `delete(url, req)`, and `head(url, req)` are thin method-specific wrappers
   over it.
 
   ```doxa
@@ -164,7 +165,7 @@ else {
   req.body is "hello"
   @push(req.headers, "Content-Type: text/plain")
   @push(req.headers, "X-Trace: demo")
-  const response is std.http.post("https://example.com/submit", ^req)
+  const response is std.http.post("https://example.com/submit", req)
   ```
 - `Response.statusCode()`, `body()`, `header(name)`, and `hasHeader(name)` are
   accessors. `header` returns every matching value in order and compares names
@@ -178,13 +179,14 @@ else {
   origin (scheme, host, or effective port). Other custom headers continue to
   the destination.
 - The server primitives bind only to loopback: `listen(port)` (use `0` for an
-  ephemeral port), `localAddr(listener)`, `accept(listener)`, `close(handle)`,
+  ephemeral port), `localPort(listener)`, `accept(listener)`, `close(handle)`,
   and the request/response pair `readRequest(connection)` /
   `ServerRequest.take(connection)` and
   `respond(connection, status, headers, body)`. `readRequest` is
   **non-blocking**: it returns `1` when a request is ready (read it with
   `ServerRequest.take`, a `ServerRequest` whose `.verb`, `.target`, and
-  `.body_text` hold the parsed fields, with `header(name)` / `hasHeader(name)`
+  `.body_text` hold the parsed fields, `path()` the target without its query
+  string, and `header(name)` / `hasHeader(name)`
   reading repeated request headers case-insensitively), `0` when none has
   arrived yet (retry on the next `Readable` event), and `-1` once the
   connection has ended; it returns `int | error.Err`, the error being
@@ -193,8 +195,9 @@ else {
   it (400, 413, 417, or 431) and reports the connection `Closed`. `respond` must
   follow a successfully parsed request (otherwise it is `Other`,
   `NotOpenForWriting`); its
-  `headers` argument is a CRLF-separated blob, and the library supplies
-  `Content-Length` and connection framing. A client that asks for
+  `headers` argument is an array of `"Name: value"` strings, as in `Request`,
+  and the library supplies `Content-Length` and connection framing. A header
+  with a line ending in it is `InvalidInput`, `HttpHeadersInvalid`. A client that asks for
   `Connection: close` gets it back, and `keepAlive(connection)` reports whether
   the request may reuse the connection. `accept(listener)` is the low-level
   primitive; a poll loop reads requests from `poll` events instead.
@@ -229,7 +232,7 @@ else {
               const status is std.http.readRequest(event.handle) as int else -1
               if status == 1 then {
                   const value is std.http.ServerRequest.take(event.handle)
-                  std.http.respond(event.handle, 200, "Content-Type: text/plain\r\n", "hello {value.target}")
+                  std.http.respond(event.handle, 200, ["Content-Type: text/plain"], "hello {value.target}")
               } else if status < 0 then {
                   std.http.close(event.handle)
               }
@@ -240,7 +243,8 @@ else {
 
 - `Router` matches request paths to integer route ids as data:
   `Router.new()`, `add(verb, pattern, id)`, and
-  `router.find(verb, path) → Route | nothing`. A pattern segment written
+  `router.find(verb, path) → Route | nothing`, where `path` is what
+  `ServerRequest.path()` returns. A pattern segment written
   `:name` captures the matching path segment, and `Route.param(name)` reads the
   capture. Matching is exact per segment and verb, so `/users/:id` matches
   `/users/42` with `param("id") == "42"`, but not `/users/42/posts` or a
@@ -252,38 +256,45 @@ else {
   router.add("GET", "/users/:id", 1)
 
   const matched is router.find("GET", "/users/42")
-  matched as Route then {
+  matched as std.http.Route then {
       const id is matched.param("id") as string else ""
       @print("user {id}\n")
   }
   ```
 
-- `download(url)` / `downloadUrl(url, destination)` use the same redirect,
-  timeout, and status handling as requests, but stream response bytes directly
+- `download(url, req)` / `downloadUrl(url, destination, req)` use the same
+  redirect, timeout, and status handling as requests, but stream response bytes directly
   to the destination file, and return the response status as `int | error.Err`.
   A non-2xx status is the server's answer, not a failure: its body is written
   like any other. A file that cannot be written fails with its own error, such
-  as `Other`, `NoSpaceLeft`.
-- WebSockets upgrade a connection after its handshake request has been read:
-  `isWebSocket(connection)` reports whether the handshake has completed, and
-  `upgradeWebSocket(connection)` completes the RFC 6455 handshake on a buffered
-  request that asked to switch protocols. `wsSend(connection, op, data)` sends
-  one frame; `wsNext(connection)` advances the decoder and returns `1` when a
-  message is ready (read it with `wsMessage`, whose `op` is `WsOp.Text`,
-  `Binary`, `Ping`, `Pong`, or `Close` and whose `data` is the payload), `0` when
-  none is waiting (retry on the next `Readable` event), `2` when the peer
-  closed, and fails as `Other`, `ProtocolError` on a protocol or size violation.
-  A frame sent to a connection that has ended is `Closed`; `wsClose` on one is
-  no failure. Fragmented
-  messages are reassembled before they are surfaced, and control frames are
-  surfaced rather than handled silently, so the caller owns ping/pong/close
-  policy. Frames are read in the background, so a partial frame from one peer
-  cannot stall other connections. A WebSocket with no incoming frame for
-  `Limit.IdleMs` (120 s by default) is closed as `CloseReason.IdleTimeout`;
-  until heartbeats land, a peer stays open by sending something, a ping
-  included, within it. A text message that is not valid UTF-8, a malformed close
-  frame, or a frame larger than 16 MiB fails the connection with the
-  corresponding Close code (`1007` / `1002` / `1009`).
+  as `Other`, `NoSpaceLeft`. `req.timeout_ms` covers the whole download: raise it
+  for a large file, or set 0 for no limit.
+- WebSockets upgrade a connection after its handshake request has been read.
+  `wsAccept` does both steps; `isWebSocket(connection)` reports whether the
+  handshake has completed, and `upgradeWebSocket(connection)` completes the RFC
+  6455 handshake on a request `readRequest` reported. `wsSend(connection, op,
+  data)` sends one frame, and `wsRead(connection)` takes the next `Message`,
+  whose `op` is `WsOp.Text`, `Binary`, `Ping`, `Pong` or `Close` and whose
+  `data` is the payload. A frame sent to a connection that has ended is
+  `Closed`; `wsClose` on one is no failure. Fragmented messages are reassembled
+  before they are surfaced, and control frames are surfaced rather than handled
+  silently, so the caller owns ping/pong/close policy. Frames are read in the
+  background, so a partial frame from one peer cannot stall other connections. A
+  WebSocket with no incoming frame for `Limit.IdleMs` (120 s by default) is
+  closed as `CloseReason.IdleTimeout`; until heartbeats land, a peer stays open
+  by sending something, a ping included, within it. A text message that is not
+  valid UTF-8, a malformed close frame, or a frame larger than 16 MiB fails the
+  connection with the corresponding Close code (`1007` / `1002` / `1009`).
+
+  - `wsAccept(connection)` completes the handshake once the request is buffered
+    and returns `true` once the connection is a WebSocket (it is a no-op after).
+    It returns `false` while no request has arrived. A request that is not an
+    upgrade is answered `426 Upgrade Required`.
+  - `wsRead(connection)` returns the next `Message`, or `nothing` when none is
+    waiting. It fails as `Closed` once the peer has closed and every message is
+    read, and as `Other`, `ProtocolError` on a protocol or size violation.
+  - `wsText`, `wsBinary`, `wsPing`, `wsPong` name the common kinds, and
+    `wsClose(connection)` sends a Close frame and drops the connection.
 
   ```doxa
   const listener is std.http.listen(0) as int else 0
@@ -293,67 +304,11 @@ else {
           const event is events[i]
           if event.kind == std.http.EventKind.Closed then {
               std.http.close(event.handle)
-          } else {
-              if not std.http.isWebSocket(event.handle) then {
-                  const status is std.http.readRequest(event.handle) as int else -1
-                  if status == 1 then {
-                      std.http.upgradeWebSocket(event.handle)
-                  } else if status < 0 then {
-                      std.http.close(event.handle)
-                  }
-              }
-              if std.http.isWebSocket(event.handle) then {
-                  var reading is true
-                  while reading {
-                      const ws is std.http.wsNext(event.handle) as int else -1
-                      if ws == 1 then {
-                          const message is std.http.wsMessage(event.handle)
-                          if message.op == std.http.WsOp.Text then {
-                              std.http.wsSend(event.handle, std.http.WsOp.Text, message.data)
-                          } else if message.op == std.http.WsOp.Close then {
-                              std.http.wsSend(event.handle, std.http.WsOp.Close, message.data)
-                              std.http.close(event.handle)
-                              reading is false
-                          }
-                      } else if ws == 2 or ws < 0 then {
-                          std.http.close(event.handle)
-                          reading is false
-                      } else {
-                          reading is false
-                      }
-                  }
-              }
-          }
-      }
-  }
-  ```
-
-  Most servers only need the Go-flavoured sugar; the primitives above stay
-  public for full control:
-
-  - `wsAccept(connection)` completes the handshake once the request is buffered
-    and returns `true` once the connection is a WebSocket (it is a no-op after).
-    It returns `false` while no request has arrived. A request that is not an
-    upgrade is answered `426 Upgrade Required`.
-  - `wsRead(connection)` returns the next `Message`, `nothing` when none is
-    buffered yet or the peer closed, or an error on failure.
-  - `wsWrite(connection, op, data)` sends a frame with an explicit opcode;
-    `wsText`, `wsBinary`, `wsPing`, `wsPong` name the common kinds, and
-    `wsClose(connection)` sends a Close frame and drops the connection.
-
-  ```doxa
-  const listener is std.http.listen(0) as int else 0
-  while true {
-      const events is std.http.poll(listener, 1000)
-      for i while i < @length(events) do i += 1 {
-          const event is events[i]
-          if event.kind == std.http.EventKind.Closed then {
-              std.http.close(event.handle)
           } else if std.http.wsAccept(event.handle) then {
               var reading is true
               while reading {
                   const m is std.http.wsRead(event.handle)
-                  m as Message then {
+                  m as std.http.Message then {
                       const message is m
                       if message.op == std.http.WsOp.Text then {
                           std.http.wsText(event.handle, "echo: {message.data}")
@@ -429,12 +384,14 @@ match result {
 - `kind()` never fails and returns a `Kind`: `Invalid`, `Null`, `Boolean`,
   `Integer`, `Number`, `Text`, `Array`, or `Object`. An integer that the runtime
   could not fit in `i64` or an exponent beyond the float range arrives as
-  `Number` (`1e400` reads as infinity from `floatValue()`).
+  `Number` (`1e400` reads as infinity from `floatValue()`). JSON does not tell
+  `5.0` from `5`, so either may arrive as `Integer`; `floatValue()` reads both
+  kinds.
 - `count()`, `element(index)`, `field(name)`, `key()`, `text()`, `intValue()`,
   `floatValue()`, and `booleanValue()` are strict: a wrong kind, a missing
   field, or an out-of-range index yields `nothing`. `count` works on arrays and
   objects; `field` only on objects; the value accessors only on the matching
-  scalar kind.
+  scalar kind, but for `floatValue()` on an `Integer`.
 - Writing mirrors the document shape: `beginObject()` / `beginArray()` open a
   container, `writeKey(name)` precedes a member value, and `end()` closes it.
   `finish()` returns the escaped text as `string | error.Err` and releases
@@ -472,9 +429,9 @@ checks, and parses or validates numeric conversions. Failures use
 [Standard-library wrappers](methods.md#standard-library-wrappers) for the
 wrapper overview.
 
-- `push(^collection, value)` appends to a `string` or scalar/string array. A
-  value that does not match the collection's element type panics rather than
-  being ignored.
+- `push(^collection, value)` appends to a `string` or scalar/string array and
+  returns `nothing | error.Method`: `Unexpected`, with nothing added, when the
+  value's type does not match the collection.
 - `insert(^collection, index, value)` returns `nothing | error.Method`:
   `OutOfBounds` outside `0..length`, and `Unexpected` when the value's type
   does not match the collection.
@@ -558,7 +515,7 @@ result and exposes no seed or mutable state handle.
 
 - `unix()` is the number of seconds since the Unix epoch and `unixMs()` the
   number of milliseconds; both use the wall clock.
-- `tick()` is the wall clock in nanoseconds. `monotonic()` is a monotonic clock
+- `unixNs()` is the wall clock in nanoseconds. `monotonic()` is a monotonic clock
   in nanoseconds for measuring elapsed time and is not tied to the date.
 - `sleep(ms)` and `sleepSeconds(s)` pause the program for that many
   milliseconds or seconds. A non-positive duration returns immediately.
