@@ -9,9 +9,10 @@ entry function main() {
     time.sleepSeconds(0)
     time.sleepSeconds(-1000)
     const between is time.monotonic()
-    time.sleep(20)
+    # Windows ends a sleep on a timer tick, up to 15.6 ms early.
+    time.sleep(50)
     const after is time.monotonic()
-    @print("no sleep: {between >= start} sleep: {after - between >= 19000000}\n")
+    @print("no sleep: {between >= start} sleep: {after - between >= 30000000}\n")
 
     # 2026-01-01, in each clock's unit.
     const seconds is time.unix()
