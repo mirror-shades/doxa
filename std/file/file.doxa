@@ -122,7 +122,10 @@ zig File {
         try std.zip.extract(out_dir, &r, .{});
     }
 
+    // Windows opens an empty path as the working directory; the three probes
+    // refuse it as `checkPath` does.
     pub fn isDir(path: []const u8) bool {
+        if (path.len == 0) return false;
         var dir = std.Io.Dir.cwd().openDir(io(), path, .{}) catch return false;
         dir.close(io());
         return true;
@@ -153,11 +156,13 @@ zig File {
     }
 
     pub fn isPresent(path: []const u8) bool {
+        if (path.len == 0) return false;
         std.Io.Dir.cwd().access(io(), path, .{}) catch return false;
         return true;
     }
 
     pub fn isFile(path: []const u8) bool {
+        if (path.len == 0) return false;
         const file = std.Io.Dir.cwd().openFile(io(), path, .{ .allow_directory = false }) catch return false;
         file.close(io());
         return true;

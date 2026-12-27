@@ -483,6 +483,7 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
     - `file.copyFile` crashed on a directory, `unzipFile` of one was `Other`,
       `Streaming`, and `copyDir` into its own source copied itself until the
       path was too long.
+    - `file.isDir` and `isPresent` of an empty path were true on Windows.
     - A line ending in an HTTP client's URL or header entry was sent as is, and
       could add headers to the request.
   - [ ] pass CI on all five targets with these fixes
