@@ -14,15 +14,13 @@ const module_graph = @import("../module/graph.zig");
 const inline_zig = @import("../parser/inline_zig.zig");
 const ModuleGraph = module_graph.ModuleGraph;
 const ModuleRecord = module_graph.ModuleRecord;
+const samePath = module_graph.samePath;
 
 const GeneratedModule = struct {
     zig_path: []const u8,
     /// How the wrapper's first `source_len` bytes, the unit's sanitized
     /// source, map back to the unit's own text.
     source_map: SourceMap,
-    /// Every `.zig` file the unit's imports reach, read in place: an error in
-    /// one is reported where it stands.
-    imported: []const ImportedFile,
     /// Where `build-obj` runs, which the paths in its errors are relative to.
     /// Borrowed.
     build_dir: []const u8,
@@ -31,69 +29,8 @@ const GeneratedModule = struct {
         allocator.free(self.zig_path);
         allocator.free(self.source_map.cuts);
         allocator.free(self.source_map.kind_calls);
-        for (self.imported) |file| {
-            allocator.free(file.path);
-            allocator.free(file.source);
-        }
-        allocator.free(self.imported);
     }
 };
-
-/// A `.zig` file a unit's imports reach.
-const ImportedFile = struct {
-    /// As its importer writes it.
-    spelling: []const u8,
-    /// Its real path.
-    path: []const u8,
-    source: []const u8,
-};
-
-/// Every file a unit's imports reach, the unit's own imports first, then what
-/// each of those imports by a relative path, once each. Zig resolves those
-/// itself inside each imported module; they are listed so their content keys
-/// the shim and an error in one maps to it.
-fn importClosure(io: std.Io, allocator: std.mem.Allocator, unit: module_graph.ZigUnit) ![]const ImportedFile {
-    var files = std.array_list.Managed(ImportedFile).init(allocator);
-    errdefer {
-        for (files.items) |file| {
-            allocator.free(file.path);
-            allocator.free(file.source);
-        }
-        files.deinit();
-    }
-    for (unit.imports) |import| {
-        const path = try allocator.dupe(u8, import.path);
-        errdefer allocator.free(path);
-        const source = try readSource(io, allocator, path);
-        errdefer allocator.free(source);
-        try files.append(.{ .spelling = import.spelling, .path = path, .source = source });
-    }
-    var next: usize = 0;
-    while (next < files.items.len) : (next += 1) {
-        const importer = files.items[next];
-        const spellings = try inline_zig.fileImports(allocator, importer.source);
-        defer allocator.free(spellings);
-        for (spellings) |spelling| {
-            const path = try std.fs.path.resolve(allocator, &.{ std.fs.path.dirname(importer.path) orelse ".", spelling });
-            errdefer allocator.free(path);
-            const seen = for (files.items) |file| {
-                if (std.mem.eql(u8, file.path, path)) break true;
-            } else false;
-            if (seen) {
-                allocator.free(path);
-                continue;
-            }
-            const source = try readSource(io, allocator, path);
-            errdefer allocator.free(source);
-            try files.append(.{ .spelling = spelling, .path = path, .source = source });
-        }
-    }
-    return files.toOwnedSlice();
-}
-
-fn readSource(io: std.Io, allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
-    return std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .unlimited);
-}
 
 /// The wrapper opens with the unit's source copied verbatim except for the
 /// keywords `appendZigSourceSanitized` strips. Each strip is a cut: `len`
@@ -138,24 +75,18 @@ const kind_of_name = "kindOf";
 const kind_of_call = kind_of_name ++ "(__doxa_e)";
 
 fn appendZigSourceSanitized(buf: *std.array_list.Managed(u8), cuts: *std.array_list.Managed(SourceMap.Cut), source: []const u8) !void {
-    var i: usize = 0;
-    while (i < source.len) {
-        if (std.mem.startsWith(u8, source[i..], "public ")) {
-            try cuts.append(.{ .at = buf.items.len, .len = "public ".len });
-            i += "public ".len;
-            continue;
-        }
-        if (std.mem.startsWith(u8, source[i..], "export ") and
-            (i + "export ".len < source.len) and
-            std.mem.startsWith(u8, source[i + "export ".len ..], "fn "))
-        {
-            try cuts.append(.{ .at = buf.items.len, .len = "export ".len });
-            i += "export ".len;
-            continue;
-        }
-        try buf.append(source[i]);
-        i += 1;
+    const qualifiers = try inline_zig.strippedQualifiers(buf.allocator, source);
+    defer buf.allocator.free(qualifiers);
+    var copied: usize = 0;
+    for (qualifiers) |qualifier| {
+        const start = @intFromPtr(qualifier.ptr) - @intFromPtr(source.ptr);
+        var end = start + qualifier.len;
+        if (end < source.len and source[end] == ' ') end += 1;
+        try buf.appendSlice(source[copied..start]);
+        try cuts.append(.{ .at = buf.items.len, .len = end - start });
+        copied = end;
     }
+    try buf.appendSlice(source[copied..]);
 }
 
 /// The Zig units the program reached: every inline `zig` block and imported
@@ -942,21 +873,13 @@ fn generateWrapperZigFile(
     // text written here, not by the block's source alone: the prologue also
     // carries what the program's Doxa declarations fix, such as an error set's
     // variant order, so editing one of those must build a new object.
-    // Every file the unit imports is built too, so each one's spelling and
-    // content join the hash, length-framed and in closure order.
-    const imported = try importClosure(io, allocator, unit);
-    errdefer {
-        for (imported) |file| {
-            allocator.free(file.path);
-            allocator.free(file.source);
-        }
-        allocator.free(imported);
-    }
+    // Every file the unit's imports reach is built too, so each one's name and
+    // content join the hash, length-framed and in the order they are reached.
     // The generated bytes already capture changes to the generator's output.
     // Editing this compiler's diagnostics, for example, need not rebuild std.
     var kb = hashing.KeyBuilder.init("doxa-inline-zig-wrapper-v1");
     kb.addBytes(file_buf.items);
-    for (imported) |file| kb.addSource(.{ .name = file.spelling, .content = file.source });
+    for (unit.files) |file| kb.addSource(.{ .name = std.fs.path.basename(file.path), .content = file.source });
     const hash = hashing.shortHexOf(kb.finish());
     const zig_path = try std.fmt.allocPrint(allocator, "{s}/{s}-{s}.zig", .{ cache_dir, unit.name, hash });
     errdefer allocator.free(zig_path);
@@ -971,7 +894,6 @@ fn generateWrapperZigFile(
             .kind_calls = try kind_calls.toOwnedSlice(),
             .kind_of = kind_of orelse 0,
         },
-        .imported = imported,
         .build_dir = build_dir,
     };
 }
@@ -985,9 +907,10 @@ pub const ShimKeyInputs = struct {
     cpu_key: []const u8,
     zig_opt_flag: []const u8,
     include_dirs: []const []const u8,
-    /// The files the block imports. They are built in place, so the object's
-    /// debug information names them: equal files of two installs differ here.
-    imports: []const module_graph.ZigImport = &.{},
+    /// The files the unit's imports reach. They are built in place, so the
+    /// object's debug information names them: equal files of two installs
+    /// differ here.
+    files: []const module_graph.ZigFile = &.{},
 };
 
 /// Content-addressed cache key for a shim object.
@@ -1014,7 +937,7 @@ pub fn shimObjectKey(inputs: ShimKeyInputs) hashing.ShortHex {
     kb.addBytes(build_config.zig_object_backend_flag);
     kb.addBytes(std.mem.asBytes(&inputs.include_dirs.len));
     for (inputs.include_dirs) |dir| kb.addBytes(dir);
-    for (inputs.imports) |import| kb.addBytes(import.path);
+    for (inputs.files) |file| kb.addBytes(file.path);
     return hashing.shortHexOf(kb.finish());
 }
 
@@ -1059,7 +982,7 @@ pub const Shim = struct {
                 .cpu_key = build.target.cpuKey(build.native_cpu_key.bytes()),
                 .zig_opt_flag = build.config.opt.zigFlag(),
                 .include_dirs = store.include_dirs,
-                .imports = record.zig.?.imports,
+                .files = record.zig.?.files,
             }),
         };
     }
@@ -1100,6 +1023,27 @@ fn fileIndex(files: *std.array_list.Managed([]const u8), path: []const u8) !usiz
     for (files.items, 0..) |file, n| if (samePath(file, resolved)) return n;
     try files.append(resolved);
     return files.items.len - 1;
+}
+
+/// Declare one Zig module: the options of its own, the modules its imports
+/// name, then its root file. `modules` names the unit's files, and `unit` the
+/// unit's own module.
+fn appendModule(
+    args: *std.array_list.Managed([]const u8),
+    flags: []const []const u8,
+    imports: []const module_graph.ZigImport,
+    modules: []const []const u8,
+    unit: []const u8,
+    name: []const u8,
+    path: []const u8,
+) !void {
+    const arena = args.allocator;
+    try args.appendSlice(flags);
+    for (imports) |import| {
+        const module = if (import.file) |file| modules[file] else unit;
+        try args.appendSlice(&.{ "--dep", try std.fmt.allocPrint(arena, "{s}={s}", .{ import.spelling, module }) });
+    }
+    try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ name, path }));
 }
 
 /// A single project or library shim, or a batch of library shims. Keep a
@@ -1143,28 +1087,26 @@ pub fn compileObject(build: *const Build, store: ShimStore, shims: []const Shim,
         for (0..shims.len) |i| try args.appendSlice(&.{ "--dep", try std.fmt.allocPrint(arena, "shim{d}", .{i}) });
         try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ stem, root }));
     }
-    // Zig refuses a file that is the root of two modules, and the library's
-    // wrappers share `std/error.zig`, so a batch declares each file once.
+    // Zig refuses a file two modules hold, and lets a module import only below
+    // its root's directory. So each imported file is a module of its own, which
+    // its importers name by the path they spell, wherever it stands. The
+    // library's wrappers share `std/error.zig`, so a batch declares each file
+    // once.
     var files = std.array_list.Managed([]const u8).init(arena);
     for (shims, 0..) |shim, i| {
-        try args.appendSlice(flags.items);
-        // Preserve the import spelling in each wrapper, even when another
-        // wrapper uses that spelling for a different file.
-        const known = files.items.len;
-        for (shim.unit.imports) |imp| {
-            const dep = if (batch) try std.fmt.allocPrint(arena, "{s}=file{d}", .{ imp.spelling, try fileIndex(&files, imp.path) }) else imp.spelling;
-            try args.appendSlice(&.{ "--dep", dep });
-        }
+        const unit = shim.unit;
         const name = if (batch) try std.fmt.allocPrint(arena, "shim{d}", .{i}) else stem;
-        try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ name, shim.gen.zig_path }));
-        if (batch) {
-            for (files.items[known..], known..) |path, n| {
-                try args.appendSlice(flags.items);
-                try args.append(try std.fmt.allocPrint(arena, "-Mfile{d}={s}", .{ n, path }));
-            }
-        } else for (shim.unit.imports) |imp| {
-            try args.appendSlice(flags.items);
-            try args.append(try std.fmt.allocPrint(arena, "-M{s}={s}", .{ imp.spelling, imp.path }));
+        const known = files.items.len;
+        const modules = try arena.alloc([]const u8, unit.files.len);
+        const new = try arena.alloc(bool, unit.files.len);
+        for (unit.files, modules, new) |file, *module, *is_new| {
+            const n = try fileIndex(&files, file.path);
+            module.* = try std.fmt.allocPrint(arena, "{s}:{d}", .{ std.fs.path.basename(file.path), n });
+            is_new.* = n >= known;
+        }
+        try appendModule(&args, flags.items, unit.imports, modules, name, name, shim.gen.zig_path);
+        for (unit.files, modules, new) |file, module, is_new| {
+            if (is_new) try appendModule(&args, flags.items, file.imports, modules, name, module, file.path);
         }
     }
     // std.Thread must use libc's initialized TLS, just like the runtime.
@@ -1389,10 +1331,8 @@ fn zigLocation(
 
     const resolved = try std.fs.path.resolve(arena, &.{ shims[0].gen.build_dir, path });
     const imported = outer: for (shims) |shim| {
-        for (shim.gen.imported) |file| {
-            if (!samePath(file.path, resolved)) continue;
-            if (reporter.source_cache) |cache| cache.load(resolved, file.source) catch {};
-            break :outer true;
+        for (shim.unit.files) |file| {
+            if (samePath(file.path, resolved)) break :outer true;
         }
     } else false;
     const file = if (imported) resolved else try arena.dupe(u8, path);
@@ -1407,13 +1347,6 @@ fn zigLocation(
             .end_col = loc.column + 1 + span_len,
         },
     } };
-}
-
-/// Whether two resolved paths name the same file: Windows paths compare
-/// without case.
-fn samePath(a: []const u8, b: []const u8) bool {
-    if (builtin.os.tag == .windows) return std.ascii.eqlIgnoreCase(a, b);
-    return std.mem.eql(u8, a, b);
 }
 
 /// The file range of `source[start..end]`, placed through the unit's origin:

@@ -22,6 +22,29 @@ fn expectRefused(src: []const u8, at: []const u8, message: []const u8) !void {
     try testing.expectStringStartsWith(problem.?.message, message);
 }
 
+test "inline zig: strips a qualifier only where it opens a declaration" {
+    const src =
+        \\// public fn in a comment
+        \\public fn a() void {}
+        \\export fn b() void {}
+        \\public
+        \\const text = "public fn, export fn";
+        \\const line =
+        \\    \\\\public fn
+        \\;
+        \\const republic = 1;
+        \\const c = @"public" + public + republic ;
+        \\pub export var d: i64 = 0;
+    ;
+    const stripped = try inline_zig.strippedQualifiers(testing.allocator, src);
+    defer testing.allocator.free(stripped);
+    const expected = [_][]const u8{ "public fn a", "export fn b", "public\nconst text" };
+    try testing.expectEqual(expected.len, stripped.len);
+    for (expected, stripped) |at, qualifier| {
+        try testing.expectEqual(std.mem.indexOf(u8, src, at).?, @intFromPtr(qualifier.ptr) - @intFromPtr(src.ptr));
+    }
+}
+
 test "inline zig: accepts import consts and function bodies" {
     const src =
         \\const std = @import("std");

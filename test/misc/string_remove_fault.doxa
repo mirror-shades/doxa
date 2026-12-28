@@ -1,0 +1,3 @@
+var s is "abc"
+@remove(s, 2)
+@remove(s, 2)

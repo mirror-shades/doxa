@@ -19,6 +19,25 @@ const Scope = scope_arena.Scope;
 /// The int `text` names: decimal, `0x` hex (either sign), or a decimal float
 /// truncated toward zero, between optional whitespace. Null for anything else.
 pub fn parseIntText(text: []const u8) ?i64 {
+    return plainInt(text) orelse parseIntSpelling(text);
+}
+
+/// Text that is a sign, or none, and up to 18 digits, too few to overflow:
+/// what most programs convert. Null for any other spelling.
+fn plainInt(text: []const u8) ?i64 {
+    const negative = text.len > 0 and text[0] == '-';
+    const digits = text[@intFromBool(negative)..];
+    if (digits.len == 0 or digits.len > 18) return null;
+    var value: i64 = 0;
+    for (digits) |c| {
+        const digit = c -% '0';
+        if (digit > 9) return null;
+        value = value * 10 + digit;
+    }
+    return if (negative) -value else value;
+}
+
+fn parseIntSpelling(text: []const u8) ?i64 {
     const trimmed = std.mem.trim(u8, text, whitespace);
     if (hexDigits(trimmed)) |hex| {
         const magnitude = std.fmt.parseInt(i64, hex.digits, 16) catch return null;

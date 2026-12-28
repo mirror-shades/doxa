@@ -1,0 +1,115 @@
+# An arena is opened on the paths that allocate in it, not on the others
+# (`src/codegen/hir/register/sink.zig`): whichever path is taken, what it
+# makes lives as long as it should.
+struct Fault { public text :: string, public place :: int }
+
+var notes :: string[] is []
+
+function check(x :: int) returns string {
+    if x < 0 then return "bad: " + @string(x)
+    return ""
+}
+# Two paths that allocate, beside one that does not, and string variables.
+function named(name :: string, x :: int) returns string {
+    const kind is name
+    var shown is kind
+    if x < 0 then return shown + ": " + @string(x)
+    if x > 100 then {
+        shown is "large"
+        return "{kind} {shown} {x}"
+    }
+    return @slice(shown, 1, @min(2, @length(shown) - 1))
+}
+# The paths meet again before the arena closes.
+function merged(x :: int) returns string {
+    var error is ""
+    if x < 0 then error is "bad: " + @string(x)
+    if x > 100 then error is error + "large " + @string(x)
+    return error
+}
+# A variable grown in the arena, on one path only.
+function grown(name :: string, n :: int) returns string {
+    var out is name
+    if n == 0 then return out
+    for i while i < n do i += 1 { @push(out, @string(i)) }
+    return out
+}
+# Out of a loop, and out of one nested in it.
+function firstBad(rows :: int[][], limit :: int) returns string {
+    each r in 0 to @length(rows) - 1 {
+        const row is rows[r]
+        if @length(row) == 0 then return "empty row " + @string(r)
+        each c in 0 to @length(row) - 1 {
+            const v is row[c]
+            if v > limit then return "bad {v} at {r},{c}"
+            if v < 0 then {
+                const spot is @string(r) + "," + @string(c)
+                return "negative at " + spot
+            }
+        }
+    }
+    return ""
+}
+# Allocates in an iteration that goes on to the next.
+function joined(xs :: int[], skip :: int) returns string {
+    var out is ""
+    each x in xs {
+        if x == skip then continue
+        if x > 50 then break
+        const part is "<" + @string(x) + ">"
+        out is out + part
+    }
+    return out
+}
+function depth(n :: int) returns string {
+    if n == 0 then return "."
+    const below is depth(n - 1)
+    if n % 2 == 0 then return below
+    return below + @string(n)
+}
+function found(x :: int) returns Fault | nothing {
+    if x < 10 then return nothing
+    { 
+        const text is "found " + @string(x)
+        if x > 20 then return $Fault { text is text, place is x }
+    }
+    return $Fault { text is check(0 - x), place is 0 }
+}
+# Every way through lends an arena, or keeps something.
+function noted(x :: int, ^count :: int) {
+    if x == 0 then return
+    count += 1
+    if x < 0 then @push(notes, check(x))
+    else if x > 5 then {
+        const s is @string(x)
+        @push(notes, s + s)
+    }
+}
+function picked(x :: int) returns string {
+    match x {
+        1 then { return "one" }
+        2 then { return "two" + @string(x) }
+        3 then { return check(0 - x) }
+        else { return named("else", x) }
+    }
+}
+function stops(x :: int) returns int {
+    if x == 3 then @panic("stopped at " + @string(x))
+    return x
+}
+
+entry function main() {
+    each round in 1 to 2 {
+        @print("[{check(1)}] [{check(-1)}] [{named("nm", 1)}] [{named("nm", -2)}] [{named("nm", 200)}]\n")
+        @print("[{merged(1)}] [{merged(-1)}] [{merged(200)}]\n")
+        @print("[{grown("g", 0)}] [{grown("g", 12)}]\n")
+        @print("[{firstBad([[1, 2], [3]], 5)}] [{firstBad([[1], []], 5)}] [{firstBad([[1], [2, 9]], 5)}] [{firstBad([[1], [2, 3, -4]], 5)}]\n")
+        @print("[{joined([1, 2, 3], 2)}] [{joined([], 0)}] [{joined([7, 60, 8], 0)}]\n")
+        @print("[{depth(7)}] {@string(found(5))} {@string(found(15))} {@string(found(25))}\n")
+        @print("[{picked(1)}] [{picked(2)}] [{picked(3)}] [{picked(4)}] [{picked(400)}]\n")
+    }
+    var count is 0
+    each x in [0, -3, 2, 7, 0, 8] { noted(x, ^count) }
+    @print("{count} {@string(notes)}\n")
+    @print("{stops(2)}\n")
+}

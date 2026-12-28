@@ -281,6 +281,7 @@ fn checkQuantifier(
     };
 
     storage.* = bound.storage_id;
+    try elements.view(self, bound.storage_id, array);
 
     const prev_scope = self.current_scope;
     self.current_scope = quantifier_scope;

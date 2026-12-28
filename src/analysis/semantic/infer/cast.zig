@@ -87,7 +87,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
         defer self.current_scope = prev_scope;
 
         try narrowSubject(self, then_scope, cast.value, target_type_info);
-        if (cast_decl_name) |name| expr.data.Cast.decl_then = try declareView(self, then_scope, name, target_type_info);
+        if (cast_decl_name) |name| expr.data.Cast.decl_then = try declareView(self, then_scope, name, target_type_info, cast.value);
 
         if (then_expr.data == .Block and then_expr.data.Block.value != null) {
             self.reporter.reportWarning(
@@ -124,7 +124,7 @@ pub fn castExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeIn
 
         const remainder_type = try unions.subtractTypeFromUnion(self, value_type, target_type_info);
         try narrowSubject(self, else_scope, cast.value, remainder_type);
-        if (cast_decl_name) |name| expr.data.Cast.decl_else = try declareView(self, else_scope, name, remainder_type);
+        if (cast_decl_name) |name| expr.data.Cast.decl_else = try declareView(self, else_scope, name, remainder_type, cast.value);
 
         // A fallback value stands where the `as`'s value does, so it is typed
         // in that context: `as T[] else []` is an empty `T[]`.
@@ -266,9 +266,9 @@ pub fn bindCastDeclName(scope: *Scope, name: []const u8, narrowed_type: *ast.Typ
 }
 
 /// `bindCastDeclName`, recorded as a view of the subject's storage.
-fn declareView(self: *SemanticAnalyzer, scope: *Scope, name: []const u8, narrowed_type: *ast.TypeInfo) !?ast.CastBinding {
+fn declareView(self: *SemanticAnalyzer, scope: *Scope, name: []const u8, narrowed_type: *ast.TypeInfo, subject: *const ast.Expr) !?ast.CastBinding {
     const binding = try bindCastDeclName(scope, name, narrowed_type) orelse return null;
-    try elements.view(self, binding.storage);
+    try elements.view(self, binding.storage, subject);
     return binding;
 }
 

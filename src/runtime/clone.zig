@@ -186,30 +186,49 @@ pub export fn doxa_struct_rehome(scope: *Scope, ptr: ?*anyopaque) callconv(.c) ?
 }
 
 fn arrayCloneIn(scope: *Scope, src: *ArrayHeader) *ArrayHeader {
-    const result = arrays.arrayNewIn(scope, src.elem_size, src.elem_tag, src.len);
+    return cloneElements(scope, src, 0, src.len);
+}
+
+/// `length` elements of `src` from `start`, all of them its own, copied deep
+/// into a new array in `scope`.
+fn cloneElements(scope: *Scope, src: *ArrayHeader, start: u64, length: u64) *ArrayHeader {
+    switch (src.elem_tag) {
+        3, ARRAY_TAG, 7, VALUE_TAG => {},
+        // A scalar is its bytes.
+        else => {
+            const result = arrays.arrayUnfilledIn(scope, src.elem_size, src.elem_tag, length);
+            const bytes: usize = @intCast(length * src.elem_size);
+            if (bytes != 0) {
+                const from = @as([*]const u8, @ptrCast(src.data.?)) + @as(usize, @intCast(start * src.elem_size));
+                @memcpy(@as([*]u8, @ptrCast(result.data.?))[0..bytes], from[0..bytes]);
+            }
+            return result;
+        },
+    }
+    const result = arrays.arrayNewIn(scope, src.elem_size, src.elem_tag, length);
     result.elem_words = src.elem_words;
     // Array slots hold a 64-bit pointer word followed by a 64-bit length.
     // Use the accessors below on targets where that differs from DoxaString.
-    if (@sizeOf(usize) == 8 and src.elem_tag == 3 and src.elem_size == @sizeOf(abi.DoxaString) and src.len != 0) {
-        cloneStrings(result, src);
+    if (@sizeOf(usize) == 8 and src.elem_tag == 3 and src.elem_size == @sizeOf(abi.DoxaString) and length != 0) {
+        cloneStrings(result, src, start);
         return result;
     }
     var idx: u64 = 0;
-    while (idx < src.len) : (idx += 1) copyElement(result, idx, src, idx);
+    while (idx < length) : (idx += 1) copyElement(result, idx, src, start + idx);
     return result;
 }
 
 /// Allocate the payload once. Each element still gets its own range of
 /// bytes, even for repeated or overlapping views of the same source.
-fn cloneStrings(dst: *ArrayHeader, src: *const ArrayHeader) void {
+fn cloneStrings(dst: *ArrayHeader, src: *const ArrayHeader, start: u64) void {
     const input: [*]const abi.DoxaString = @ptrCast(@alignCast(src.data.?));
     const output: [*]abi.DoxaString = @ptrCast(@alignCast(dst.data.?));
-    const items = input[0..@intCast(src.len)];
+    const items = input[@intCast(start)..][0..@intCast(dst.len)];
     var total: usize = 0;
     for (items) |item| {
         total = std.math.add(usize, total, @intCast(item.len)) catch fault.outOfMemory();
     }
-    var bytes = scope_arena.allocSlice(dst.scope, u8, total);
+    var bytes = scope_arena.allocSlice(dst.scope.?, u8, total);
     for (items, 0..) |item, i| {
         // arrayNewIn zeroes the slots, including the null pointer of "".
         if (item.len == 0) continue;
@@ -241,19 +260,19 @@ fn copyElement(dst: *ArrayHeader, dst_idx: u64, src: *ArrayHeader, src_idx: u64)
             var str_ptr: ?[*]u8 = undefined;
             var str_len: u64 = undefined;
             arrays.doxa_array_get_str(src, src_idx, &str_ptr, &str_len);
-            strings.strCloneInto(dst.scope, str_ptr, str_len, &str_ptr, &str_len);
+            strings.strCloneInto(dst.scope.?, str_ptr, str_len, &str_ptr, &str_len);
             arrays.doxa_array_set_str(dst, dst_idx, str_ptr, str_len);
         },
         VALUE_TAG => {
             var value: DoxaValue = undefined;
             arrays.doxa_array_get_value(src, src_idx, &value);
-            cloneDoxaValueInto(dst.scope, &value);
+            cloneDoxaValueInto(dst.scope.?, &value);
             arrays.doxa_array_set_value(dst, dst_idx, &value);
         },
         ARRAY_TAG => {
             const bits = arrays.doxa_array_get_i64(src, src_idx);
             const inner: ?*ArrayHeader = if (bits == 0) null else @ptrFromInt(@as(usize, @intCast(@as(u64, @bitCast(bits)))));
-            const copied: u64 = if (inner) |h| @intFromPtr(arrayCloneIn(dst.scope, h)) else 0;
+            const copied: u64 = if (inner) |h| @intFromPtr(arrayCloneIn(dst.scope.?, h)) else 0;
             arrays.doxa_array_set_i64(dst, dst_idx, @bitCast(copied));
         },
         7 => {
@@ -262,9 +281,9 @@ fn copyElement(dst: *ArrayHeader, dst_idx: u64, src: *ArrayHeader, src_idx: u64)
             const copied: ?*anyopaque = if (element == null)
                 null
             else if (src.elem_words != 0)
-                structs.structCloneScalarInto(dst.scope, @intCast(src.elem_words), element)
+                structs.structCloneScalarInto(dst.scope.?, @intCast(src.elem_words), element)
             else
-                structCloneInto(dst.scope, element.?);
+                structCloneInto(dst.scope.?, element.?);
             arrays.doxa_array_set_i64(dst, dst_idx, @bitCast(@as(u64, if (copied) |c| @intFromPtr(c) else 0)));
         },
         else => arrays.doxa_array_set_i64(dst, dst_idx, arrays.doxa_array_get_i64(src, src_idx)),
@@ -281,18 +300,10 @@ pub export fn doxa_array_concat(scope: *Scope, a: *ArrayHeader, b: *ArrayHeader)
     return result;
 }
 
-pub export fn doxa_array_slice(scope: *Scope, h: *ArrayHeader, start: i64, length: i64) callconv(.c) *ArrayHeader {
-    const out_len: u64 = if (start < 0 or length < 0 or @as(u64, @intCast(start)) >= h.len or length == 0)
-        0
-    else
-        @min(@as(u64, @intCast(length)), h.len - @as(u64, @intCast(start)));
-    const out = arrays.arrayNewIn(scope, h.elem_size, h.elem_tag, out_len);
-    out.elem_words = h.elem_words;
-    if (out_len == 0) return out;
-    const s: u64 = @intCast(start);
-    var i: u64 = 0;
-    while (i < out_len) : (i += 1) copyElement(out, i, h, s + i);
-    return out;
+/// `@slice` of an array: `length` elements from `start`, a range the program
+/// has checked to lie in `h`.
+pub export fn doxa_array_slice(scope: *Scope, h: *ArrayHeader, start: u64, length: u64) callconv(.c) *ArrayHeader {
+    return cloneElements(scope, h, start, length);
 }
 
 test "cloning string arrays packs independent payloads and keeps empty elements null" {

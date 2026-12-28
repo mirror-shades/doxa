@@ -67,6 +67,7 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
     const decl = l.g.functionDecl(id);
     var args: std.ArrayListUnmanaged(ValueId) = .empty;
     var loans: std.ArrayListUnmanaged(MemberLoan) = .empty;
+    var copied: std.ArrayListUnmanaged(struct { arg: usize, ty: HIRType }) = .empty;
     try args.append(l.g.alloc, try l.arena());
     if (receiver) |r| {
         const object = try structs.objectOf(l, r, decl.receiver.?) orelse return null;
@@ -74,6 +75,11 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
     }
     for (arguments, 0..) |arg, i| {
         const param_type = decl.param_types[i];
+        if (!arg.is_alias and !decl.param_mutated[i]) {
+            const source = if (arg.expr.data == .DefaultArgPlaceholder) decl.params[i].default_value else arg.expr;
+            if (source) |s| if (l.mustCopy(s, param_type) and l.g.semantic.effects.copiesArgument(decl.type, arg.expr.base.id))
+                try copied.append(l.g.alloc, .{ .arg = args.items.len, .ty = param_type });
+        }
         if (arg.expr.data == .DefaultArgPlaceholder) {
             const default = decl.params[i].default_value orelse {
                 l.g.report(arg.expr.base.location(), ErrorCode.NO_DEFAULT_VALUE_FOR_PARAMETER, "No default value for parameter {} in function '{s}'", .{ i, module_graph.displayName(decl.link_name) });
@@ -86,6 +92,11 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
             try args.append(l.g.alloc, try l.exprAs(arg.expr, param_type) orelse return null);
         }
     }
+    // An argument the callee only reads, but the call can change through
+    // storage it lends or a global, is copied once every argument is known
+    // (`effects.hand`). The copy lives where the result does: a callee takes
+    // each of its parameters to outlive what it returns.
+    for (copied.items) |c| args.items[c.arg] = try l.define(.{ .clone = .{ .arena = args.items[0], .operand = args.items[c.arg] } }, c.ty);
     const v = try callDoxa(l, id, args.items);
     for (loans.items) |loan| {
         const lent = try l.readRef(loan.ref, loan.box_type);

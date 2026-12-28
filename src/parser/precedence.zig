@@ -213,6 +213,11 @@ pub const rules = blk: {
     r.set(.PACK, .{ .prefix = internalCallExpr, .precedence = .CALL });
     r.set(.UNPACK, .{ .prefix = internalCallExpr, .precedence = .CALL });
 
+    // Numbers
+    r.set(.MIN, .{ .prefix = internalCallExpr, .precedence = .CALL });
+    r.set(.MAX, .{ .prefix = internalCallExpr, .precedence = .CALL });
+    r.set(.FLOOR, .{ .prefix = internalCallExpr, .precedence = .CALL });
+
     // I/O
     r.set(.PRINT, .{ .prefix = internalCallExpr, .precedence = .CALL });
 

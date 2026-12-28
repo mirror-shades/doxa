@@ -19,7 +19,7 @@ pub const EnumId = hir_types.EnumId;
 /// float division the generator converts into.
 /// `WrapAdd`, `WrapSub` and `WrapMul` are `+%`, `-%` and `*%`: modular, never
 /// checked. Every other `int` or `byte` `Add` / `Sub` / `Mul` faults on overflow.
-pub const ArithOp = enum { Add, Sub, Mul, Div, IntDiv, Mod, Pow, WrapAdd, WrapSub, WrapMul };
+pub const ArithOp = enum { Add, Sub, Mul, Div, IntDiv, Mod, Pow, WrapAdd, WrapSub, WrapMul, Min, Max };
 pub const CompareOp = enum { Eq, Ne, Lt, Le, Gt, Ge };
 pub const ModuleId = ids.ModuleId;
 
@@ -170,6 +170,8 @@ pub const Op = union(enum) {
     // ── Numbers ──
     arith: struct { op: ArithOp, lhs: ValueId, rhs: ValueId },
     neg: Unary,
+    /// The greatest whole float not above a `float`.
+    floor: Unary,
     /// A numeric conversion to the result type (int, byte, float).
     convert: Unary,
 
@@ -205,9 +207,12 @@ pub const Op = union(enum) {
     /// scalar (`int`, `float`, `byte`, `tetra`) written as `to_string` writes it.
     str_concat: struct { arena: ValueId, parts: []const ValueId },
     str_len: Unary,
-    /// A view of `string`'s bytes from `start`, `length` long, clamped to its
-    /// end; allocates nothing (`plan/strings.md`, Phase 2).
-    str_substring: struct { string: ValueId, start: ValueId, length: ValueId },
+    /// A view of `string`'s bytes from `start`, `length` long; allocates
+    /// nothing (`plan/strings.md`, Phase 2). Faults when the range does not lie
+    /// in the string, as popping an empty string when `pop`: `@pop`'s last byte
+    /// is a `str_char` and the rest this, and each checks for itself, since
+    /// either may go unused and be dropped.
+    str_substring: struct { string: ValueId, start: ValueId, length: ValueId, pop: bool = false },
     /// The value a string buffer holds. `buffer` is a `ref` to a string.
     str_view: struct { buffer: ValueId },
     /// Store `value` into a string buffer, which keeps no spare room.
@@ -218,16 +223,15 @@ pub const Op = union(enum) {
     /// (`doxa_str_append`).
     str_append: struct { buffer: ValueId, arena: ValueId, from: ValueId, parts: []const ValueId },
     str_find: struct { string: ValueId, needle: ValueId },
-    /// `string` with `insert` placed before byte `index`, clamped to the
-    /// string's bounds.
+    /// `string` with `insert` placed before byte `index`. Faults unless
+    /// `0 <= index <= length`.
     str_insert: struct { arena: ValueId, string: ValueId, index: ValueId, insert: ValueId },
-    /// `string` without the byte at `index`; an index out of range leaves it
-    /// whole. A view when the byte is the first or the last; otherwise a new
+    /// `string` without the byte at `index`. Bounds-checked. A view when the byte is the first or the last; otherwise a new
     /// string in `arena`.
     str_remove: StringIndex,
     /// A view of the byte at `index`, a one-byte string. Bounds-checked, like
-    /// an array element read.
-    str_char: struct { string: ValueId, index: ValueId },
+    /// an array element read; `pop` as in `str_substring`.
+    str_char: struct { string: ValueId, index: ValueId, pop: bool = false },
     str_to_int: Unary,
     str_to_float: Unary,
     str_to_byte: Unary,
@@ -247,6 +251,9 @@ pub const Op = union(enum) {
     /// per element; null where zeroed storage already is that value, or where
     /// every element is about to be stored.
     array_new: struct { arena: ValueId, length: ?ValueId, fill: ?ValueId = null },
+    /// The one constant empty array of the result's type, which nothing may
+    /// change or keep (`empty.zig`).
+    array_empty,
     array_from_fixed: ArenaOperand,
     array_range: struct { arena: ValueId, start: ValueId, end: ValueId },
     array_get: struct { array: ValueId, index: ValueId },
@@ -259,7 +266,8 @@ pub const Op = union(enum) {
     array_insert: struct { array: ValueId, index: ValueId, value: ValueId },
     array_remove: struct { array: ValueId, index: ValueId },
     array_clear: Unary,
-    /// `length` elements from `start`, clamped to the array's bounds.
+    /// `length` elements from `start`. Faults when the range does not lie in
+    /// the array.
     array_slice: struct { arena: ValueId, array: ValueId, start: ValueId, length: ValueId },
     array_concat: struct { arena: ValueId, lhs: ValueId, rhs: ValueId },
     array_find: struct { array: ValueId, value: ValueId },
@@ -497,6 +505,10 @@ pub const Signature = struct {
     /// By parameter: a struct the callee keeps no pointer to, so the caller
     /// may pass one from its frame. Empty when it borrows none.
     borrows: []const bool = &.{},
+    /// By parameter: a dynamic array the callee neither changes nor keeps, so
+    /// the caller may pass a constant one (`empty.zig`). Empty when no call
+    /// needs to know.
+    reads: []const bool = &.{},
 
     pub fn callerArena(self: Signature) ?u32 {
         for (self.roles, 0..) |role, i| {
@@ -645,6 +657,7 @@ pub fn mayShrinkArray(op: *const Op) bool {
         .constant,
         .arith,
         .neg,
+        .floor,
         .convert,
         .cmp,
         .tetra_binary,
@@ -673,6 +686,7 @@ pub fn mayShrinkArray(op: *const Op) bool {
         .str_to_byte,
         .to_string,
         .array_new,
+        .array_empty,
         .array_get,
         .array_set,
         .array_len,

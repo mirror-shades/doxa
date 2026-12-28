@@ -12,6 +12,7 @@ const hir = @import("../codegen/hir/register/ir.zig");
 const hir_verify = @import("../codegen/hir/register/verify.zig");
 const hir_arenas = @import("../codegen/hir/register/arenas.zig");
 const hir_frame = @import("../codegen/hir/register/frame.zig");
+const hir_empty = @import("../codegen/hir/register/empty.zig");
 
 /// Lowering first fixes the program's link identities, then the generator
 /// binds every global site to its link name; only then are constants folded
@@ -51,7 +52,8 @@ pub fn lowerProgram(memory_manager: *MemoryManager, semantic_analyzer: *Semantic
     for (module.functions, module.program.functions) |*f, sig| {
         defer _ = scratch.reset(.retain_capacity);
         const fault = try hir_verify.verify(scratch.allocator(), &module.program, f) orelse
-            try hir_frame.check(scratch.allocator(), &module.program, sig, f) orelse continue;
+            try hir_frame.check(scratch.allocator(), &module.program, sig, f) orelse
+            try hir_empty.check(scratch.allocator(), &module.program, sig, f) orelse continue;
         var text = std.Io.Writer.Allocating.init(allocator);
         try hir_verify.writeFault(&text.writer, &module.program, f, fault);
         reporter.reportInternal("the register HIR failed verification. This is a compiler bug, not an error in the program\n{s}", .{text.written()}, @src());

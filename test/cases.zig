@@ -400,6 +400,17 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_wrap_operators_results[0..],
     },
     .{
+        .name = "std.math min, max and floor",
+        .path = "./test/misc/std_math_min_max_floor.doxa",
+        .expected_print = answers.expected_std_math_min_max_floor_results[0..],
+    },
+    .{
+        .name = "@min, @max and @floor",
+        .path = "./test/misc/min_max_floor.doxa",
+        .expected_print = answers.expected_min_max_floor_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
         .name = "a byte power that fits is exact",
         .path = "./test/misc/byte_pow.doxa",
         .expected_print = answers.expected_byte_pow_results[0..],
@@ -647,6 +658,15 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "each copies an element written through a second loan of one global",
+        .path = "./test/misc/each_shared_two_loans.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "row [1]" },
+            .{ .value = "row [78]" },
+            .{ .value = "row [1]" },
+        },
+    },
+    .{
         .name = "printing reaches structs at any depth",
         .path = "./test/misc/print_nested_structs.doxa",
         .expected_print = &[_]print_result{
@@ -830,6 +850,32 @@ const shared_cases = [_]Case{
         .max_bytes_asked = 10_000_000,
     },
     .{
+        .name = "memory: an empty array argument is shared only where nothing changes or keeps it",
+        .path = "./test/misc/memory/empty_arguments.doxa",
+        .expected_print = answers.expected_memory_empty_arguments_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "opt=2: an empty array argument is shared only where nothing changes or keeps it",
+        .path = "./test/misc/memory/empty_arguments.doxa",
+        .build_args = &.{"--opt=2"},
+        .expected_print = answers.expected_memory_empty_arguments_results[0..],
+        .pipelines = &.{.run},
+    },
+    .{
+        .name = "memory: an arena opened on some paths only holds what they make",
+        .path = "./test/misc/memory/late_arenas.doxa",
+        .expected_print = answers.expected_memory_late_arenas_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "opt=2: an arena opened on some paths only holds what they make",
+        .path = "./test/misc/memory/late_arenas.doxa",
+        .build_args = &.{"--opt=2"},
+        .expected_print = answers.expected_memory_late_arenas_results[0..],
+        .pipelines = &.{.run},
+    },
+    .{
         .name = "memory: string variables are buffers",
         .path = "./test/misc/memory/string_buffers.doxa",
         .expected_print = answers.expected_memory_string_buffers_results[0..],
@@ -912,7 +958,7 @@ const shared_cases = [_]Case{
         .max_site_peak = 16_384,
     },
     .{
-        .name = "string slices and pops are clamped views",
+        .name = "string slices and pops are views",
         .path = "./test/misc/string_slice_views.doxa",
         .expected_print = answers.expected_string_slice_views_results[0..],
         .pipelines = memory_pipelines,
@@ -1588,6 +1634,52 @@ const shared_cases = [_]Case{
         .expect_stderr = "inline_zig_import_missing.doxa:3:1: Inline zig block imports 'zig_import/missing.zig', which is not a file beside 'inline_zig_import_missing.doxa'",
     },
     .{
+        .name = "inline zig: a block's import that imports a missing file is reported in that import",
+        .path = "./test/misc/inline_zig_import_missing_deep.doxa",
+        .mode = .reject,
+        .expect_error = "E7001",
+        .expect_stderr = "orphan.zig:2:23: Zig file imports 'missing.zig', which is not a file beside 'orphan.zig'",
+    },
+    .{
+        .name = "inline zig: a block and a file it imports may import the same file",
+        .path = "./test/misc/inline_zig_import_shared.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "42 42" },
+        },
+    },
+    .{
+        .name = "zig module: imports files beside it, and each module has its own copy of their state",
+        .path = "./test/misc/zig_module_import.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "left 1 2" },
+            .{ .value = "right 1" },
+            .{ .value = "back 11 11" },
+            .{ .value = "copy 2 1" },
+            .{ .value = "limit 100" },
+        },
+    },
+    .{
+        .name = "zig module: an error in a file it imports is reported in that file",
+        .path = "./test/misc/zig_module_import_error.doxa",
+        .mode = .reject,
+        .expect_error = "E7015",
+        .expect_stderr = "broken.zig:3:16: use of undeclared identifier 'nope'",
+    },
+    .{
+        .name = "zig module: an import that is not there is reported where the file spells it",
+        .path = "./test/misc/zig_module_import_missing.doxa",
+        .mode = .reject,
+        .expect_error = "E7001",
+        .expect_stderr = "orphan.zig:2:23: Zig file imports 'missing.zig', which is not a file beside 'orphan.zig'",
+    },
+    .{
+        .name = "zig module: an import path Zig cannot be given as a name is refused",
+        .path = "./test/misc/zig_module_import_name.doxa",
+        .mode = .reject,
+        .expect_error = "E7001",
+        .expect_stderr = "unnameable.zig:2:23: Zig file imports 'a=b.zig', but an imported file's path cannot hold `=` or `\\`",
+    },
+    .{
         .name = "inline zig: a misspelled error name is reported at its .doxa line",
         .path = "./test/misc/inline_zig_error_name.doxa",
         .mode = .reject,
@@ -1644,6 +1736,17 @@ const shared_cases = [_]Case{
         .path = "./test/misc/host_cpu.doxa",
         .expected_print = &[_]print_result{
             .{ .value = "true" },
+        },
+    },
+    .{
+        .name = "zig: `public` and `export fn` in text and names are left alone",
+        .path = "./test/misc/zig_qualifier_text.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "a public key" },
+            .{ .value = "an export fn here" },
+            .{ .value = "first public line" },
+            .{ .value = "7" },
+            .{ .value = "a public key" },
         },
     },
     .{
@@ -2022,6 +2125,23 @@ const shared_cases = [_]Case{
         .expect_stderr = "Division by zero at division_by_zero.doxa:2:12",
     },
     .{
+        .name = "a byte division by zero faults with its location",
+        .path = "./test/misc/division_by_zero_byte.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stdout = "0x03\n",
+        .expect_stderr = "Division by zero at division_by_zero_byte.doxa:2:12",
+    },
+    .{
+        .name = "a byte remainder by zero faults in a fast build",
+        .path = "./test/misc/modulo_by_zero_byte.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stdout = "0x01\n",
+        .expect_stderr = "Division by zero at modulo_by_zero_byte.doxa:2:12",
+    },
+    .{
         .name = "a checked integer overflow faults with its location",
         .path = "./test/misc/overflow_fault.doxa",
         .mode = .terminate,
@@ -2183,6 +2303,48 @@ const shared_cases = [_]Case{
         .mode = .terminate,
         .expect_code = 1,
         .expect_stderr = "Pop from an empty array at pop_empty_fault.doxa:3:14",
+    },
+    .{
+        .name = "a @pop of an empty string faults, its byte unused",
+        .path = "./test/misc/string_pop_empty_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Pop from an empty string at string_pop_empty_fault.doxa:4:1",
+    },
+    .{
+        .name = "a string @slice past the end faults",
+        .path = "./test/misc/string_slice_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at string_slice_fault.doxa:3:12: index 4, length 3",
+    },
+    .{
+        .name = "a string @slice whose end is past any int faults",
+        .path = "./test/misc/string_slice_length_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at string_slice_length_fault.doxa:3:12: index 9223372036854775807, length 3",
+    },
+    .{
+        .name = "an array @slice from a negative start faults",
+        .path = "./test/misc/array_slice_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at array_slice_fault.doxa:3:12: index -1, length 2",
+    },
+    .{
+        .name = "a string @insert past the end faults",
+        .path = "./test/misc/string_insert_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at string_insert_fault.doxa:3:1: index 5, length 4",
+    },
+    .{
+        .name = "a string @remove at the end faults",
+        .path = "./test/misc/string_remove_fault.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stderr = "Index out of bounds at string_remove_fault.doxa:3:1: index 2, length 2",
     },
     .{
         .name = "a string index compared with one byte still faults past the end",
@@ -2594,6 +2756,27 @@ const rejected_cases = [_]Case{
         .expect_error = "E1015",
         .expect_errors = 4,
         .expect_stderr = "const_struct_method_error.doxa:21:5: Cannot call 'relay' on immutable 'c': the method changes its receiver",
+    },
+    .{
+        .name = "@min of a string",
+        .path = "./test/syntax/min_string_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_stderr = "min_string_error.doxa:1:17: @min compares ints, floats or bytes, got string",
+    },
+    .{
+        .name = "@max of a union",
+        .path = "./test/syntax/max_union_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_stderr = "max_union_error.doxa:2:18: @max compares ints, floats or bytes, got int | float; narrow it with 'match' or 'as' first",
+    },
+    .{
+        .name = "@floor of an int",
+        .path = "./test/syntax/floor_int_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_stderr = "floor_int_error.doxa:1:19: @floor takes a float, got int",
     },
     .{
         .name = "only nothing fits a nothing annotation",
@@ -3656,6 +3839,22 @@ const rejected_cases = [_]Case{
         .name = "by-value: a parameter the call changes another way is still its own (B080)",
         .path = "./test/misc/by_value/b080_shared_writes.doxa",
         .expected_print = answers.expected_by_value_b080_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "by-value: an argument the call can change through what it is lent is copied",
+        .path = "./test/misc/by_value/overlapping_loans.doxa",
+        .expected_print = answers.expected_by_value_overlapping_loans_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "by-value: an uncopied argument stored through a loan outlives its source",
+        .path = "./test/misc/by_value/stored_beside_loan.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "{ n: 0, xs: [0], name: \"entry 0\" } { n: 2, xs: [2], name: \"entry 2\" }" },
+            .{ .value = "[\"entry 0\", \"entry 1\", \"entry 2\"] entry 2 { n: 2, xs: [2], name: \"entry 2\" }" },
+            .{ .value = "[\"entry 0\", \"entry 1\", \"entry 2\"] entry 2 { n: 2, xs: [2], name: \"entry 2\" } entry 2" },
+        },
         .pipelines = memory_pipelines,
     },
     .{

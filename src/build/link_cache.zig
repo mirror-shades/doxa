@@ -81,13 +81,18 @@ pub const Entry = struct {
 // Unlike objects, the outputs are ordinary mutable files. Check their bytes
 // even when size and timestamps match. Stream a fast checksum so validation
 // costs less than relinking and splitting a large debug binary.
+//
+// Not Wyhash: it multiplies the input by its state, so a word equal to one of
+// its constants, 48 bytes or a multiple into the file, makes it forget what
+// came before. Zig's runtime carries those constants into every binary. Each
+// step of XxHash64 can be undone, so none forgets.
 fn addOutput(key: *hashing.KeyBuilder, io: std.Io, path: []const u8) !void {
     const cwd = std.Io.Dir.cwd();
     const stat = try cwd.statFile(io, path, .{ .follow_symlinks = false });
     if (stat.kind != .file or stat.size == 0) return error.InvalidOutput;
     const file = try cwd.openFile(io, path, .{});
     defer file.close(io);
-    var checksum = std.hash.Wyhash.init(0);
+    var checksum = std.hash.XxHash64.init(0);
     var buf: [64 * 1024]u8 = undefined;
     var offset: u64 = 0;
     while (offset < stat.size) {

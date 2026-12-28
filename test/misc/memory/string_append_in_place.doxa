@@ -26,13 +26,13 @@ entry function main() {
     @push(s, "X")
     var t is snap
     @push(t, "Y")
-    @print("{@slice(snap, 78, 5)} {@slice(s, 78, 5)} {@slice(t, 78, 5)}\n")
+    @print("{@slice(snap, 78, 2)} {@slice(s, 78, 3)} {@slice(t, 78, 3)}\n")
 
     # A part that is the buffer itself, or bytes of it.
     @push(s, s)
     @print("{@length(s)} {@slice(s, 78, 4)}\n")
     @push(s, @slice(s, 0, 3))
-    @print("{@slice(s, 158, 10)}\n")
+    @print("{@slice(s, 158, 7)}\n")
     @push(s, "")
     @print("{@length(s)}\n")
 

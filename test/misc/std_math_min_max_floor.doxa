@@ -1,0 +1,25 @@
+module std from @std()
+
+# Parsed at run time, so nothing here is a constant.
+function f(text :: string) returns float {
+    return @float(text)
+}
+
+public entry function main() {
+    const lowest is std.math.minInt()
+    const highest is std.math.maxInt()
+    std.io.println("min {std.math.min(3, -4)} {std.math.min(-4, 3)} {std.math.min(5, 5)} {std.math.min(lowest, highest)}")
+    std.io.println("max {std.math.max(3, -4)} {std.math.max(-4, 3)} {std.math.max(5, 5)} {std.math.max(lowest, highest)}")
+    std.io.println("byte {std.math.min(0x0F, 0xF0)} {std.math.max(0x0F, 0xF0)}")
+
+    std.io.println("fmin {std.math.fmin(f("1.5"), f("-2.5"))} {std.math.fmin(f("-inf"), f("0.0"))} {std.math.fmin(1, 2)}")
+    std.io.println("fmax {std.math.fmax(f("1.5"), f("-2.5"))} {std.math.fmax(f("inf"), f("0.0"))} {std.math.fmax(1, 2)}")
+    std.io.println("nan {std.math.fmin(f("nan"), 1)} {std.math.fmin(1, f("nan"))} {std.math.fmax(f("nan"), 1)} {std.math.fmax(1, f("nan"))}")
+    std.io.println("zeros {std.math.fmin(0.0, -0.0)} {std.math.fmin(-0.0, 0.0)} {std.math.fmax(0.0, -0.0)} {std.math.fmax(-0.0, 0.0)}")
+
+    std.io.println("floor {std.math.floor(f("1.5"))} {std.math.floor(f("-1.5"))} {std.math.floor(f("2.0"))} {std.math.floor(f("-2.0"))}")
+    std.io.println("floor small {std.math.floor(f("0.9999999999999999"))} {std.math.floor(f("-1e-300"))} {std.math.floor(f("0.0"))} {std.math.floor(f("-0.0"))}")
+    std.io.println("floor large {std.math.floor(f("4503599627370495.5"))} {std.math.floor(f("-4503599627370495.5"))} {std.math.floor(f("9223372036854775808"))} {std.math.floor(f("-9223372036854775808"))} {std.math.floor(f("-1e19"))}")
+    std.io.println("floor special {std.math.floor(f("inf"))} {std.math.floor(f("-inf"))} {std.math.floor(f("nan"))}")
+    std.io.println("floor to int {@int(std.math.floor(f("-7.25")))}")
+}

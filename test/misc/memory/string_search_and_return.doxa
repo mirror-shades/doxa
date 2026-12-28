@@ -9,7 +9,7 @@ function pieces(text :: string) returns string[] {
     var atComma is @find(rest, ",")
     while atComma >= 0 {
         @push(parts, @slice(rest, 0, atComma))
-        rest is @slice(rest, atComma + 1, @length(rest))
+        rest is @slice(rest, atComma + 1, @length(rest) - atComma - 1)
         atComma is @find(rest, ",")
     }
     @push(parts, rest)
@@ -23,7 +23,7 @@ function mixed(text :: string, replace :: int) returns string[] {
     if replace > 0 then rest is text + "!"
     @push(parts, rest)
     @push(parts, "")
-    @push(parts, @slice(rest, 1, 8))
+    @push(parts, @slice(rest, 1, @length(rest) - 1))
     return parts
 }
 

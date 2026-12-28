@@ -1,0 +1,21 @@
+# One global lent to two `^` parameters: by its name and as a `^` parameter it
+# was lent to, which the borrow check (E3006) cannot tell apart. A loop over
+# one of them still copies the element a write through the other changes. In
+# a file of its own: no call here hands on an `as` or `match` name.
+var shared :: int[][] is [[1], [2]]
+
+function overTwoLoans(^xs :: int[][], ^ys :: int[][]) {
+    each row in xs {
+        ys[0][0] is 77
+        ys[1][0] is 78
+        @print("row {row}\n")
+    }
+}
+function lendTwice(^xs :: int[][]) { overTwoLoans(^xs, ^shared) }
+
+entry function main() {
+    lendTwice(^shared)
+    var a :: int[][] is [[1]]
+    var b :: int[][] is [[1], [2]]
+    overTwoLoans(^a, ^b)
+}

@@ -15,10 +15,6 @@ const ArrayHeader = abi.ArrayHeader;
 const ARRAY_TAG = abi.ARRAY_TAG;
 const VALUE_TAG = abi.VALUE_TAG;
 
-fn clampMin(a: u64, b: u64) u64 {
-    return if (a < b) b else a;
-}
-
 /// Give `hdr` room for `required_len` elements, moving them to a bigger buffer
 /// when it has none. Slots past `hdr.len` are not initialized.
 fn ensureArrayCapacity(hdr: *ArrayHeader, required_len: u64) bool {
@@ -34,9 +30,9 @@ fn ensureArrayCapacity(hdr: *ArrayHeader, required_len: u64) bool {
     if (hdr.data) |data| {
         const old = @as([*]u8, @ptrCast(data))[0..@intCast(hdr.elem_size * hdr.cap)];
         const used: usize = @intCast(hdr.elem_size * hdr.len);
-        hdr.data = scope_arena.growBuffer(hdr.scope, old, used, new_bytes, @returnAddress());
+        hdr.data = scope_arena.growBuffer(hdr.scope.?, old, used, new_bytes, @returnAddress());
     } else {
-        hdr.data = scope_arena.allocBuffer(hdr.scope, new_bytes, @returnAddress());
+        hdr.data = scope_arena.allocBuffer(hdr.scope.?, new_bytes, @returnAddress());
     }
     hdr.cap = new_cap;
     return true;
@@ -60,16 +56,24 @@ fn extendTo(hdr: *ArrayHeader, idx: u64) void {
 /// 5=nothing, 6=array(*ArrayHeader), 7=struct(ptr), 8=enum(i64 variant index),
 /// 9=value(DoxaValue, a union or group element).
 /// The `init_len` elements are zero; spare room past them is not initialized.
+/// An empty array has no buffer until its first element: many never get one.
 pub fn arrayNewIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *ArrayHeader {
-    const cap = clampMin(init_len, scope_arena.min_capacity);
+    const hdr = arrayUnfilledIn(scope, elem_size, elem_tag, init_len);
+    const bytes: usize = @intCast(elem_size * init_len);
+    // A large buffer's pages come zeroed from the system.
+    if (bytes != 0 and elem_size * hdr.cap < scope_arena.large_buffer_bytes) @memset(@as([*]u8, @ptrCast(hdr.data.?))[0..bytes], 0);
+    return hdr;
+}
+
+/// An array of `init_len` elements the caller is about to store, every one.
+/// Inline, so that the allocation is charged to that caller.
+pub inline fn arrayUnfilledIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *ArrayHeader {
+    const cap = if (init_len == 0) 0 else @max(init_len, scope_arena.min_capacity);
     const hdr_ptr = scope_arena.create(scope, ArrayHeader);
     const data_bytes: usize = @intCast(elem_size * cap);
     var data_ptr: ?*anyopaque = null;
     if (data_bytes != 0) {
-        const buf = scope_arena.allocBuffer(scope, data_bytes, @returnAddress());
-        // A large buffer's pages come zeroed from the system.
-        if (data_bytes < scope_arena.large_buffer_bytes) @memset(buf[0..@intCast(elem_size * init_len)], 0);
-        data_ptr = @ptrCast(buf);
+        data_ptr = @ptrCast(scope_arena.allocBuffer(scope, data_bytes, @returnAddress()));
     }
     hdr_ptr.* = ArrayHeader{
         .data = data_ptr,
@@ -209,6 +213,7 @@ fn fixedArrayToNested(
     }
 
     const outer = arrayNewIn(scope, @sizeOf(*anyopaque), ARRAY_TAG, n);
+    if (n == 0) return outer;
     var stride: u64 = inner_elem_size;
     var d: u64 = 1;
     while (d < depth) : (d += 1) stride *= sizes[d];
@@ -279,21 +284,13 @@ test "an array grown past the large size keeps its elements, and a skipped one r
     for (0..n) |i| try std.testing.expectEqual(@as(i64, @intCast(i + 1)), doxa_array_get_i64(hdr, i));
 
     // Stale slots under a shortened length are zeroed when skipped over.
-    doxa_array_clear(hdr);
+    hdr.len = 0;
     doxa_array_set_i64(hdr, 3, 9);
     for ([_]i64{ 0, 0, 0, 9 }, 0..) |expected, i| {
         try std.testing.expectEqual(expected, doxa_array_get_i64(hdr, i));
     }
     const fresh = arrayNewIn(scope, 8, 0, n);
     try std.testing.expectEqual(@as(i64, 0), doxa_array_get_i64(fresh, n - 1));
-}
-
-/// Move element `from` of `h` to `to`: the element stays in `h`'s arena, so
-/// nothing is copied.
-fn moveElement(h: *ArrayHeader, to: u64, from: u64) void {
-    const base: [*]u8 = @ptrCast(h.data.?);
-    const size: usize = @intCast(h.elem_size);
-    @memcpy(base[@as(usize, @intCast(to)) * size ..][0..size], base[@as(usize, @intCast(from)) * size ..][0..size]);
 }
 
 pub export fn doxa_array_len(hdr: *ArrayHeader) callconv(.c) u64 {
@@ -473,30 +470,24 @@ pub export fn doxa_pack_bytes(scope: *Scope, hdr: ?*ArrayHeader, out_ptr: *?[*]c
     out_len.* = copy.len;
 }
 
-/// `@pack` of a fresh byte array, which nothing else holds: its own bytes,
-/// now a string's, never written again (`plan/strings.md`, Phase 4).
-pub export fn doxa_bytes_view(hdr: ?*ArrayHeader, out_ptr: *?[*]const u8, out_len: *u64) callconv(.c) void {
-    const bytes = byteSlice(hdr);
-    out_ptr.* = if (bytes.len == 0) null else bytes.ptr;
-    out_len.* = bytes.len;
-}
-
 /// `@unpack`: a byte array in `scope` holding a copy of a string's bytes.
 pub export fn doxa_unpack_bytes(scope: *Scope, ptr: ?[*]const u8, len: u64) callconv(.c) ?*ArrayHeader {
     const bytes = strings.sliceFromDoxaString(.{ .ptr = ptr, .len = len });
-    const result = doxa_array_new(scope, 1, 1, bytes.len);
+    const result = arrayUnfilledIn(scope, 1, 1, bytes.len);
     @memcpy(byteSlice(result), bytes);
     return result;
 }
 
-pub export fn doxa_find_array(hdr: ?*ArrayHeader, value: i64) callconv(.c) i64 {
-    const h = hdr orelse return -1;
-    var idx: u64 = 0;
-    while (idx < h.len) : (idx += 1) {
-        const elem = doxa_array_get_i64(h, idx);
-        if (elem == value) return @intCast(idx);
-    }
-    return -1;
+/// `@find` of an element stored as one word or one byte: the first whose bits
+/// are `value`'s.
+pub export fn doxa_find_array(h: *const ArrayHeader, value: i64) callconv(.c) i64 {
+    if (h.len == 0) return -1;
+    const len: usize = @intCast(h.len);
+    const found = if (h.elem_size == 1)
+        std.mem.indexOfScalar(u8, @as([*]const u8, @ptrCast(h.data.?))[0..len], @truncate(@as(u64, @bitCast(value))))
+    else
+        std.mem.indexOfScalar(i64, @as([*]const i64, @ptrCast(@alignCast(h.data.?)))[0..len], value);
+    return if (found) |i| @intCast(i) else -1;
 }
 
 pub export fn doxa_find_array_str(hdr: ?*ArrayHeader, n_ptr: ?[*]const u8, n_len: u64) callconv(.c) i64 {
@@ -513,90 +504,31 @@ pub export fn doxa_find_array_str(hdr: ?*ArrayHeader, n_ptr: ?[*]const u8, n_len
     return -1;
 }
 
-/// Open a gap at `pos` by moving every element from `pos` on one place up.
-/// The caller has already grown `h.len` by one.
-fn shiftUp(h: *ArrayHeader, pos: u64, old_len: u64) void {
-    // A nothing[] has a length but no buffer to shift.
+// `@insert` and `@remove` change an array in place: its header never moves, so
+// the register HIR treats them as effects on the array value. The program has
+// checked the index, and stores or loads the element itself; only moving the
+// elements after it is left to do here.
+
+/// Make `h` one element longer, with element `idx <= len` the caller's to
+/// store and those from there on moved one place up.
+pub export fn doxa_array_open_gap(h: *ArrayHeader, idx: u64) callconv(.c) void {
+    if (!ensureArrayCapacity(h, h.len + 1)) fault.outOfMemory();
+    moveTail(h, idx + 1, idx);
+    h.len += 1;
+}
+
+/// Make `h` one element shorter: those after element `idx < len` move one
+/// place down, over it.
+pub export fn doxa_array_close_gap(h: *ArrayHeader, idx: u64) callconv(.c) void {
+    moveTail(h, idx, idx + 1);
+    h.len -= 1;
+}
+
+/// Move the elements of `h` from `from` to its end so that they start at `to`.
+fn moveTail(h: *ArrayHeader, to: u64, from: u64) void {
+    // A nothing[] has a length but no buffer.
     if (h.elem_size == 0) return;
-    var i: u64 = old_len;
-    while (i > pos) : (i -= 1) moveElement(h, i, i - 1);
-}
-
-/// Close the gap at `pos` by moving every later element one place down.
-fn shiftDown(h: *ArrayHeader, pos: u64) void {
-    if (h.elem_size == 0) return;
-    var i: u64 = pos;
-    while (i + 1 < h.len) : (i += 1) moveElement(h, i, i + 1);
-}
-
-/// The insertion point for `idx` in `h`, with room for one more element, or
-/// null when `idx` is out of range or the array cannot grow.
-fn openInsert(h: *ArrayHeader, idx: i64) ?u64 {
-    if (idx < 0) return null;
-    const pos: u64 = @intCast(idx);
-    if (pos > h.len) return null;
-    const old_len = h.len;
-    if (!ensureArrayCapacity(h, old_len + 1)) return null;
-    h.len = old_len + 1;
-    shiftUp(h, pos, old_len);
-    return pos;
-}
-
-// The length-changing operations mutate in place: a dynamic array's header
-// never moves, so the register HIR treats them as effects on the array value.
-
-pub export fn doxa_array_insert(h: *ArrayHeader, idx: i64, value: i64) callconv(.c) void {
-    const pos = openInsert(h, idx) orelse return;
-    doxa_array_set_i64(h, pos, value);
-}
-
-pub export fn doxa_array_remove(h: *ArrayHeader, idx: i64) callconv(.c) i64 {
-    const pos = removalIndex(h, idx) orelse return 0;
-    const removed = doxa_array_get_i64(h, pos);
-    shiftDown(h, pos);
-    h.len -= 1;
-    return removed;
-}
-
-pub export fn doxa_array_insert_str(h: *ArrayHeader, idx: i64, str_ptr: ?[*]const u8, str_len: u64) callconv(.c) void {
-    const pos = openInsert(h, idx) orelse return;
-    doxa_array_set_str(h, pos, str_ptr, str_len);
-}
-
-pub export fn doxa_array_remove_str(h: *ArrayHeader, idx: i64, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {
-    out_ptr.* = null;
-    out_len.* = 0;
-    const pos = removalIndex(h, idx) orelse return;
-    doxa_array_get_str(h, pos, out_ptr, out_len);
-    shiftDown(h, pos);
-    h.len -= 1;
-}
-
-/// Insert a union or group element (tag 9) at `idx`.
-pub export fn doxa_array_insert_value(h: *ArrayHeader, idx: i64, value: *const abi.DoxaValue) callconv(.c) void {
-    const pos = openInsert(h, idx) orelse return;
-    doxa_array_set_value(h, pos, value);
-}
-
-/// Remove the union or group element (tag 9) at `idx` into `out_removed`.
-pub export fn doxa_array_remove_value(h: *ArrayHeader, idx: i64, out_removed: *abi.DoxaValue) callconv(.c) void {
-    const pos = removalIndex(h, idx) orelse {
-        doxa_array_get_value(h, std.math.maxInt(u64), out_removed);
-        return;
-    };
-    doxa_array_get_value(h, pos, out_removed);
-    shiftDown(h, pos);
-    h.len -= 1;
-}
-
-/// The position `idx` names in `h`, or null when it is out of range.
-fn removalIndex(h: *const ArrayHeader, idx: i64) ?u64 {
-    if (idx < 0) return null;
-    const pos: u64 = @intCast(idx);
-    return if (pos < h.len) pos else null;
-}
-
-/// `@clear` of an array: empty it in place.
-pub export fn doxa_array_clear(h: *ArrayHeader) callconv(.c) void {
-    h.len = 0;
+    const base: [*]u8 = @ptrCast(h.data.?);
+    const bytes: usize = @intCast((h.len - from) * h.elem_size);
+    @memmove(base[@intCast(to * h.elem_size)..][0..bytes], base[@intCast(from * h.elem_size)..][0..bytes]);
 }

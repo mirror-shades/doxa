@@ -115,10 +115,38 @@ pub const expected_by_value_write_routes_results = [_]print_result{
     .{ .value = "intrinsic 4 3" },
     .{ .value = "intrinsic method 2 3" },
     .{ .value = "rebind 5 1" },
+    .{ .value = "as name 7 { n: 1 }" },
+    .{ .value = "as name lent 2 { n: 1 }" },
+    .{ .value = "as path 2 { n: 1 }" },
+    .{ .value = "match field 3 { c: { n: 1 }, xs: [1, 2] }" },
+    .{ .value = "chosen 2 1" },
 };
 
 pub const expected_by_value_cross_module_results = [_]print_result{
     .{ .value = "1 0 1" },
+    .{ .value = "[1, 2] [9, 2]" },
+};
+
+pub const expected_by_value_overlapping_loans_results = [_]print_result{
+    .{ .value = "whole [1, 2]" },
+    .{ .value = "grown [99, 2]" },
+    .{ .value = "fixed [1, 2] [99, 2]" },
+    .{ .value = "struct [1]" },
+    .{ .value = "chained [101]" },
+    .{ .value = "recursive [201][301][401]" },
+    .{ .value = "union { n: 1, xs: [1] }" },
+    .{ .value = "view { n: 1, xs: [1] }" },
+    .{ .value = "destructured 1 [1]" },
+    .{ .value = "element [1]" },
+    .{ .value = "chosen [101]" },
+    .{ .value = "kept [201] [301] [201]" },
+    .{ .value = "borrowed [301] [401]" },
+    .{ .value = "borrowed [201] [501]" },
+    .{ .value = "borrowed [201] [501]" },
+    .{ .value = "quantifier false" },
+    .{ .value = "receiver [1] [101] [5]" },
+    .{ .value = "global [1] [101]" },
+    .{ .value = "global parameter [1, 2] [99, 2] [1]" },
 };
 
 pub const expected_by_value_read_only_results = [_]print_result{
@@ -146,7 +174,6 @@ pub const expected_string_pop_bytes_results = [_]print_result{
     .{ .value = "[151] 2" },
     .{ .value = "[230] 1" },
     .{ .value = "[97] 0" },
-    .{ .value = "0 0" },
 };
 
 pub const expected_alias_repush_union_results = [_]print_result{
@@ -207,6 +234,21 @@ pub const expected_std_math_results = [_]print_result{
     .{ .value = "float max true true" },
     .{ .value = "float min true" },
     .{ .value = "float normal true true" },
+};
+
+pub const expected_std_math_min_max_floor_results = [_]print_result{
+    .{ .value = "min -4 -4 5 -9223372036854775808" },
+    .{ .value = "max 3 3 5 9223372036854775807" },
+    .{ .value = "byte 15 240" },
+    .{ .value = "fmin -2.5 -inf 1.0" },
+    .{ .value = "fmax 1.5 inf 2.0" },
+    .{ .value = "nan nan nan nan nan" },
+    .{ .value = "zeros 0.0 -0.0 0.0 -0.0" },
+    .{ .value = "floor 1.0 -2.0 2.0 -2.0" },
+    .{ .value = "floor small 0.0 -1.0 0.0 -0.0" },
+    .{ .value = "floor large 4503599627370495.0 -4503599627370496.0 9223372036854776000.0 -9223372036854776000.0 -10000000000000000000.0" },
+    .{ .value = "floor special inf -inf nan" },
+    .{ .value = "floor to int -8" },
 };
 
 pub const expected_slice_heap_string_results = [_]print_result{
@@ -576,6 +618,44 @@ pub const expected_memory_join_fresh_with_held_results = [_]print_result{
 
 pub const expected_memory_string_interpolation_loop_results = [_]print_result{
     .{ .value = "247780" },
+};
+
+pub const expected_memory_empty_arguments_results = [_]print_result{
+    .{ .value = "0 0 100 0 0 0 3" },
+    .{ .value = "215 1 1 [9]" },
+    .{ .value = "0 0 [] [] -1 [] 0" },
+    .{ .value = "0 0 100 0 0 0 3" },
+    .{ .value = "215 1 1 [9]" },
+    .{ .value = "0 0 [] [] -1 [] 0" },
+    .{ .value = "0 0 100 0 0 0 3" },
+    .{ .value = "215 1 1 [9]" },
+    .{ .value = "0 0 [] [] -1 [] 0" },
+    .{ .value = "[1] [2] [3, 4] 0" },
+    .{ .value = "[] [[4]] [\"j!\"]" },
+    .{ .value = "p? [\"t\"] 0" },
+    .{ .value = "[{ x: 1, y: 2 }] [Shade.Dark, Kind.High]" },
+    .{ .value = "[\"a\", \"b\", \"s2\", \"s3\", \"s4\", \"s5\", \"s6\", \"s7\", \"s8\", \"s9\", \"s10\"]" },
+    .{ .value = "0 [] []" },
+    .{ .value = "[3, 3]" },
+};
+
+pub const expected_memory_late_arenas_results = [_]print_result{
+    .{ .value = "[] [bad: -1] [m] [nm: -2] [nm large 200]" },
+    .{ .value = "[] [bad: -1] [large 200]" },
+    .{ .value = "[g] [g01234567891011]" },
+    .{ .value = "[] [empty row 1] [bad 9 at 1,1] [negative at 1,2]" },
+    .{ .value = "[<1><3>] [] [<7>]" },
+    .{ .value = "[.1357] nothing { text: \"bad: -15\", place: 0 } { text: \"found 25\", place: 25 }" },
+    .{ .value = "[one] [two2] [bad: -3] [ls] [else large 400]" },
+    .{ .value = "[] [bad: -1] [m] [nm: -2] [nm large 200]" },
+    .{ .value = "[] [bad: -1] [large 200]" },
+    .{ .value = "[g] [g01234567891011]" },
+    .{ .value = "[] [empty row 1] [bad 9 at 1,1] [negative at 1,2]" },
+    .{ .value = "[<1><3>] [] [<7>]" },
+    .{ .value = "[.1357] nothing { text: \"bad: -15\", place: 0 } { text: \"found 25\", place: 25 }" },
+    .{ .value = "[one] [two2] [bad: -3] [ls] [else large 400]" },
+    .{ .value = "4 [\"bad: -3\", \"77\", \"88\"]" },
+    .{ .value = "2" },
 };
 
 pub const expected_memory_string_buffers_results = [_]print_result{
@@ -1821,6 +1901,16 @@ pub const expected_string_byte_equality_results = [_]print_result{
     .{ .value = "2" },
 };
 
+pub const expected_min_max_floor_results = [_]print_result{
+    .{ .value = "int -4 3 5 9" },
+    .{ .value = "byte 0x0F 0xF0 byte 240" },
+    .{ .value = "float -2.5 1.5 1.5 3.0 float" },
+    .{ .value = "nan 1.0 1.0 false" },
+    .{ .value = "floor 1.0 -2.0 -0.0 10000000000000000000.0 -inf 2.0" },
+    .{ .value = "constant 8 2 0x05 1.0 -1.0 14" },
+    .{ .value = "clamped 10 20 30" },
+};
+
 pub const expected_string_slice_views_results = [_]print_result{
     .{ .value = "[hello] 5" },
     .{ .value = "[ell] 3" },
@@ -1828,12 +1918,9 @@ pub const expected_string_slice_views_results = [_]print_result{
     .{ .value = "[] 0" },
     .{ .value = "[] 0" },
     .{ .value = "[] 0" },
-    .{ .value = "[] 0" },
-    .{ .value = "[o] 1" },
-    .{ .value = "[] 0" },
     .{ .value = "[o!] 2" },
     .{ .value = "c Y X [ab]" },
-    .{ .value = "[b] [a] [] [Q] 1" },
+    .{ .value = "[b] [a] [Q] 1" },
     .{ .value = "z [] 0" },
     .{ .value = "Q []" },
     .{ .value = "h [g]" },

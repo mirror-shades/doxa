@@ -28,7 +28,7 @@ function countField(doc :: Doc) returns int {
 function findWindows(text :: string, window :: int) returns int {
     var total is 0
     for start is 0 while start < @length(text) do start += window {
-        total += @find(@slice(text, start, window), "da")
+        total += @find(@slice(text, start, @min(window, @length(text) - start)), "da")
     }
     return total
 }

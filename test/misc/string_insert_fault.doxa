@@ -1,0 +1,3 @@
+var s is "abc"
+@insert(s, 3, "d")
+@insert(s, 5, "e")

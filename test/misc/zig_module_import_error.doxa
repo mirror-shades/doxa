@@ -1,0 +1,7 @@
+# A Zig compile error inside a file a `.zig` module imports is reported in that
+# file.
+module Calc from "zig_import/uses_broken.zig"
+
+entry function main() {
+    @print("{Calc.twice(21)}\n")
+}

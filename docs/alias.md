@@ -25,7 +25,7 @@ Core Rules
 
     No lending the receiver — A method reaches its receiver in place, so what holds the receiver, or an element an `each` borrows from it, cannot also be passed to the method's alias parameters: `game.absorb(^game)` is an error (E3006).
 
-    Alias + by-value mix — A variable passed aliased and by-value in the same call is copied for the by-value parameter first, so the callee's changes never show through it.
+    Alias + by-value mix — A variable passed aliased and by-value in the same call is copied for the by-value parameter first if the callee changes it, so the callee's changes never show through it. A by-value argument that is another variable needs no copy: `fill(^scene, batch)` passes `batch` as it is, so nothing is gained by lending a value the callee only reads.
 
     No escaping — Aliases cannot be returned, stored, or captured by closures.
 

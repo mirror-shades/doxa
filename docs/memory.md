@@ -75,7 +75,7 @@ Aliases can be chained — `levelOne(^x)` calls `levelTwo(^x)` — passing the a
 
 ## Native Runtime Model
 
-The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded. An array buffer of 1 MiB or more (`--large-array-kib=`) is the exception to arena allocation: it gets pages of its own, still owned by its scope, which go back to the OS when the array outgrows them or the scope is reset or exits.
+The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. One that only some paths allocate in is opened on those paths, just before it is first needed (`src/codegen/hir/register/sink.zig`), so the others do not pay for it. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded. An array buffer of 1 MiB or more (`--large-array-kib=`) is the exception to arena allocation: it gets pages of its own, still owned by its scope, which go back to the OS when the array outgrows them or the scope is reset or exits.
 
 Loop bodies have two logical lifetimes: a loop scope for state that persists between iterations and a body scope for iteration-local values. The body arena is entered once, reset at each iteration boundary, and exited once when the loop ends. `continue` resets the body before continuing; `break` exits both scopes; `return` unwinds all active scopes after preparing any escaping result.
 
@@ -83,15 +83,24 @@ All heap values are allocated from the **current** scope arena:
 
 | Value kind | Allocation path |
 | --- | --- |
-| Arrays | `doxa_array_new` → `doxa_scope_alloc` (header + data) |
-| Strings | `doxa_str_clone`, `doxa_str_concat`, `doxa_substring`, … |
+| Arrays | `doxa_array_new` → `doxa_scope_alloc` (header + data); an empty one has no data until its first element |
+| Strings | `doxa_str_clone`, `doxa_str_concat`, `doxa_str_insert`, … |
 | Structs | `doxa_scope_alloc` (contiguous `i64` field array); a small one nothing keeps is not allocated |
 
 Because a value can only be reached while its allocating scope is on the stack, values that escape a scope are **rehomed into the destination scope**:
 
 - **Copy or rehome on store.** A store of a value a binding already holds is a copy (a `clone` into the destination's arena), as the language requires. A fresh value is re-homed instead: kept where it is when its arena outlives the destination, copied when it could be destroyed first. The arena pass settles every re-home whose arenas are static; the rest check at runtime (`scope_arena.isEqualOrDescendant`).
   - **Globals** live in the program-root arena. Storing a new value into a global places it there. In-place mutations (`@push`, `arr[i] is x`, `n.field is …`) write through the existing root-owned object — they do not snapshot it.
-  - **By-value parameters** a callee changes are copied on entry, so the caller's value is untouched. A change is any write through the parameter: a field or element store, an in-place intrinsic, `each … in ^p`, a method that writes its receiver, or lending it to a `^` parameter the callee writes through. Rebinding the parameter (`p is other`) is not a change. A parameter is also copied when the call can change the caller's value some other way, so the parameter never shows a change made during the call: the body, or a function it calls, writes a global array, struct or union, writes through a `^` parameter, or writes its receiver. Otherwise, a parameter the body only reads is not copied; nothing can tell the difference.
+  - **By-value parameters** a callee changes are copied on entry, so the caller's value is untouched. A change is any write through the parameter: a field or element store, an in-place intrinsic, `each … in ^p`, a method that writes its receiver, or lending it to a `^` parameter the callee writes through. A write through the name an `as` or a `match` arm gives the parameter is a write through the parameter. Rebinding the parameter (`p is other`) is not a change. A parameter the body only reads is not copied.
+  - **Arguments a call changes another way** are copied by the call, so a parameter never shows a change made during the call. That takes two things: the callee, or a function it calls, writes a `^` argument, its receiver or a global array, struct or union, and the argument may be, hold or lie in what is written:
+
+    ```doxa
+    fill(^scene, batch)        # two variables: no copy
+    fill(^scene, scene.items)  # copied, if fill changes scene
+    record(events)             # copied, if record changes the global events
+    ```
+
+    Two names are one value only if both are under the same variable (paths that part at a field, as `s.a` and `s.b`, are not), or if one of them is a `^` parameter or `this` and some call in the program lends it the other: a global, or a value it lends twice. Where the compiler cannot follow a path, such as one an `if` chooses, it takes it to be what is written. The copy lives in the block the call is in. A by-value parameter passed on is a value of its own: a function that hands `batch` to another beside `^scene` copies nothing.
   - **Strings** have bytes that are written once, so a copy is observationally identical to keeping the original: the compiler decides every string store statically, with no runtime check. A string variable is a buffer, `(ptr, len, cap)`: an append writes only into its own spare room and moves to a bigger buffer in the variable's arena when full, leaving the old bytes for every value that still shows them. A by-value string parameter needs no copy on entry: its buffer starts with no spare room, so the callee's first append moves it into the callee's arena.
 
 - **Small structs live in the frame.** A struct of up to eight scalar fields
@@ -101,6 +110,11 @@ Because a value can only be reached while its allocating scope is on the stack, 
   allocates nothing, and passing one passes its address. A struct goes to an
   arena when an array, another struct, a union, a global or a variable lent as
   `^` holds it (`src/codegen/hir/register/frame.zig`).
+- **Empty arrays nothing changes are constants.** `[]` allocates nothing when
+  every function it is passed to only reads it: those of one element type share
+  a header in the program's read-only data. An empty array that anything pushes
+  onto, stores, returns or lends as `^` has a header of its own
+  (`src/codegen/hir/register/empty.zig`).
 - **Clone on return.** A function frees its body scope on `return`; a heap
   return value is placed in the caller's arena first. A struct or array
   literal written in the `return` is built there directly, with the literals

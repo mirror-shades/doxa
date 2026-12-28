@@ -45,6 +45,8 @@ pub const Landing = union(enum) {
 pub fn landingOf(f: *const ir.Function, facts: *const verify.Facts, loop: ir.LoopId, arena: ValueId) Landing {
     var at = loop;
     while (f.loop(at)) |info| : (at = info.parent) {
+        // One opened inside the loop is closed before the iteration ends.
+        if (openedIn(f, facts, arena, at)) return if (at == loop) .iteration else .{ .outer_loop = at };
         const body = info.arena orelse continue;
         if (descends(facts, arena, body)) return if (at == loop) .iteration else .{ .outer_loop = at };
     }
@@ -65,6 +67,23 @@ pub fn landingOfRegion(f: *const ir.Function, facts: *const verify.Facts, loop: 
         .outer, .given => .outer,
         .arena => |a| landingOf(f, facts, loop, a),
     };
+}
+
+/// Whether `arena`, or one it was opened in, was opened in `loop`: where it is
+/// first needed rather than where the loop starts (`sink.zig`), or by a block.
+fn openedIn(f: *const ir.Function, facts: *const verify.Facts, arena: ValueId, loop: ir.LoopId) bool {
+    var x: ?ValueId = arena;
+    while (x) |a| : (x = facts.parentOf(a)) {
+        const at = switch (f.values[@intFromEnum(a)].def) {
+            .inst => |at| at,
+            .param => continue,
+        };
+        const inst = f.blocks[@intFromEnum(at.block)].insts[at.index];
+        if (inst.op != .scope_enter) continue;
+        var opened = inst.span.loop;
+        while (f.loop(opened)) |info| : (opened = info.parent) if (opened == loop) return true;
+    }
+    return false;
 }
 
 /// Whether `arena` is `body` (any incarnation of it: a reset is the same

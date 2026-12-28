@@ -1,6 +1,7 @@
-# `@slice` clamps to the string and is empty for a negative start or length,
-# or a start at or past the end; `@pop` is two slices. Popped bytes are views
-# and stay intact across later pops and pushes (bytes are written once).
+# `@slice` takes any range that lies in the string, an empty one at its end
+# included; any other faults (string_slice_fault.doxa). `@pop` is two slices.
+# Popped bytes are views and stay intact across later pops and pushes (bytes
+# are written once).
 
 struct Box {
     public text :: string,
@@ -20,13 +21,10 @@ entry function main() {
     const t is "hello"
     show(@slice(t, 0, 5))
     show(@slice(t, 1, 3))
-    show(@slice(t, 3, 100))
-    show(@slice(t, 5, 1))
-    show(@slice(t, -1, 2))
-    show(@slice(t, 1, -2))
+    show(@slice(t, 3, 2))
+    show(@slice(t, 5, 0))
     show(@slice(t, 2, 0))
-    show(@slice(t, 4, 9_223_372_036_854_775_807))
-    show(@slice("", 0, 1))
+    show(@slice("", 0, 0))
     show(@slice(t + "!", 4, 2))
 
     var s is "abc"
@@ -37,9 +35,8 @@ entry function main() {
     @print("{c1} {c2} {c3} [{s}]\n")
     const c4 is @pop(s)
     const c5 is @pop(s)
-    const c6 is @pop(s)
     @push(s, "Q")
-    @print("[{c4}] [{c5}] [{c6}] [{s}] {@length(s)}\n")
+    @print("[{c4}] [{c5}] [{s}] {@length(s)}\n")
 
     var one is "z"
     const z is @pop(one)

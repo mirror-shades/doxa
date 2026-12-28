@@ -774,10 +774,10 @@ pub fn doxaEnumSpellings(allocator: std.mem.Allocator, source: []const u8) Error
     return spellingsWithPrefix(allocator, source, "DoxaEnum_");
 }
 
-/// The `.zig` files `source` imports (`@import("engine.zig")`), each spelling
-/// once, in order of first appearance, as written: relative to the importing
-/// file. `@import("std")` and other module names are not files. A path with
-/// an escape in it is kept as written, so it fails to resolve as a file.
+/// The `.zig` and `.zon` files `source` imports (`@import("engine.zig")`), each
+/// spelling once, in order of first appearance, as written: relative to the
+/// importing file. `@import("std")` and other module names are not files. A
+/// path with an escape in it is kept as written.
 pub fn fileImports(allocator: std.mem.Allocator, source: []const u8) ErrorList![]const []const u8 {
     var spellings = std.array_list.Managed([]const u8).init(allocator);
     errdefer spellings.deinit();
@@ -789,12 +789,43 @@ pub fn fileImports(allocator: std.mem.Allocator, source: []const u8) ErrorList![
         const path = (try ts.next()) orelse break;
         if (path.kind != .string_lit or path.lexeme.len < 2 or path.lexeme[0] != '"') continue;
         const spelling = path.lexeme[1 .. path.lexeme.len - 1];
-        if (!std.mem.endsWith(u8, spelling, ".zig")) continue;
+        if (!std.mem.endsWith(u8, spelling, ".zig") and !std.mem.endsWith(u8, spelling, ".zon")) continue;
         for (spellings.items) |seen| {
             if (std.mem.eql(u8, seen, spelling)) break;
         } else try spellings.append(spelling);
     }
     return spellings.toOwnedSlice();
+}
+
+/// The qualifiers of `source` its wrapper is built without, in order: a
+/// `public` before a declaration, which is Doxa's word and not Zig's, and an
+/// `export` before `fn`, as the wrapper exports the function by its link name.
+/// Each is a slice of `source`. The same word in a string, a comment or a name
+/// is left alone.
+pub fn strippedQualifiers(allocator: std.mem.Allocator, source: []const u8) ErrorList![]const []const u8 {
+    var qualifiers = std.array_list.Managed([]const u8).init(allocator);
+    errdefer qualifiers.deinit();
+    var ts = Tokenizer.init(allocator, source, null);
+    while (try ts.next()) |tok| {
+        const is_public = tokenIs(tok, .ident, "public");
+        if (!is_public and !tokenIs(tok, .ident, "export")) continue;
+        // `@"public"` is a name.
+        const start = @intFromPtr(tok.lexeme.ptr) - @intFromPtr(source.ptr);
+        if (start > 0 and source[start - 1] == '"') continue;
+        const after = (try ts.peek()) orelse break;
+        if (tokenIs(after, .ident, "fn") or (is_public and opensDeclaration(after))) try qualifiers.append(tok.lexeme);
+    }
+    return qualifiers.toOwnedSlice();
+}
+
+/// Whether `tok` may follow `pub` in Zig. None of these can follow a value, so
+/// a `public` before one is not a variable of that name.
+fn opensDeclaration(tok: Token) bool {
+    if (tok.kind != .ident) return false;
+    for ([_][]const u8{ "fn", "const", "var", "threadlocal", "extern", "export", "inline", "noinline" }) |word| {
+        if (std.mem.eql(u8, tok.lexeme, word)) return true;
+    }
+    return false;
 }
 
 fn spellingsWithPrefix(allocator: std.mem.Allocator, source: []const u8, prefix: []const u8) ErrorList![]const []const u8 {

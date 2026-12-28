@@ -53,8 +53,11 @@ const FunctionDecl = struct {
     params: []const ast.FunctionParam,
     /// The analyzed type of each declared parameter.
     param_types: []const HIRType,
+    /// The type analysis checked calls against, which names the function in
+    /// what it learned of its body (`analysis/semantic/effects.zig`).
+    type: *const ast.FunctionType,
     /// Whether the body writes through each by-value parameter, so it must
-    /// own a copy: analysis decides it (`analysis/semantic/effects.zig`).
+    /// own a copy.
     param_mutated: []const bool,
     body: []ast.Stmt,
     /// Where the function is declared: its name.
@@ -209,6 +212,7 @@ pub const Generator = struct {
             .receiver = null,
             .params = func.params,
             .param_types = try self.lowerTypes(signature.params),
+            .type = signature,
             .param_mutated = try self.writtenParams(signature),
             .body = func.body,
             .location = ast.SourceSpan.fromToken(func.name).location,
@@ -229,6 +233,7 @@ pub const Generator = struct {
                 .receiver = if (method.is_static) null else struct_id,
                 .params = method.params,
                 .param_types = try self.lowerTypes(info.signature.params),
+                .type = info.signature,
                 .param_mutated = try self.writtenParams(info.signature),
                 .body = method.body,
                 .location = ast.SourceSpan.fromToken(method.name).location,
@@ -269,15 +274,14 @@ pub const Generator = struct {
         try self.function_ids.put(self.alloc, key, id);
     }
 
-    /// Which by-value parameters a call can change, so the body copies them on
-    /// entry: those it writes through, or every one when it writes storage an
-    /// argument may have been read from (a global, its receiver, a `^`
-    /// argument; `effects.writesShared`, B080).
+    /// Which by-value parameters the body writes through, and so copies on
+    /// entry. A change the call makes another way (through a global, its
+    /// receiver or a `^` argument; B080) is the call's to keep from the
+    /// parameter: it copies the argument (`lower/calls.zig`).
     fn writtenParams(self: *Generator, signature: *const ast.FunctionType) ![]const bool {
         const effects = &self.semantic.effects;
-        const shared = effects.writesShared(signature);
         const out = try self.alloc.alloc(bool, signature.params.len);
-        for (out, 0..) |*w, i| w.* = shared or effects.paramWritten(signature, @intCast(i));
+        for (out, 0..) |*w, i| w.* = effects.paramWritten(signature, @intCast(i));
         return out;
     }
 

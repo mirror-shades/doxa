@@ -2,7 +2,7 @@ const std = @import("std");
 const ast = @import("../ast/ast.zig");
 
 /// Builtins lowered as internal calls. @assert has its own AST node.
-pub const Intrinsic = enum { type, length, int, float, string, pack, unpack, byte, push, pop, insert, remove, slice, clear, find, exit, panic, print, std };
+pub const Intrinsic = enum { type, length, int, float, string, pack, unpack, byte, push, pop, insert, remove, slice, clear, find, exit, panic, print, std, min, max, floor };
 
 pub const BuiltinMethodInfo = struct {
     arg_count_min: usize,
@@ -62,6 +62,7 @@ const Input = InputTypeSpec;
 
 const array_string = [_]ast.Type{ T.Array, T.String };
 const int_byte = [_]ast.Type{ T.Int, T.Byte };
+const int_float_byte = [_]ast.Type{ T.Int, T.Float, T.Byte };
 const float_byte_string = [_]ast.Type{ T.Float, T.Byte, T.String };
 const int_byte_string = [_]ast.Type{ T.Int, T.Byte, T.String };
 const int_float_string = [_]ast.Type{ T.Int, T.Float, T.String };
@@ -78,6 +79,7 @@ const message_names = [_][]const u8{"message"};
 const code_names = [_][]const u8{"code"};
 const bytes_names = [_][]const u8{"bytes"};
 const word_names = [_][]const u8{"word"};
+const pair_names = [_][]const u8{ "a", "b" };
 
 const METHODS = [_]BuiltinMethodInfo{
     .{
@@ -293,6 +295,36 @@ const METHODS = [_]BuiltinMethodInfo{
         .input_types = &[_]InputTypeSpec{Input{ .Single = T.String }},
         .return_type = T.Array,
         .return_element_type = T.Byte,
+        .can_panic = false,
+    },
+    .{
+        .name = "min",
+        .param_names = &pair_names,
+        .mutates_arg = false,
+        .arg_count_min = 2,
+        .arg_count_max = 2,
+        .input_types = &[_]InputTypeSpec{ Input{ .Union = &int_float_byte }, Input{ .Union = &int_float_byte } },
+        .return_type = T.Nothing,
+        .can_panic = false,
+    },
+    .{
+        .name = "max",
+        .param_names = &pair_names,
+        .mutates_arg = false,
+        .arg_count_min = 2,
+        .arg_count_max = 2,
+        .input_types = &[_]InputTypeSpec{ Input{ .Union = &int_float_byte }, Input{ .Union = &int_float_byte } },
+        .return_type = T.Nothing,
+        .can_panic = false,
+    },
+    .{
+        .name = "floor",
+        .param_names = &value_names,
+        .mutates_arg = false,
+        .arg_count_min = 1,
+        .arg_count_max = 1,
+        .input_types = &[_]InputTypeSpec{Input{ .Single = T.Float }},
+        .return_type = T.Float,
         .can_panic = false,
     },
 };

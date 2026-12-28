@@ -23,7 +23,7 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
                 .Mod => try flooredMod(self, l, r, int_range.signFacts(lr, rr)),
                 .Div => blk: {
                     const facts = int_range.signFacts(lr, rr);
-                    try divisorGuard(self, r, facts);
+                    try divisorGuard(self, "i64", r, facts);
                     try quotientGuard(self, l, r, facts);
                     break :blk try self.tmp("sdiv i64 {s}, {s}", .{ l, r });
                 },
@@ -31,6 +31,7 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
                     self.e.uses_int_pow = true;
                     break :blk try overflowChecked(self, "i64", try self.tmp("call {{ i64, i1 }} @doxa.int.pow(i64 {s}, i64 {s})", .{ l, r }));
                 },
+                .Min, .Max => try pick(self, if (op == .Min) "icmp slt" else "icmp sgt", "i64", l, r),
             };
             self.names[@intFromEnum(inst.result.?)] = result;
         },
@@ -43,21 +44,34 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
             .Pow => try self.def(inst, "call double @llvm.pow.f64(double {s}, double {s})", .{ l, r }),
             .IntDiv => return self.e.faultf("floor-divides floats", .{}),
             .WrapAdd, .WrapSub, .WrapMul => return self.e.faultf("wraps float arithmetic", .{}),
+            .Min, .Max => self.names[@intFromEnum(inst.result.?)] = try pick(self, if (op == .Min) "fcmp olt" else "fcmp ogt", "double", l, r),
         },
         // A byte is unsigned: leaving `[0, 255]` faults like `int` overflow.
         .Byte => switch (op) {
             .Add, .Sub, .Mul => self.names[@intFromEnum(inst.result.?)] = try checkedArith(self, op, .Byte, l, r, self.range(lhs), self.range(rhs)),
             .WrapAdd, .WrapSub, .WrapMul => try self.def(inst, "{s} i8 {s}, {s}", .{ wrapping(op), l, r }),
-            .Div, .IntDiv => try self.def(inst, "udiv i8 {s}, {s}", .{ l, r }),
-            .Mod => try self.def(inst, "urem i8 {s}, {s}", .{ l, r }),
+            // Unsigned, so the quotient and remainder are floored already, and
+            // no quotient leaves the type.
+            .Div, .IntDiv, .Mod => {
+                try divisorGuard(self, "i8", r, int_range.signFacts(self.range(lhs), self.range(rhs)));
+                try self.def(inst, "{s} i8 {s}, {s}", .{ if (op == .Mod) "urem" else "udiv", l, r });
+            },
             .Pow => {
                 self.e.uses_byte_pow = true;
                 const pair = try self.tmp("call {{ i8, i1 }} @doxa.byte.pow(i8 {s}, i8 {s})", .{ l, r });
                 self.names[@intFromEnum(inst.result.?)] = try overflowChecked(self, "i8", pair);
             },
+            .Min, .Max => self.names[@intFromEnum(inst.result.?)] = try pick(self, if (op == .Min) "icmp ult" else "icmp ugt", "i8", l, r),
         },
         else => return self.e.faultf("arithmetic on a {s}", .{@tagName(self.doxaOf(lhs))}),
     }
+}
+
+/// `l` where `cmp` holds of it and `r`, else `r`: one machine instruction for
+/// two floats, which is why a comparison with NaN gives `r`.
+fn pick(self: *FunctionEmitter, cmp: []const u8, ty: []const u8, l: []const u8, r: []const u8) Error![]const u8 {
+    const first = try self.tmp("{s} {s} {s}, {s}", .{ cmp, ty, l, r });
+    return self.tmp("select i1 {s}, {s} {s}, {s} {s}", .{ first, ty, l, ty, r });
 }
 
 /// The bare instruction a wrapping op lowers to: modular by definition.
@@ -108,10 +122,11 @@ pub fn overflowChecked(self: *FunctionEmitter, width: []const u8, pair: []const 
 }
 
 /// Trap when a divisor the ranges do not prove non-zero is zero:
-/// `sdiv`/`srem` by zero is undefined in LLVM.
-pub fn divisorGuard(self: *FunctionEmitter, divisor: []const u8, facts: int_range.SignFacts) Error!void {
+/// a division or remainder by zero is undefined in LLVM. `width` is the
+/// divisor's type, `i64` or `i8`.
+pub fn divisorGuard(self: *FunctionEmitter, width: []const u8, divisor: []const u8, facts: int_range.SignFacts) Error!void {
     if (facts.divisorNonZero()) return;
-    const zero = try self.tmp("icmp eq i64 {s}, 0", .{divisor});
+    const zero = try self.tmp("icmp eq {s} {s}, 0", .{ width, divisor });
     const trap = try self.split("div0.trap");
     const cont = try self.split("div0.cont");
     try self.line("br i1 {s}, label %{s}, label %{s}", .{ zero, trap, cont });
@@ -157,11 +172,11 @@ pub fn flooredMod(self: *FunctionEmitter, dividend: []const u8, divisor: []const
             return self.tmp("sub i64 {s}, {s}", .{ residue, adjust });
         },
         .srem_bare => {
-            try divisorGuard(self, divisor, facts);
+            try divisorGuard(self, "i64", divisor, facts);
             return self.tmp("srem i64 {s}, {s}", .{ dividend, try remainderDivisor(self, divisor, facts) });
         },
         .fixup_dividend_sign, .fixup_general => {
-            try divisorGuard(self, divisor, facts);
+            try divisorGuard(self, "i64", divisor, facts);
             const residue = try self.tmp("srem i64 {s}, {s}", .{ dividend, try remainderDivisor(self, divisor, facts) });
             const cond = try correction(self, residue, dividend, divisor, int_range.planModulo(facts) == .fixup_dividend_sign);
             const adjust = try self.tmp("select i1 {s}, i64 {s}, i64 0", .{ cond, divisor });
@@ -179,12 +194,12 @@ pub fn flooredDiv(self: *FunctionEmitter, dividend: []const u8, divisor: []const
             return self.tmp("ashr i64 {s}, {d}", .{ cleared, k });
         },
         .sdiv_bare => {
-            try divisorGuard(self, divisor, facts);
+            try divisorGuard(self, "i64", divisor, facts);
             try quotientGuard(self, dividend, divisor, facts);
             return self.tmp("sdiv i64 {s}, {s}", .{ dividend, divisor });
         },
         .fixup_dividend_sign, .fixup_general => {
-            try divisorGuard(self, divisor, facts);
+            try divisorGuard(self, "i64", divisor, facts);
             try quotientGuard(self, dividend, divisor, facts);
             const quotient = try self.tmp("sdiv i64 {s}, {s}", .{ dividend, divisor });
             const residue = try self.tmp("srem i64 {s}, {s}", .{ dividend, divisor });

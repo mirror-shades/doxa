@@ -11,6 +11,8 @@ const print = @import("../src/codegen/hir/register/print.zig");
 const verify = @import("../src/codegen/hir/register/verify.zig");
 const arenas = @import("../src/codegen/hir/register/arenas.zig");
 const frame = @import("../src/codegen/hir/register/frame.zig");
+const empty = @import("../src/codegen/hir/register/empty.zig");
+const sink = @import("../src/codegen/hir/register/sink.zig");
 
 const FunctionBuilder = builder_mod.FunctionBuilder;
 const Type = ir.Type;
@@ -768,6 +770,238 @@ test "register hir: structs in the frame are checked" {
     try b.effect(.{ .array_push = .{ .array = pairs, .value = p } });
     try b.ret(null);
     try expectFrameFault(a, &program, borrowing, &(try b.finish()), "which it only borrows");
+}
+
+// ── Empty arrays nothing changes (`empty.zig`) ──
+
+const ints: ir.HIRType = .{ .Array = .{ .element = &@as(ir.HIRType, .Int) } };
+
+/// `name(caller, xs, n)`, which passes `xs` to the function `next` when `n` is
+/// not 0, and otherwise reads it, or with `pushes` changes it.
+fn arrayReader(a: std.mem.Allocator, name: []const u8, next: u32, pushes: bool) !ir.Function {
+    var b = try FunctionBuilder.init(a, name, .Int, here);
+    const caller = try b.addParam(.arena, .caller_arena);
+    const xs = try b.addParam(.of(ints), .value);
+    const n = try b.addParam(int, .value);
+    const more = try b.createBlock();
+    const done = try b.createBlock();
+    const zero = try b.define(.{ .constant = .{ .int = 0 } }, int);
+    try b.branch(try b.define(.{ .cmp = .{ .op = .Ne, .lhs = n, .rhs = zero } }, .cond), .{ .block = more }, .{ .block = done });
+    try b.seal(more);
+    try b.seal(done);
+    b.switchTo(more);
+    try b.ret(try b.define(.{ .call = .{ .callee = @enumFromInt(next), .args = &.{ caller, xs, zero } } }, int));
+    b.switchTo(done);
+    if (pushes) try b.effect(.{ .array_push = .{ .array = xs, .value = zero } });
+    try b.ret(try b.define(.{ .array_len = .{ .operand = xs } }, int));
+    return b.finish();
+}
+
+test "register hir: an empty array every function it reaches only reads is a constant" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const reader = ir.Signature{ .params = &.{ .arena, .of(ints), int }, .roles = &.{ .caller_arena, .value, .value }, .ret = .Int };
+
+    // `even` and `odd` lend it to each other; one that changes it changes the
+    // other's too.
+    for ([_]bool{ false, true }) |pushes| {
+        var fx = try ArenaFixture.init(a, "main", .Nothing);
+        const zero = try fx.b.define(.{ .constant = .{ .int = 0 } }, int);
+        const xs = try fx.b.define(.{ .array_new = .{ .arena = fx.body, .length = zero } }, .of(ints));
+        _ = try fx.b.define(.{ .call = .{ .callee = @enumFromInt(0), .args = &.{ fx.body, xs, zero } } }, int);
+        // One of its own: something is pushed onto it.
+        const ys = try fx.b.define(.{ .array_new = .{ .arena = fx.body, .length = zero } }, .of(ints));
+        try fx.b.effect(.{ .array_push = .{ .array = ys, .value = zero } });
+        try fx.b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+        try fx.b.ret(null);
+
+        var functions = [_]ir.Function{ try arrayReader(a, "even", 1, false), try arrayReader(a, "odd", 0, pushes), try fx.b.finish() };
+        var signatures = [_]ir.Signature{ reader, reader, nothing_sig };
+        var program = no_program;
+        program.functions = &signatures;
+        program.function_names = &.{ "even", "odd", "main" };
+        try empty.place(a, a, &program, &functions, &signatures);
+        for (&functions, signatures) |*f, sig| {
+            try expectValid(a, &program, f);
+            try testing.expectEqual(null, try empty.check(a, &program, sig, f));
+        }
+        try testing.expectEqual(!pushes, signatures[0].reads[1]);
+        const main = try text(a, &program, &functions[2]);
+        try testing.expectEqual(@as(usize, if (pushes) 0 else 1), std.mem.count(u8, main, "array.empty int[]"));
+        try testing.expectEqual(@as(usize, if (pushes) 2 else 1), std.mem.count(u8, main, "array.new int[]"));
+    }
+}
+
+test "register hir: constant empty arrays are checked" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const reader = ir.Signature{ .params = &.{ .arena, .of(ints), int }, .roles = &.{ .caller_arena, .value, .value }, .ret = .Int, .reads = &.{ false, true, false } };
+    var program = no_program;
+    program.functions = &.{reader};
+    program.function_names = &.{"read"};
+
+    const pushes = try arrayReader(a, "read", 0, true);
+    try expectValid(a, &program, &pushes);
+    const kept = (try empty.check(a, &program, reader, &pushes)) orelse return error.ExpectedFault;
+    try testing.expect(std.mem.indexOf(u8, kept.message, "may change or keep parameter 1") != null);
+
+    // Reached through a block parameter, and returned.
+    var b = try FunctionBuilder.init(a, "keeps", ints, here);
+    _ = try b.addParam(.arena, .caller_arena);
+    const next = try b.createBlock();
+    const p = try b.blockParam(next, .of(ints));
+    try b.jump(.{ .block = next, .args = &.{try b.define(.array_empty, .of(ints))} });
+    try b.seal(next);
+    b.switchTo(next);
+    try b.ret(p);
+    const returns = try b.finish();
+    try expectValid(a, &program, &returns);
+    const shared = (try empty.check(a, &program, .{ .params = &.{.arena}, .roles = &.{.caller_arena}, .ret = ints }, &returns)) orelse return error.ExpectedFault;
+    try testing.expect(std.mem.indexOf(u8, shared.message, "shares an empty array") != null);
+}
+
+// ── Arenas opened late (`sink.zig`) ──
+
+/// A loop with an arena of its own, inside a body arena: each iteration prints
+/// and returns when `x` holds, and goes on otherwise. The iteration that goes
+/// on allocates too with `always`.
+fn printingLoop(a: std.mem.Allocator, always: bool) !ir.Function {
+    var fx = try ArenaFixture.init(a, "loop", .Nothing);
+    const b = &fx.b;
+    const header = try b.createBlock();
+    const stop = try b.createBlock();
+    const again = try b.createBlock();
+    const opened = try b.define(.{ .scope_enter = .{ .parent = fx.body } }, .arena);
+    const loop = try b.blockParam(header, .arena);
+    try b.jump(.{ .block = header, .args = &.{opened} });
+
+    b.switchTo(header);
+    const x = try b.define(.{ .constant = .{ .tetra = .true } }, .of(.Tetra));
+    try b.branch(try b.define(.{ .tetra_holds = .{ .operand = x } }, .cond), .{ .block = stop }, .{ .block = again });
+    try b.seal(stop);
+    try b.seal(again);
+
+    b.switchTo(stop);
+    try b.effect(.{ .print = .{ .operand = try fx.greeting(loop) } });
+    try b.effect(.{ .scope_exit = .{ .arena = loop } });
+    try b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+    try b.ret(null);
+
+    b.switchTo(again);
+    if (always) try b.effect(.{ .print = .{ .operand = try fx.greeting(loop) } });
+    try b.jump(.{ .block = header, .args = &.{try b.define(.{ .scope_reset = .{ .arena = loop } }, .arena)} });
+    try b.seal(header);
+    return b.finish();
+}
+
+test "register hir: a loop's arena is opened where the loop is left, unless every iteration needs it" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var program = no_program;
+    program.functions = &.{nothing_sig};
+    program.function_names = &.{"loop"};
+
+    const stays = try printingLoop(a, true);
+    try expectValid(a, &program, &stays);
+    try testing.expectEqual(null, try sink.run(a, a, &program, &stays));
+
+    const before = try printingLoop(a, false);
+    try expectValid(a, &program, &before);
+    const after = (try sink.run(a, a, &program, &before)) orelse return error.NotMoved;
+    try expectValid(a, &program, &after);
+    try testing.expectEqualStrings(
+        \\fn loop(%0: arena @caller) -> nothing
+        \\b0(%0: arena):
+        \\    jump b1
+        \\b1:
+        \\    %1 = const tetra true
+        \\    %2 = tetra.holds %1
+        \\    branch %2, b2, b3
+        \\b2:
+        \\    %3 = const int 7
+        \\    %4 = scope.enter %0
+        \\    %5 = scope.enter %4
+        \\    %6 = to_string %5, %3
+        \\    print %6
+        \\    scope.exit %5
+        \\    scope.exit %4
+        \\    return
+        \\b3:
+        \\    jump b1
+        \\
+    , try text(a, &program, &after));
+}
+
+test "register hir: an arena is opened on each path that allocates, and above where one meets another" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var program = no_program;
+    program.functions = &.{nothing_sig};
+    program.function_names = &.{"paths"};
+
+    // Three ways through `paths`: `left` and `right` print and `quiet` does
+    // not. With `meets`, the first two close the arena together; with `slot`,
+    // a string variable is set before they part.
+    for ([_]bool{ false, true }) |meets| for ([_]bool{ false, true }) |slot| {
+        var fx = try ArenaFixture.init(a, "paths", .Nothing);
+        const b = &fx.b;
+        const loud = try b.createBlock();
+        const quiet = try b.createBlock();
+        const left = try b.createBlock();
+        const right = try b.createBlock();
+        const join = try b.createBlock();
+        const x = try b.define(.{ .constant = .{ .tetra = .true } }, .of(.Tetra));
+        const cond = try b.define(.{ .tetra_holds = .{ .operand = x } }, .cond);
+        if (slot) {
+            const name = try b.define(.{ .slot_addr = try b.addSlot(.String, fx.body) }, .{ .ref = .String });
+            try b.effect(.{ .str_set = .{ .buffer = name, .value = try b.define(.{ .constant = .{ .string = "x" } }, string) } });
+        }
+        try b.branch(cond, .{ .block = loud }, .{ .block = quiet });
+        try b.seal(loud);
+        try b.seal(quiet);
+        b.switchTo(loud);
+        try b.branch(cond, .{ .block = left }, .{ .block = right });
+        try b.seal(left);
+        try b.seal(right);
+        for ([_]ir.BlockId{ left, right }) |side| {
+            b.switchTo(side);
+            try b.effect(.{ .print = .{ .operand = try fx.greeting(fx.body) } });
+            if (meets) try b.jump(.{ .block = join }) else {
+                try b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+                try b.ret(null);
+            }
+        }
+        b.switchTo(quiet);
+        if (meets) {
+            try b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+            try b.ret(null);
+        } else try b.jump(.{ .block = join });
+        try b.seal(join);
+        b.switchTo(join);
+        try b.effect(.{ .scope_exit = .{ .arena = fx.body } });
+        try b.ret(null);
+
+        const f = try b.finish();
+        try expectValid(a, &program, &f);
+        const after = (try sink.run(a, a, &program, &f)) orelse return error.NotMoved;
+        try expectValid(a, &program, &after);
+        const enters = struct {
+            fn in(g: *const ir.Function, block: ir.BlockId) usize {
+                var n: usize = 0;
+                for (g.blocks[@intFromEnum(block)].insts) |inst| n += @intFromBool(inst.op == .scope_enter);
+                return n;
+            }
+        }.in;
+        try testing.expectEqual(0, enters(&after, .entry));
+        try testing.expectEqual(0, enters(&after, quiet));
+        try testing.expectEqual(@intFromBool(meets), enters(&after, loud));
+        for ([_]ir.BlockId{ left, right }) |side| try testing.expectEqual(@intFromBool(!meets), enters(&after, side));
+        if (slot) try testing.expectEqual(null, after.slots[0].arena);
+    };
 }
 
 test "register hir verifier: one slot is never lent twice to one call" {

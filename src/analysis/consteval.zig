@@ -90,7 +90,10 @@ pub fn evaluate(expr: *const ast.Expr, names: anytype) Evaluation {
         .InternalCall => |call| if (call.method.type == .LENGTH)
             if (names.fixedLengthOf(call.receiver)) |n| .{ .value = .{ .int = n } } else .not_constant
         else switch (evaluate(call.receiver, names)) {
-            .value => |v| at(expr, convert(call.method.type, v)),
+            .value => |v| if (isPick(call.method.type)) switch (evaluate(call.arguments[0], names)) {
+                .value => |other| at(expr, pick(call.method.type, v, other)),
+                else => |other| other,
+            } else at(expr, convert(call.method.type, v)),
             else => |other| other,
         },
         else => .not_constant,
@@ -175,8 +178,24 @@ pub fn unary(op: TokenType, v: TokenLiteral) Outcome {
     };
 }
 
-/// A conversion intrinsic (`@int`, `@float`, `@byte`) of a number or a
-/// string. Text is read by the runtime's own parsers.
+/// Whether `method` chooses one of two numbers: `@min` or `@max`.
+pub fn isPick(method: TokenType) bool {
+    return method == .MIN or method == .MAX;
+}
+
+/// `@min` or `@max` of two numbers, in their common type: `l` when it is the
+/// lesser or the greater, else `r`, as the program computes it.
+pub fn pick(method: TokenType, l: TokenLiteral, r: TokenLiteral) Outcome {
+    const op: std.math.CompareOperator = if (method == .MIN) .lt else .gt;
+    return .{ .value = switch (domainOf(l, r) orelse return .not_constant) {
+        .float => .{ .float = if (std.math.compare(asFloat(l), op, asFloat(r))) asFloat(l) else asFloat(r) },
+        .int => .{ .int = if (std.math.compare(asInt(l), op, asInt(r))) asInt(l) else asInt(r) },
+        .byte => if (std.math.compare(l.byte, op, r.byte)) l else r,
+    } };
+}
+
+/// An intrinsic of one number or string: a conversion (`@int`, `@float`,
+/// `@byte`), whose text is read by the runtime's own parsers, or `@floor`.
 pub fn convert(method: TokenType, v: TokenLiteral) Outcome {
     return switch (method) {
         .TOINT => switch (v) {
@@ -200,6 +219,7 @@ pub fn convert(method: TokenType, v: TokenLiteral) Outcome {
             .string => |text| if (rt.parseByteText(text)) |b| .{ .value = .{ .byte = b } } else .{ .fault = .unparsable },
             else => .not_constant,
         },
+        .FLOOR => if (v == .float) .{ .value = .{ .float = @floor(v.float) } } else .not_constant,
         else => .not_constant,
     };
 }

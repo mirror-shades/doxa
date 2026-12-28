@@ -1,5 +1,6 @@
 const std = @import("std");
 const ir = @import("../../hir/register/ir.zig");
+const rt = @import("../../../runtime/doxa_rt.zig");
 const alias = @import("../alias.zig");
 const layout = @import("../layout.zig");
 const boxes = @import("boxes.zig");
@@ -85,8 +86,9 @@ pub fn arrayCopyToFixed(self: *FunctionEmitter, fixed: ValueId, array: ValueId, 
 
 /// The address of element `index` of `array`.
 /// Which indexes a bounds check admits: an element's, `0 <= i < length`,
-/// or an insertion point's, `0 <= i <= length`.
-pub const Bound = enum { element, insertion };
+/// or an insertion point's, `0 <= i <= length`. `last` is the element
+/// `@pop` takes, `length - 1`: outside only an empty string.
+pub const Bound = enum { element, insertion, last };
 
 /// Fault unless `index` is in bounds for `length` (`fixed`, when the
 /// length is a constant). One unsigned compare also rejects a negative
@@ -96,16 +98,36 @@ pub const Bound = enum { element, insertion };
 pub fn boundsCheck(self: *FunctionEmitter, index: ValueId, length: []const u8, fixed: ?u64, bound: Bound) Error!void {
     const r = self.range(index);
     if (fixed) |n| {
-        const limit: i64 = @intCast(if (bound == .element) n else n + 1);
+        const limit: i64 = @intCast(if (bound == .insertion) n + 1 else n);
         if (r.lo >= 0 and r.hi < limit) return;
     }
     const i = self.name(index);
-    const out = try self.tmp("icmp {s} i64 {s}, {s}", .{ if (bound == .element) "uge" else "ugt", i, length });
+    const out = try self.tmp("icmp {s} i64 {s}, {s}", .{ if (bound == .insertion) "ugt" else "uge", i, length });
     const fault_label = try self.split("oob.fault");
     const cont = try self.split("oob.cont");
     try self.line("br i1 {s}, label %{s}, label %{s}", .{ out, fault_label, cont });
     try self.enter(fault_label);
-    try self.fault(.index_out_of_bounds, null, i, length);
+    try self.fault(if (bound == .last) .pop_empty_string else .index_out_of_bounds, null, i, length);
+    try self.enter(cont);
+}
+
+/// Fault as `kind` unless the `length` elements from `start` lie in a
+/// collection of `total`. Compared unsigned, so a negative `start` or
+/// `length` is too great; the room left after `start` cannot overflow where
+/// the first compare lets it matter. The index reported is the first outside:
+/// `start`, or where the range ends.
+pub fn rangeCheck(self: *FunctionEmitter, start: []const u8, length: []const u8, total: []const u8, kind: rt.FaultKind) Error!void {
+    const outside = try self.tmp("icmp ugt i64 {s}, {s}", .{ start, total });
+    const room = try self.tmp("sub i64 {s}, {s}", .{ total, start });
+    const long = try self.tmp("icmp ugt i64 {s}, {s}", .{ length, room });
+    const bad = try self.tmp("or i1 {s}, {s}", .{ outside, long });
+    const fault_label = try self.split("range.fault");
+    const cont = try self.split("range.cont");
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ bad, fault_label, cont });
+    try self.enter(fault_label);
+    const end = try self.tmp("call i64 @llvm.sadd.sat.i64(i64 {s}, i64 {s})", .{ start, length });
+    const index = try self.tmp("select i1 {s}, i64 {s}, i64 {s}", .{ outside, start, end });
+    try self.fault(kind, null, index, total);
     try self.enter(cont);
 }
 
@@ -135,6 +157,11 @@ pub fn elementPtr(self: *FunctionEmitter, array: ValueId, index: []const u8) Err
 /// LLVM can hoist, unroll and vectorize the loop.
 pub fn arrayGet(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, index: ValueId) Error!void {
     try elementCheck(self, array, index);
+    try loadElement(self, inst, array, self.name(index));
+}
+
+/// Define `inst`'s result as element `index` of `array`, which holds it.
+fn loadElement(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, index: []const u8) Error!void {
     const t = self.doxaOf(array);
     const element = t.Array.element.*;
     // A nothing[] still checks the index, but has no element address.
@@ -142,7 +169,7 @@ pub fn arrayGet(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, in
         self.names[@intFromEnum(inst.result.?)] = "0";
         return;
     }
-    const at = try elementPtr(self, array, self.name(index));
+    const at = try elementPtr(self, array, index);
     const fixed = t.Array.size != null;
     // An inline element — a nested fixed array, a flat struct — is its
     // address.
@@ -199,8 +226,7 @@ pub fn arrayPush(self: *FunctionEmitter, array: ValueId, value: ValueId) Error!v
     try self.line("br i1 {s}, label %{s}, label %{s}", .{ room, store, grow });
     try self.enter(store);
     try storeElement(self, array, len, value);
-    const len_slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 1", .{a});
-    try self.line("store i64 {s}, ptr {s}" ++ alias.header, .{ try self.tmp("add i64 {s}, 1", .{len}), len_slot });
+    try setArrayLen(self, a, try self.tmp("add i64 {s}, 1", .{len}));
     try self.line("br label %{s}", .{done});
     try self.enter(grow);
     try arrayGrow(self, a, len, value);
@@ -234,47 +260,33 @@ pub fn arrayPop(self: *FunctionEmitter, inst: *const ir.Inst, operand: ValueId) 
     try self.fault(.pop_empty, null, "0", "0");
     try self.enter(cont);
     const last = try self.tmp("sub i64 {s}, 1", .{len});
-    try arrayRemoveAt(self, inst, operand, last);
+    try loadElement(self, inst, operand, last);
+    try setArrayLen(self, array, last);
+}
+
+/// A shorter array keeps its buffer: only its length says what it holds.
+pub fn setArrayLen(self: *FunctionEmitter, array: []const u8, len: []const u8) Error!void {
+    const slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 1", .{array});
+    try self.line("store i64 {s}, ptr {s}" ++ alias.header, .{ len, slot });
 }
 
 pub fn arrayRemove(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, index: ValueId) Error!void {
     try boundsCheck(self, index, try arrayLen(self, self.name(array)), null, .element);
-    try arrayRemoveAt(self, inst, array, self.name(index));
+    try loadElement(self, inst, array, self.name(index));
+    try self.line("call void @doxa_array_close_gap(ptr {s}, i64 {s})", .{ self.name(array), self.name(index) });
 }
 
-pub fn arrayRemoveAt(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId, index: []const u8) Error!void {
-    const element = self.doxaOf(array).Array.element.*;
-    const a = self.name(array);
-    switch (element) {
-        .String => {
-            const slots = try self.stringSlots();
-            try self.line("call void @doxa_array_remove_str(ptr {s}, i64 {s}, ptr {s}, ptr {s})", .{ a, index, slots.ptr, slots.len });
-            self.names[@intFromEnum(inst.result.?)] = try self.loadString(slots.ptr, slots.len);
-        },
-        .Union, .Group => {
-            const slot = try self.alloca("%DoxaValue");
-            try self.line("call void @doxa_array_remove_value(ptr {s}, i64 {s}, ptr {s})", .{ a, index, slot });
-            try self.def(inst, "load %DoxaValue, ptr {s}", .{slot});
-        },
-        else => {
-            const bits = try self.tmp("call i64 @doxa_array_remove(ptr {s}, i64 {s})", .{ a, index });
-            self.names[@intFromEnum(inst.result.?)] = try boxes.fromBits(self, bits, element);
-        },
-    }
+/// `@pack` of a fresh `byte[]`, which nothing else holds: its own bytes, now a
+/// string's, never written again (`plan/strings.md`, Phase 4).
+pub fn bytesView(self: *FunctionEmitter, inst: *const ir.Inst, bytes: ValueId) Error!void {
+    const array = self.name(bytes);
+    const slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 0", .{array});
+    const data = try self.tmp("load ptr, ptr {s}" ++ alias.header, .{slot});
+    try self.defString(inst, try self.makeString(data, try arrayLen(self, array)));
 }
 
 pub fn arrayInsert(self: *FunctionEmitter, array: ValueId, index: ValueId, value: ValueId) Error!void {
     try boundsCheck(self, index, try arrayLen(self, self.name(array)), null, .insertion);
-    const element = self.doxaOf(value);
-    const a = self.name(array);
-    const i = self.name(index);
-    const v = self.name(value);
-    switch (element) {
-        .String => {
-            const s = try self.stringParts(v);
-            try self.line("call void @doxa_array_insert_str(ptr {s}, i64 {s}, ptr {s}, i64 {s})", .{ a, i, s.ptr, s.len });
-        },
-        .Union, .Group => try self.line("call void @doxa_array_insert_value(ptr {s}, i64 {s}, ptr {s})", .{ a, i, try self.spillValue(v) }),
-        else => try self.line("call void @doxa_array_insert(ptr {s}, i64 {s}, i64 {s})", .{ a, i, try boxes.storageBits(self, v, element) }),
-    }
+    try self.line("call void @doxa_array_open_gap(ptr {s}, i64 {s})", .{ self.name(array), self.name(index) });
+    try storeElement(self, array, self.name(index), value);
 }

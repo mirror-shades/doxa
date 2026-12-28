@@ -190,6 +190,8 @@ test "emit: a range-proven byte add stays bare in a fast build" {
     try testing.expect(std.mem.indexOf(u8, ir_text, "urem i8") != null);
     try testing.expect(std.mem.indexOf(u8, ir_text, "= add i8") != null);
     try testing.expect(std.mem.indexOf(u8, ir_text, "call { i8, i1 } @llvm.uadd") == null);
+    // Nor does `% 16` need its divisor checked.
+    try testing.expect(std.mem.indexOf(u8, ir_text, "icmp eq i8") == null);
 }
 
 test "emit: wrapping operators lower bare and unchecked" {
@@ -657,7 +659,9 @@ test "emit: decreasing string lengths bound counters or guard a checked fallback
     // The guard is outside both copies. Only the slow copy can fault.
     const dynamic = functionBody(text, "dynamic") orelse return error.FunctionNotEmitted;
     try testing.expectEqual(1, std.mem.count(u8, dynamic, up));
-    try testing.expectEqual(2, std.mem.count(u8, dynamic, "icmp eq i8 97, "));
+    // The popped byte is compared as one, with no look at its length.
+    try testing.expectEqual(2, std.mem.count(u8, dynamic, ", 97\n"));
+    try testing.expect(std.mem.indexOf(u8, dynamic, ".streq.") == null);
     try testing.expectEqual(1, try intChecks(text, "dynamic"));
     const twice = functionBody(text, "twice") orelse return error.FunctionNotEmitted;
     try expectContains(twice, up);
@@ -1108,6 +1112,42 @@ test "scope elision: a function that only returns a call's result or a literal d
     try testing.expect(std.mem.indexOf(u8, lends, "@doxa_scope_enter") != null);
 }
 
+// An empty literal lent to a function that only reads it is a constant, so
+// making one opens nothing either. One lent to a function that changes its
+// parameter is an array of the caller's own.
+const emptyArgumentSource =
+    \\function total(xs :: float[]) returns float {
+    \\    var t is 0.0
+    \\    each x in xs { t += x }
+    \\    return t
+    \\}
+    \\function changes(xs :: float[]) returns int {
+    \\    @push(xs, 1.0)
+    \\    return @length(xs)
+    \\}
+    \\function reading() returns float { return total([]) }
+    \\function changing() returns int { return changes([]) }
+    \\public entry function main() {
+    \\    @print("{reading()} {changing()}\\n")
+    \\}
+;
+
+test "scope elision: an empty array argument that is only read makes nothing" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, emptyArgumentSource, "--opt=0");
+    defer allocator.free(ir_text);
+
+    const reading = functionBody(ir_text, "reading") orelse return error.FunctionNotEmitted;
+    try expectContains(reading, "ptr @.doxa.empty.8.2.0)");
+    for ([_][]const u8{ "@doxa_scope_enter", "@doxa_array_new" }) |call| try testing.expect(std.mem.indexOf(u8, reading, call) == null);
+    // `changes` copies what it is lent, so what it is lent is only read too.
+    const changes = functionBody(ir_text, "changes") orelse return error.FunctionNotEmitted;
+    try expectContains(changes, "@doxa_array_clone(");
+}
+
 // A by-value heap parameter is copied on entry only when analysis records a
 // write through it (`analysis/semantic/effects.zig`): a read-only body binds
 // the caller's value, one that writes through it, directly or by calling a
@@ -1156,6 +1196,80 @@ test "param effects: a read-only heap parameter is not copied, a written one is"
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, helper, "alloca [1 x i64]"));
     const pusher = functionBody(ir_text, "pushes") orelse return error.FunctionNotEmitted;
     try testing.expect(std.mem.indexOf(u8, pusher, "@doxa_array_clone") != null);
+}
+
+// An argument the callee only reads, in a call that writes something else, is
+// not copied, by the callee or by the call. Only a call that may write what
+// the argument is copies it (`effects.hand`).
+const paramLoanSource =
+    \\struct Log {
+    \\    public total :: int,
+    \\    public seen :: int[],
+    \\    public names :: string[],
+    \\    public method add(xs :: int[]) { this.total += xs[0] }
+    \\    public method addSeen() { this.add(this.seen) }
+    \\    public method note(names :: string[]) {
+    \\        const first is names[0]
+    \\        @push(this.seen, @length(first))
+    \\    }
+    \\}
+    \\var events is [5, 6]
+    \\var limits is [3, 4]
+    \\function record(n :: int) { @push(events, n) }
+    \\function reads(^log :: Log, xs :: int[]) {
+    \\    record(xs[0])
+    \\    @push(log.seen, xs[1])
+    \\}
+    \\function relays(^log :: Log, xs :: int[]) { reads(^log, xs) }
+    \\function apart(n :: int) returns int {
+    \\    var log is $Log { total is 0, seen is [n, n], names is ["a"] }
+    \\    const xs is [n, n]
+    \\    relays(^log, xs)
+    \\    relays(^log, limits)
+    \\    log.add(xs)
+    \\    log.note(["b"])
+    \\    return log.total
+    \\}
+    \\function behindLoan(^log :: Log, ^other :: Log) { reads(^log, other.seen) }
+    \\function sameLocal(n :: int) returns int {
+    \\    var log is $Log { total is 0, seen is [n, n], names is ["a"] }
+    \\    relays(^log, log.seen)
+    \\    return log.total
+    \\}
+    \\function sameGlobal(^log :: Log) { reads(^log, events) }
+    \\public entry function main() {
+    \\    var log is $Log { total is 0, seen is [1, 2], names is ["a"] }
+    \\    var other is $Log { total is 0, seen is [1, 2], names is ["a"] }
+    \\    log.addSeen()
+    \\    behindLoan(^log, ^other)
+    \\    sameGlobal(^log)
+    \\    @print("{apart(1)} {sameLocal(2)} {log.total}\n")
+    \\}
+;
+
+test "param effects: an argument is copied by a call that can write it, and by no other" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, paramLoanSource, "--opt=0");
+    defer allocator.free(ir_text);
+
+    const Expected = struct { name: []const u8, copies: usize };
+    for ([_]Expected{
+        .{ .name = "reads", .copies = 0 },
+        .{ .name = "relays", .copies = 0 },
+        .{ .name = "add", .copies = 0 },
+        .{ .name = "note", .copies = 0 },
+        .{ .name = "apart", .copies = 0 },
+        .{ .name = "behindLoan", .copies = 0 },
+        .{ .name = "addSeen", .copies = 1 },
+        .{ .name = "sameLocal", .copies = 1 },
+        .{ .name = "sameGlobal", .copies = 1 },
+    }) |expected| {
+        const body = functionBody(ir_text, expected.name) orelse return error.FunctionNotEmitted;
+        try testing.expectEqual(expected.copies, std.mem.count(u8, body, "@doxa_array_clone("));
+    }
 }
 
 // A struct argument to Zig crosses as its leaf fields, read where it lives:
@@ -2008,6 +2122,61 @@ fn runFaultStatus(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, source
     return .{ .stderr = try allocator.dupe(u8, capture.stderr), .end = capture.end };
 }
 
+/// Failure paths that end alike, and calls that are alike: each of `read`'s
+/// first three reads faults on its own line, and its last two calls fault
+/// below it.
+const alikeSource =
+    \\import process from @std()
+    \\
+    \\function deep(xs :: int[], i :: int, n :: int) returns int {
+    \\    if n == 0 then return xs[i]
+    \\    return deep(xs, i, n - 1) + 1
+    \\}
+    \\
+    \\function read(xs :: int[], which :: int, i :: int) returns int {
+    \\    var n is 0
+    \\    if which == 1 then {
+    \\        n is xs[i]
+    \\    } else if which == 2 then {
+    \\        n is xs[i] * 7
+    \\    } else if which == 3 then {
+    \\        n is xs[i] - 9
+    \\        n is n * n
+    \\    } else if which == 4 then {
+    \\        @print("four\\n")
+    \\        n is deep(xs, i, 3)
+    \\    } else if which == 5 then {
+    \\        @print("five\\n")
+    \\        n is deep(xs, i, 3)
+    \\    }
+    \\    return n + 1
+    \\}
+    \\
+    \\entry function main() {
+    \\    const which is @int(process.args()[1])
+    \\    @print("{read([1, 2, 3], which, 7)}\\n")
+    \\}
+;
+
+test "fault: an optimized backtrace keeps apart the lines of faults and calls that are alike" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    // LLVM would end the alike paths in one shared call, whose address then
+    // stands for every line that reaches it. `read`'s own frame is its
+    // innermost, so inlining it into `main` leaves its name and line.
+    const lines = [_]u32{ 11, 13, 15, 19, 22 };
+    for (lines, 1..) |line, which| {
+        const argument = try std.fmt.allocPrint(allocator, "{d}", .{which});
+        defer allocator.free(argument);
+        const frame = try std.fmt.allocPrint(allocator, "  in read at probe.doxa:{d}:", .{line});
+        defer allocator.free(frame);
+        const traced = try runFault(allocator, &tmp, alikeSource, &.{ "-O2", "--", argument });
+        defer allocator.free(traced);
+        try expectContains(traced, frame);
+    }
+}
+
 test "fault: with debug info a backtrace names each Doxa frame, under --strip the line alone" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -2578,10 +2747,11 @@ test "string views: a slice or an index allocates nothing; one kept longer is co
     // allocates nothing and drops its arena (`plan/strings.md`, Phase 2).
     const window = functionBody(ir_text, "window") orelse return error.FunctionNotEmitted;
     // Both are inline: no call at all.
-    try testing.expect(std.mem.indexOf(u8, window, "@doxa_substring") == null);
-    try testing.expect(std.mem.indexOf(u8, window, ".slice.in.") != null);
-    // Only the faults (the index's bounds, the sum's overflow) call out.
-    try testing.expectEqual(std.mem.count(u8, window, "call "), std.mem.count(u8, window, "call void @doxa_fault(") + std.mem.count(u8, window, "call { i64, i1 } @llvm."));
+    // The slice is one check and an address: nothing clamps its range.
+    try testing.expectEqual(1, std.mem.count(u8, window, ".range.fault.0:"));
+    try testing.expect(std.mem.indexOf(u8, window, "phi ") == null);
+    // Only the faults (the bounds, the sum's overflow) call out.
+    try testing.expectEqual(std.mem.count(u8, window, "call "), std.mem.count(u8, window, "call void @doxa_fault(") + std.mem.count(u8, window, "call i64 @llvm.sadd.sat.") + std.mem.count(u8, window, "call { i64, i1 } @llvm."));
     try testing.expect(std.mem.indexOf(u8, window, "@doxa_str_clone") == null);
     try testing.expect(std.mem.indexOf(u8, window, "@doxa_scope_enter") == null);
     // A view stored into a global outlives the caller's bytes: it is copied
@@ -2678,7 +2848,7 @@ test "string joins: an interpolation is one allocation; @pack of a fresh array k
     // A fresh array's bytes become the string; a held array's are copied,
     // since its binding could still write them (Phase 4).
     const fresh = functionBody(ir_text, "fresh") orelse return error.FunctionNotEmitted;
-    try testing.expect(std.mem.indexOf(u8, fresh, "@doxa_bytes_view") != null);
+    try testing.expect(std.mem.indexOf(u8, fresh, "@doxa_array_new") != null);
     try testing.expect(std.mem.indexOf(u8, fresh, "@doxa_pack_bytes") == null);
     const held = functionBody(ir_text, "held") orelse return error.FunctionNotEmitted;
     try testing.expect(std.mem.indexOf(u8, held, "@doxa_pack_bytes") != null);
@@ -2806,12 +2976,13 @@ test "retention: what a loop makes that no iteration reclaims, and what it grew 
     try testing.expect(std.mem.indexOf(u8, text, "\tscoped\tstring\tin the loop at") == null);
 
     // With a memtrace run, each row says what it held, and the root's growth
-    // is named by site: three strings of 7 bytes into `log`.
+    // is named by site: three strings of 7 bytes into `log`, and the buffer
+    // of 128 bytes that the first push into an empty array makes.
     const traced = try doxaStdout(allocator, &tmp, slot, &.{ "run", "ret.doxa", "--emit-memory", "--instrument=memtrace" });
     defer allocator.free(traced);
     const joined_text = try doxaStdout(allocator, &tmp, slot, &.{ "report", "ret" });
     defer allocator.free(joined_text);
-    try expectContains(joined_text, "escapes into global `log`, kept until the program ends (this run: 21 B in 3 allocations, 21 B into the root arena)\n");
+    try expectContains(joined_text, "escapes into global `log`, kept until the program ends (this run: 149 B in 4 allocations, 149 B into the root arena)\n");
     // The template pushed into the global's array is built in the array's
     // arena: an allocation there, with no copy after it.
     try expectContains(joined_text, "  21 B\tret.doxa:5:9\trecord\talloc\n");
@@ -3081,4 +3252,43 @@ fn compileProbeLinux(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, sou
         }
     }
     return error.NoSuchOutput;
+}
+
+// ── Intrinsics ──
+
+const intrinsicSource =
+    \\function least(a :: int, b :: int) returns int { return @min(a, b) }
+    \\function whole(x :: float) returns float { return @floor(x) }
+    \\function last(^xs :: int[]) returns int { return @pop(xs) }
+    \\function empty(^xs :: int[]) { @clear(xs) }
+    \\function nearest(xs :: int[], i :: int) returns int {
+    \\    return @max(0, @min(i, 9)) + 1
+    \\}
+    \\public entry function main() {
+    \\    var xs is [3, 1, 2]
+    \\    @print("{least(xs[0], xs[1])} {whole(@float(xs[0]) / 2.0)} {last(^xs)} {nearest(xs, xs[0])}\n")
+    \\    empty(^xs)
+    \\}
+;
+
+test "intrinsics: each is its own instructions, with at most one check and no runtime call" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    const text = try emitIrFor(allocator, &tmp, intrinsicSource, "--opt=0");
+    defer allocator.free(text);
+
+    // No branch at all, and `@floor` is LLVM's.
+    for ([_][]const u8{ "least", "whole", "empty" }) |name| {
+        const body = functionBody(text, name) orelse return error.FunctionNotEmitted;
+        try testing.expect(std.mem.indexOf(u8, body, "br i1") == null);
+        try testing.expect(std.mem.indexOf(u8, body, "@doxa_") == null);
+    }
+    // `@pop` loads the element and shortens the array itself.
+    const last = functionBody(text, "last") orelse return error.FunctionNotEmitted;
+    try testing.expectEqual(1, std.mem.count(u8, last, "br i1"));
+    try testing.expectEqual(1, std.mem.count(u8, last, "@doxa_"));
+    try expectContains(last, "@doxa_fault(");
+    // Their ranges discharge a check that depends on them.
+    try testing.expectEqual(0, try intChecks(text, "nearest"));
 }

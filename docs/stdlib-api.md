@@ -6527,3 +6527,104 @@ public function minByte() returns byte {
 
 </details>
 
+### `min`
+
+```doxa
+public function min(a :: int, b :: int) returns int
+```
+
+The lesser of `a` and `b`: `@min` of two `int`s.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function min(a :: int, b :: int) returns int {
+    return @min(a, b)
+}
+```
+
+</details>
+
+### `max`
+
+```doxa
+public function max(a :: int, b :: int) returns int
+```
+
+The greater of `a` and `b`: `@max` of two `int`s.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function max(a :: int, b :: int) returns int {
+    return @max(a, b)
+}
+```
+
+</details>
+
+### `fmin`
+
+```doxa
+public function fmin(a :: float, b :: float) returns float
+```
+
+The lesser of `a` and `b`. NaN if either is NaN, where `@min` gives `b`. The
+first of two equal values, so of `0.0` and `-0.0` too.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function fmin(a :: float, b :: float) returns float {
+    if b != b then return b
+    return @min(b, a)
+}
+```
+
+</details>
+
+### `fmax`
+
+```doxa
+public function fmax(a :: float, b :: float) returns float
+```
+
+The greater of `a` and `b`. NaN if either is NaN, where `@max` gives `b`. The
+first of two equal values, so of `0.0` and `-0.0` too.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function fmax(a :: float, b :: float) returns float {
+    if b != b then return b
+    return @max(b, a)
+}
+```
+
+</details>
+
+### `floor`
+
+```doxa
+public function floor(x :: float) returns float
+```
+
+The greatest whole number not above `x`, as a `float`: `floor(-1.5)` is
+`-2.0`. NaN, an infinity and `-0.0` are their own floor. `@int` of the result
+is an `int`, and faults when no `int` holds it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function floor(x :: float) returns float {
+    return @floor(x)
+}
+```
+
+</details>
+

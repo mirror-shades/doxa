@@ -1,6 +1,7 @@
 const std = @import("std");
 const ir = @import("../../hir/register/ir.zig");
 const rt = @import("../../../runtime/doxa_rt.zig");
+const arrays = @import("arrays.zig");
 const FunctionEmitter = @import("../function.zig").FunctionEmitter;
 const Error = @import("../function.zig").Error;
 const ValueId = ir.ValueId;
@@ -117,35 +118,15 @@ fn literalLength(f: *const ir.Function, v: ValueId) ?usize {
     return if (op == .constant and op.constant == .string) op.constant.string.len else null;
 }
 
-/// `@slice(string, start, length)` inline, exactly as `doxa_substring`: the
-/// bytes from `start`, `length` long, clamped to the end; `(null, 0)` when
-/// `start` or `length` is negative or `start` is not below the length. A view,
-/// so nothing is allocated. The pointer is offset only on the in-range path,
-/// so no out-of-bounds or `null` address is ever formed.
-pub fn substring(self: *FunctionEmitter, inst: *const ir.Inst, string: ValueId, start_v: ValueId, length_v: ValueId) Error!void {
+/// `@slice(string, start, length)`: a view of the `length` bytes from `start`,
+/// behind one check that the range lies in the string (`arrays.rangeCheck`).
+pub fn substring(self: *FunctionEmitter, inst: *const ir.Inst, string: ValueId, start_v: ValueId, length_v: ValueId, pop: bool) Error!void {
     const a = try self.stringParts(self.name(string));
     const start = self.name(start_v);
     const length = self.name(length_v);
-    const start_ok = try self.tmp("icmp sge i64 {s}, 0", .{start});
-    const length_ok = try self.tmp("icmp sge i64 {s}, 0", .{length});
-    const below = try self.tmp("icmp ult i64 {s}, {s}", .{ start, a.len });
-    const both = try self.tmp("and i1 {s}, {s}", .{ start_ok, length_ok });
-    const valid = try self.tmp("and i1 {s}, {s}", .{ both, below });
-    const in = try self.split("slice.in");
-    const done = try self.split("slice.done");
-    const from = self.label;
-    try self.line("br i1 {s}, label %{s}, label %{s}", .{ valid, in, done });
-    try self.enter(in);
+    try arrays.rangeCheck(self, start, length, a.len, if (pop) .pop_empty_string else .index_out_of_bounds);
     const at = try self.tmp("getelementptr inbounds i8, ptr {s}, i64 {s}", .{ a.ptr, start });
-    // `start + length` may overflow; the room left after `start` cannot.
-    const rest = try self.tmp("sub nuw i64 {s}, {s}", .{ a.len, start });
-    const fits = try self.tmp("icmp ult i64 {s}, {s}", .{ length, rest });
-    const take = try self.tmp("select i1 {s}, i64 {s}, i64 {s}", .{ fits, length, rest });
-    try self.line("br label %{s}", .{done});
-    try self.enter(done);
-    const p = try self.tmp("phi ptr [ null, %{s} ], [ {s}, %{s} ]", .{ from, at, in });
-    const l = try self.tmp("phi i64 [ 0, %{s} ], [ {s}, %{s} ]", .{ from, take, in });
-    try self.defString(inst, try self.makeString(p, l));
+    try self.defString(inst, try self.makeString(at, length));
 }
 
 /// `buffer` becomes `from` followed by `part`, as `doxa_str_append_string`.

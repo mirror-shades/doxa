@@ -37,6 +37,8 @@ pub const Emitter = struct {
     strings: std.StringHashMapUnmanaged(u32) = .empty,
     struct_descs: std.AutoHashMapUnmanaged(ir.StructId, []const u8) = .empty,
     enum_descs: std.AutoHashMapUnmanaged(ir.EnumId, []const u8) = .empty,
+    /// The constant empty arrays made so far, by name (`emptyArray`).
+    empty_arrays: std.StringHashMapUnmanaged(void) = .empty,
     /// The box id of each union and group type the program boxes, in the
     /// order they were first boxed (`DoxaBoxMeta`).
     box_ids: std.AutoHashMapUnmanaged(BoxKey, u32) = .empty,
@@ -360,6 +362,19 @@ pub const Emitter = struct {
         return desc;
     }
 
+    /// The constant header of an empty array of `element`: no buffer, no room
+    /// for an element, and no arena.
+    pub fn emptyArray(self: *Emitter, element: HIRType) Error![]const u8 {
+        const size = layout_mod.elementSize(element);
+        const tag = layout_mod.elementTag(element);
+        const words = self.layout.skippedWords(element);
+        const name = try std.fmt.allocPrint(self.alloc, "@.doxa.empty.{d}.{d}.{d}", .{ size, tag, words });
+        if (!(try self.empty_arrays.getOrPut(self.alloc, name)).found_existing) {
+            try self.globals.writer.print("{s} = private constant %ArrayHeader {{ ptr null, i64 0, i64 0, i64 {d}, i64 {d}, ptr null, i64 {d} }}\n", .{ name, size, tag, words });
+        }
+        return name;
+    }
+
     /// The runtime descriptor of enum `id`: its variant names, in order.
     pub fn enumDesc(self: *Emitter, id: ir.EnumId) Error![]const u8 {
         if (self.enum_descs.get(id)) |name| return name;
@@ -510,11 +525,12 @@ const prelude =
     \\declare ptr @doxa_scope_alloc(ptr, i64, i64)
     \\declare void @doxa_write_cstr(ptr, i64)
     \\declare void @doxa_exit(i64) noreturn
-    \\declare void @doxa_fault(ptr, ptr, i64, i64, i64) noreturn
+    \\declare void @doxa_fault(ptr, ptr, i64, i64, i64) noreturn nomerge
     \\declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
     \\declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)
     \\declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)
     \\declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)
+    \\declare i64 @llvm.sadd.sat.i64(i64, i64)
     \\declare { i8, i1 } @llvm.uadd.with.overflow.i8(i8, i8)
     \\declare { i8, i1 } @llvm.usub.with.overflow.i8(i8, i8)
     \\declare { i8, i1 } @llvm.umul.with.overflow.i8(i8, i8)
@@ -532,7 +548,6 @@ const prelude =
     \\declare i32 @doxa_str_cmp(ptr, i64, ptr, i64)
     \\declare void @doxa_str_concat(ptr, ptr, i64, ptr, ptr)
     \\declare void @doxa_str_clone(ptr, ptr, i64, ptr, ptr)
-    \\declare void @doxa_substring(ptr, i64, i64, i64, ptr, ptr)
     \\declare void @doxa_str_append(ptr, ptr, ptr, i64, ptr, i64)
     \\declare void @doxa_str_append_string(ptr, ptr, ptr, i64, ptr, i64)
     \\declare void @doxa_str_insert(ptr, ptr, i64, i64, ptr, i64, ptr, ptr)
@@ -551,7 +566,6 @@ const prelude =
     \\declare void @doxa_array_to_string(ptr, ptr, ptr, ptr, ptr)
     \\declare void @doxa_value_to_string(ptr, ptr, ptr, ptr)
     \\declare void @doxa_pack_bytes(ptr, ptr, ptr, ptr)
-    \\declare void @doxa_bytes_view(ptr, ptr, ptr)
     \\declare ptr @doxa_unpack_bytes(ptr, ptr, i64)
     \\declare ptr @doxa_array_new(ptr, i64, i64, i64)
     \\declare void @doxa_array_set_elem_words(ptr, i64)
@@ -564,14 +578,9 @@ const prelude =
     \\declare void @doxa_array_set_str(ptr, i64, ptr, i64)
     \\declare void @doxa_array_set_value(ptr, i64, ptr)
     \\declare ptr @doxa_array_concat(ptr, ptr, ptr)
-    \\declare void @doxa_array_insert(ptr, i64, i64)
-    \\declare i64 @doxa_array_remove(ptr, i64)
-    \\declare void @doxa_array_insert_str(ptr, i64, ptr, i64)
-    \\declare void @doxa_array_remove_str(ptr, i64, ptr, ptr)
-    \\declare void @doxa_array_insert_value(ptr, i64, ptr)
-    \\declare void @doxa_array_remove_value(ptr, i64, ptr)
+    \\declare void @doxa_array_open_gap(ptr, i64)
+    \\declare void @doxa_array_close_gap(ptr, i64)
     \\declare ptr @doxa_array_slice(ptr, ptr, i64, i64)
-    \\declare void @doxa_array_clear(ptr)
     \\declare i64 @doxa_find_array(ptr, i64)
     \\declare i64 @doxa_find_array_str(ptr, ptr, i64)
     \\declare void @doxa_fixed_structs_default(ptr, ptr, i64, ptr)
@@ -585,6 +594,7 @@ const prelude =
     \\declare void @doxa_clone_doxa_value(ptr, ptr)
     \\declare void @doxa_box_registry_init(ptr, ptr)
     \\declare double @llvm.pow.f64(double, double)
+    \\declare double @llvm.floor.f64(double)
     \\declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
     \\declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
     \\

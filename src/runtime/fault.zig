@@ -70,6 +70,7 @@ pub const FaultKind = enum(u32) {
     overflow,
     index_out_of_bounds,
     pop_empty,
+    pop_empty_string,
     parse_int,
     parse_float,
     parse_byte,
@@ -102,6 +103,7 @@ pub const FaultKind = enum(u32) {
             .overflow => "Integer overflow",
             .index_out_of_bounds => "Index out of bounds",
             .pop_empty => "Pop from an empty array",
+            .pop_empty_string => "Pop from an empty string",
             .parse_int => "Not a valid int",
             .parse_float => "Not a valid float",
             .parse_byte => "Not a valid byte",
@@ -324,7 +326,7 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
         },
         .index_out_of_bounds => writeStderr(std.fmt.bufPrint(&buffer, ": index {d}, length {d}", .{ aux0, aux1 }) catch unreachable),
         .array_length_mismatch, .loan_length_changed => writeStderr(std.fmt.bufPrint(&buffer, ": expected {d}, got {d}", .{ aux0, aux1 }) catch unreachable),
-        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten => {},
+        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten => {},
     }
     writeStderr("\n");
     if (backtrace_enabled) writeBacktrace(trace);

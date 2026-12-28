@@ -1,0 +1,32 @@
+module File from "zig_qualifier_text.zig"
+
+zig Text {
+    // A public fn in a comment.
+    public fn key() []const u8 {
+        return "a public key";
+    }
+
+    public fn exported() []const u8 {
+        return "an export fn here";
+    }
+
+    public fn lines() []const u8 {
+        return
+            \\first public line
+        ;
+    }
+
+    export fn named() i64 {
+        const public: i64 = 3;
+        const Held = struct {
+            public const republic : i64 = 4;
+        };
+        return public + Held.republic;
+    }
+}
+
+@print("{Text.key()}\n")
+@print("{Text.exported()}\n")
+@print("{Text.lines()}\n")
+@print("{Text.named()}\n")
+@print("{File.key()}\n")

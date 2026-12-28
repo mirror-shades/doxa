@@ -404,8 +404,8 @@ match result {
 
 ## Math
 
-`std.math` holds the numeric limits. Each is a constant expression, so a call
-folds to its value. Wrapping arithmetic is the `+%`, `-%` and `*%` operators,
+`std.math` holds the numeric limits, and `min`, `max` and `floor`. Each limit is
+a constant expression, so a call folds to its value. Wrapping arithmetic is the `+%`, `-%` and `*%` operators,
 not a library call ([Overflow and wrapping](math.md#overflow-and-wrapping)).
 
 ```doxa
@@ -420,6 +420,17 @@ function inRange(x :: int, delta :: int) returns tetra {
   (`0xFF`, `0x00`), `maxFloat()` (the largest finite `float`), `minFloat()`
   (`-maxFloat()`, the lowest finite `float`), and `minNormalFloat()` (the
   smallest positive normal `float`).
+- The functions wrap the intrinsics [`@min`, `@max` and `@floor`](methods.md#numbers),
+  which take any numeric type but leave NaN to the caller.
+- `min(a, b)` and `max(a, b)` are the lesser and the greater of two `int`s. A
+  `byte` widens to an `int`, and the result is an `int`.
+- `fmin(a, b)` and `fmax(a, b)` are the same for two `float`s. If either is NaN
+  the result is NaN. Of two equal values they return the first, so
+  `fmin(0.0, -0.0)` is `0.0` and `fmin(-0.0, 0.0)` is `-0.0`.
+- `floor(x)` is the greatest whole number not above `x`, as a `float`, so it
+  never fails: NaN, an infinity and `-0.0` are their own floor. `@int(floor(x))`
+  is the `int`, and faults where no `int` holds it; `@int(x)` alone truncates
+  toward zero. For two `int`s, `//` already floors.
 
 ## Methods
 

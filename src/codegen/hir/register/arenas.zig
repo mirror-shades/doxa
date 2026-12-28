@@ -25,6 +25,10 @@
 //!   walk.
 //! - **Frames.** Small structs that nothing keeps then move out of their
 //!   arenas into the frame (`frame.zig`), which leaves more arenas dead.
+//! - **Empty arrays.** An empty array that is only read becomes a constant
+//!   (`empty.zig`), which leaves more arenas dead too.
+//! - **Late arenas.** What arenas remain are opened where they are first
+//!   needed (`sink.zig`).
 //! - **Values.** An instruction whose value nothing uses and that has no
 //!   effect is removed.
 //!
@@ -36,6 +40,8 @@ const std = @import("std");
 const ir = @import("ir.zig");
 const verify = @import("verify.zig");
 const frame = @import("frame.zig");
+const empty = @import("empty.zig");
+const sink = @import("sink.zig");
 
 const ValueId = ir.ValueId;
 const BlockId = ir.BlockId;
@@ -75,6 +81,8 @@ pub fn run(alloc: Alloc, backing: Alloc, module: *ir.Module) Alloc.Error!void {
     // Copies are refined before this only: a struct in a frame lives in no
     // arena, so its region says nothing of how long it lasts.
     try frame.place(alloc, &module.program, functions, signatures);
+    try empty.place(alloc, scratch, &module.program, functions, signatures);
+    _ = arena.reset(.retain_capacity);
     changed = true;
     while (changed) {
         changed = false;
@@ -88,6 +96,10 @@ pub fn run(alloc: Alloc, backing: Alloc, module: *ir.Module) Alloc.Error!void {
         }
         if (try dropDeadArenas(alloc, scratch, functions, signatures, &record)) changed = true;
         _ = arena.reset(.retain_capacity);
+    }
+    for (functions) |*f| {
+        defer _ = arena.reset(.retain_capacity);
+        if (try sink.run(alloc, scratch, &module.program, f)) |next| f.* = next;
     }
     module.arena_decisions = .{
         .removed_copies = record.copies.items,
@@ -460,6 +472,7 @@ fn isRemovable(op: ir.Op) bool {
         .cond_not,
         .cond_binary,
         .convert,
+        .floor,
         .str_concat,
         .str_len,
         .str_substring,
@@ -476,6 +489,7 @@ fn isRemovable(op: ir.Op) bool {
         .str_unpack,
         .to_string,
         .array_new,
+        .array_empty,
         .array_from_fixed,
         .array_range,
         .array_get,
@@ -666,6 +680,7 @@ fn dropDeadArenas(alloc: Alloc, scratch: Alloc, functions: []ir.Function, signat
         sig.params = try without(alloc, ir.Type, sig.params, index);
         sig.roles = roles;
         if (sig.borrows.len != 0) sig.borrows = try without(alloc, bool, sig.borrows, index);
+        if (sig.reads.len != 0) sig.reads = try without(alloc, bool, sig.reads, index);
     }
     return any;
 }

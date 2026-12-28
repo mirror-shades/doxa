@@ -1,0 +1,7 @@
+# The compiler passes an import's path to Zig as a module name, which cannot
+# hold every character.
+module Calc from "zig_import/unnameable.zig"
+
+entry function main() {
+    @print("{Calc.twice(21)}\n")
+}

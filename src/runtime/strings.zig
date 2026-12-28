@@ -111,63 +111,38 @@ pub export fn doxa_find_str(h_ptr: ?[*]const u8, h_len: u64, n_ptr: ?[*]const u8
     return if (std.mem.indexOf(u8, str, ndl)) |found| @intCast(found) else -1;
 }
 
-/// The bytes of `s` from `start`, `length` long, clamped to its end; empty
-/// when `start` or `length` is negative or `start` is past the end. A view:
-/// it allocates nothing, since a string's bytes are written once
-/// (`plan/strings.md`).
-pub export fn doxa_substring(ptr: ?[*]const u8, len: u64, start: i64, length: i64, out_ptr: *?[*]const u8, out_len: *u64) callconv(.c) void {
-    const src = sliceFromDoxaString(.{ .ptr = ptr, .len = len });
-    out_ptr.* = null;
-    out_len.* = 0;
-    if (start < 0 or length < 0) return;
-    const start_u: usize = @intCast(start);
-    if (start_u >= src.len) return;
-    const end_u: usize = @min(start_u +| @as(usize, @intCast(length)), src.len);
-    out_ptr.* = src[start_u..].ptr;
-    out_len.* = end_u - start_u;
-}
-
-pub export fn doxa_str_insert(scope: *Scope, s_ptr: ?[*]const u8, s_len: u64, idx: i64, ins_ptr: ?[*]const u8, ins_len: u64, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {
+/// `@insert` into a string: `s` with `ins` before byte `idx <= s_len`, which
+/// the program has checked.
+pub export fn doxa_str_insert(scope: *Scope, s_ptr: ?[*]const u8, s_len: u64, idx: u64, ins_ptr: ?[*]const u8, ins_len: u64, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {
     const src = sliceFromDoxaString(.{ .ptr = s_ptr, .len = s_len });
     const add = sliceFromDoxaString(.{ .ptr = ins_ptr, .len = ins_len });
-    const idx_clamped: usize = blk: {
-        if (idx <= 0) break :blk 0;
-        const iu: usize = @intCast(@as(u64, @intCast(idx)));
-        break :blk if (iu > src.len) src.len else iu;
-    };
-    const total_len = src.len + add.len;
-    if (total_len == 0) {
-        out_ptr.* = null;
-        out_len.* = 0;
-        return;
-    }
-    const out = scope_arena.allocSlice(scope, u8, total_len);
-    @memcpy(out[0..idx_clamped], src[0..idx_clamped]);
-    @memcpy(out[idx_clamped .. idx_clamped + add.len], add);
-    @memcpy(out[idx_clamped + add.len .. total_len], src[idx_clamped..]);
+    const at: usize = @intCast(idx);
+    const out = scope_arena.allocSlice(scope, u8, src.len + add.len);
+    @memcpy(out[0..at], src[0..at]);
+    @memcpy(out[at..][0..add.len], add);
+    @memcpy(out[at + add.len ..], src[at..]);
     out_ptr.* = out.ptr;
-    out_len.* = total_len;
+    out_len.* = out.len;
 }
 
-/// `s` without its byte at `idx`; `s` itself when `idx` is out of range.
+/// `s` without its byte at `idx < s_len`, which the program has checked.
 /// Removing the first or the last byte leaves a view; removing one between
 /// them is the one case that allocates, in `scope`.
-pub export fn doxa_str_remove(scope: *Scope, s_ptr: ?[*]const u8, s_len: u64, idx: i64, out_ptr: *?[*]const u8, out_len: *u64) callconv(.c) void {
-    const src = sliceFromDoxaString(.{ .ptr = s_ptr, .len = s_len });
-    out_ptr.* = s_ptr;
-    out_len.* = s_len;
-    if (idx < 0 or @as(usize, @intCast(idx)) >= src.len) return;
-    const iu: usize = @intCast(idx);
+pub export fn doxa_str_remove(scope: *Scope, s_ptr: [*]const u8, s_len: u64, idx: u64, out_ptr: *?[*]const u8, out_len: *u64) callconv(.c) void {
+    const src = s_ptr[0..@intCast(s_len)];
+    const at: usize = @intCast(idx);
     const rest_len = src.len - 1;
-    if (iu == 0) {
+    out_len.* = rest_len;
+    if (at == 0) {
         out_ptr.* = src[1..].ptr;
-    } else if (iu < rest_len) {
+    } else if (at == rest_len) {
+        out_ptr.* = src.ptr;
+    } else {
         const out = scope_arena.allocSlice(scope, u8, rest_len);
-        @memcpy(out[0..iu], src[0..iu]);
-        @memcpy(out[iu..], src[iu + 1 ..]);
+        @memcpy(out[0..at], src[0..at]);
+        @memcpy(out[at..], src[at + 1 ..]);
         out_ptr.* = out.ptr;
     }
-    out_len.* = rest_len;
 }
 
 /// Under memcheck, what a buffer's unwritten spare room holds.

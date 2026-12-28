@@ -1,0 +1,29 @@
+# `@min`, `@max` and `@floor`. The first two take any two numbers and give the
+# type `+` would; with a NaN they give the second (std.math's `fmin` and `fmax`
+# give NaN).
+const WIDTH is @max(4, 8)
+
+# Parsed at run time, so nothing here is a constant.
+function f(text :: string) returns float { return @float(text) }
+function n(text :: string) returns int { return @int(text) }
+function b(text :: string) returns byte { return @byte(text) }
+
+# The ranges of the operands bound the result: no check is left to fault.
+function clamped(xs :: int[], i :: int) returns int {
+    return xs[@max(0, @min(i, @length(xs) - 1))]
+}
+
+public entry function main() {
+    @print("int {@min(n("3"), n("-4"))} {@max(n("3"), n("-4"))} {@min(n("5"), 5)} {n("7").@max(9)}\n")
+    @print("byte {@min(b("0x0F"), b("0xF0"))} {@max(b("0x0F"), b("0xF0"))} {@type(@min(b("0x0F"), 3))} {@min(b("0xF0"), n("500"))}\n")
+    @print("float {@min(f("1.5"), f("-2.5"))} {@max(f("1.5"), f("-2.5"))} {@min(f("1.5"), 2)} {@max(n("3"), f("2.5"))} {@type(@max(n("3"), f("2.5")))}\n")
+    @print("nan {@min(f("nan"), 1.0)} {@max(f("nan"), 1.0)} {@min(1.0, f("nan")) == @min(1.0, f("nan"))}\n")
+    @print("floor {@floor(f("1.5"))} {@floor(f("-1.5"))} {@floor(f("-0.0"))} {@floor(f("1e19"))} {@floor(f("-inf"))} {f("2.0").@floor()}\n")
+
+    var fixed :: int[WIDTH]
+    fixed[WIDTH - 1] is @min(3, 2)
+    @print("constant {@length(fixed)} {fixed[7]} {@min(0x05, 9)} {@min(1, 2.5)} {@floor(-0.5)} {@max(2, 7) * 2}\n")
+
+    const xs is [10, 20, 30]
+    @print("clamped {clamped(xs, -5)} {clamped(xs, 1)} {clamped(xs, 99)}\n")
+}

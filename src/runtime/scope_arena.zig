@@ -21,6 +21,11 @@ const fault = @import("fault.zig");
 /// (`LargeBuffer`), so growing the array gives its old pages back to the
 /// system at once. The scope still owns it, and frees it on reset or exit.
 ///
+/// Entering and leaving a scope is on the path of every call that may allocate,
+/// so both do little but link the node and rewind its arena. What is rare (a
+/// fresh node, a second buffer, a large array) is in functions of its own,
+/// called last, which spares the common path a stack frame.
+///
 /// Exited nodes are kept on a spare list instead of being returned to the OS,
 /// so a scoped call costs no page-allocator round trip. A spare node's arena is
 /// rewound and keeps at most `retained_bytes` of its buffers, and at most
@@ -30,12 +35,11 @@ const ScopeNode = struct {
     arena: std.heap.ArenaAllocator,
     /// The large array buffers this scope owns.
     large: ?*LargeBuffer,
-    /// The scope this one was opened in; null for the root.
+    /// The scope this one was opened in; null for the root. The next spare
+    /// node while it is on that list.
     parent: ?*ScopeNode,
-    /// The set of open scopes, for `ownerOf`, linked through every node
-    /// between its `enter` and its `exit`.
-    live_prev: ?*ScopeNode,
-    live_next: ?*ScopeNode,
+    /// The scope that was the innermost open one when this was opened.
+    below: ?*ScopeNode,
     /// Under `--instrument=memtrace`, what was allocated in it and by whom.
     trace: if (instrument.memtrace) instrument.ArenaTrace else void,
 };
@@ -47,6 +51,8 @@ const max_spare_nodes = 64;
 
 var spare: ?*ScopeNode = null;
 var spare_count: usize = 0;
+/// The innermost open scope. Scopes close innermost first, so the open ones
+/// are the chain from here through `below`.
 var live: ?*ScopeNode = null;
 var root_node: ?*ScopeNode = null;
 
@@ -66,42 +72,53 @@ fn scopeOf(node: *ScopeNode) *Scope {
 /// The program root scope, where globals live. Created on first use and never
 /// exited.
 pub fn root() *Scope {
-    if (root_node == null) root_node = nodeOf(open(null));
+    if (root_node == null) root_node = nodeOf(openFresh(null));
     return scopeOf(root_node.?);
 }
 
 /// Open a child of `parent`.
-pub fn enter(parent: *Scope) *Scope {
-    return open(nodeOf(parent));
+pub inline fn enter(parent: *Scope) *Scope {
+    const node = spare orelse return openFresh(nodeOf(parent));
+    spare = node.parent;
+    spare_count -= 1;
+    return open(node, nodeOf(parent));
 }
 
-fn open(parent: ?*ScopeNode) *Scope {
-    const node = if (spare) |reused| blk: {
-        spare = reused.parent;
-        spare_count -= 1;
-        break :blk reused;
-    } else blk: {
-        const fresh = std.heap.page_allocator.create(ScopeNode) catch fault.outOfMemory();
-        fresh.arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-        fresh.large = null;
-        if (instrument.memtrace) fresh.trace = .{};
-        break :blk fresh;
-    };
+noinline fn openFresh(parent: ?*ScopeNode) *Scope {
+    const node = std.heap.page_allocator.create(ScopeNode) catch fault.outOfMemory();
+    node.arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    node.large = null;
+    if (instrument.memtrace) node.trace = .{};
+    return open(node, parent);
+}
+
+inline fn open(node: *ScopeNode, parent: ?*ScopeNode) *Scope {
     if (instrument.memtrace) node.trace.open(parent == null);
     node.parent = parent;
-    node.live_prev = null;
-    node.live_next = live;
-    if (live) |first| first.live_prev = node;
+    node.below = live;
     live = node;
     return scopeOf(node);
 }
 
-/// Close `scope`, reclaiming everything allocated in it.
-pub fn exit(scope: *Scope) void {
+/// Close `scope`, the innermost open one, reclaiming everything allocated in
+/// it.
+pub inline fn exit(scope: *Scope) void {
     const node = nodeOf(scope);
-    if (node.live_prev) |prev| prev.live_next = node.live_next else live = node.live_next;
-    if (node.live_next) |next| next.live_prev = node.live_prev;
+    std.debug.assert(live == node);
+    live = node.below;
     if (instrument.memtrace) node.trace.reclaimed(capacityOf(node), .exit);
+    if (instrument.memcheck or node.large != null or spare_count == max_spare_nodes or !rewind(&node.arena, retained_bytes)) return retire(node);
+    keepSpare(node);
+}
+
+inline fn keepSpare(node: *ScopeNode) void {
+    node.parent = spare;
+    spare = node;
+    spare_count += 1;
+}
+
+/// The rest of `exit` for a node that needs more than its buffer rewound.
+noinline fn retire(node: *ScopeNode) void {
     freeLargeBuffers(node);
     if (instrument.memcheck) bury(node);
     if (spare_count == max_spare_nodes) {
@@ -109,25 +126,24 @@ pub fn exit(scope: *Scope) void {
         std.heap.page_allocator.destroy(node);
         return;
     }
-    // A loop's `reset` keeps its full capacity, so a rewound arena may still
-    // hold more than a spare node is allowed to.
-    if (!isRewound(&node.arena) or node.arena.queryCapacity() > retained_bytes) {
-        _ = node.arena.reset(.{ .retain_with_limit = retained_bytes });
-    }
-    node.parent = spare;
-    spare = node;
-    spare_count += 1;
+    _ = node.arena.reset(.{ .retain_with_limit = retained_bytes });
+    keepSpare(node);
 }
 
 /// Reclaim every allocation in `scope` while keeping it open, with its
 /// arena's buffers, for reuse: the physical form of a scope whose lifetime repeats
 /// (a loop body).
-pub fn reset(scope: *Scope) void {
+pub inline fn reset(scope: *Scope) void {
     const node = nodeOf(scope);
     if (instrument.memtrace) node.trace.reclaimed(capacityOf(node), .reset);
+    if (instrument.memcheck or node.large != null or !rewind(&node.arena, null)) clear(node);
+}
+
+/// The rest of `reset` for a node that needs more than its buffer rewound.
+noinline fn clear(node: *ScopeNode) void {
     freeLargeBuffers(node);
     if (instrument.memcheck) return bury(node);
-    if (!isRewound(&node.arena)) _ = node.arena.reset(.retain_capacity);
+    _ = node.arena.reset(.retain_capacity);
 }
 
 /// The poison a reclaimed buffer is filled with.
@@ -146,8 +162,7 @@ fn bury(node: *ScopeNode) void {
     node.arena.state.used_list = null;
     while (buf) |b| {
         const next = b.next;
-        // The low bit of `size` is the arena's resize flag, not size.
-        const size = @as(usize, @bitCast(b.size)) & ~@as(usize, 1);
+        const size = bufferSize(b);
         const bytes = @as([*]u8, @ptrCast(b))[0..size];
         buryBytes(bytes);
         buf = next;
@@ -179,15 +194,25 @@ pub fn isReclaimed(ptr: *const anyopaque) bool {
     return false;
 }
 
-/// True when nothing has been allocated from `arena` since it was created or
-/// last reset, so a reset would leave it exactly as it is. A reset keeps at
-/// most one buffer per list and rewinds it to `end_index == 0`; an allocation
-/// either advances that index or pushes a fresh buffer onto `used_list`. Most
-/// scopes allocate nothing, and this spares them the reset's walk of both
-/// buffer lists.
-fn isRewound(arena: *const std.heap.ArenaAllocator) bool {
+/// Do what `arena.reset` would when that is only to rewind the one buffer the
+/// arena has, of at most `limit` bytes: nothing was allocated since the last
+/// reset, or it all fit in that buffer. False, with nothing done, when there
+/// is more to it. Most scopes allocate little or nothing, and this spares them
+/// the reset's walks of both buffer lists.
+inline fn rewind(arena: *std.heap.ArenaAllocator, limit: ?usize) bool {
+    if (arena.state.free_list != null) return false;
     const first = arena.state.used_list orelse return true;
-    return first.next == null and first.end_index == 0;
+    if (first.next != null) return false;
+    // `limit` is what a reset keeps, which does not count the buffer's header.
+    if (limit) |most| if (bufferSize(first) > most + @sizeOf(@TypeOf(first.*))) return false;
+    first.end_index = 0;
+    return true;
+}
+
+/// The bytes of an arena's buffer, header included. The low bit of its `size`
+/// is the arena's resize flag, not size.
+inline fn bufferSize(buffer: anytype) usize {
+    return @as(usize, @bitCast(buffer.size)) & ~@as(usize, 1);
 }
 
 pub fn allocator(scope: *Scope) std.mem.Allocator {
@@ -267,7 +292,7 @@ pub fn isEqualOrDescendant(child: *Scope, ancestor: ?*Scope) bool {
 pub fn ownerOf(ptr: *const anyopaque) ?*Scope {
     const addr = @intFromPtr(ptr);
     var node = live;
-    while (node) |n| : (node = n.live_next) {
+    while (node) |n| : (node = n.below) {
         var large = n.large;
         while (large) |b| : (large = b.next) {
             const start = @intFromPtr(b);
@@ -275,8 +300,7 @@ pub fn ownerOf(ptr: *const anyopaque) ?*Scope {
         }
         var buf = n.arena.state.used_list;
         while (buf) |b| : (buf = b.next) {
-            // The low bit of `size` is the arena's resize flag, not size.
-            const size = @as(usize, @bitCast(b.size)) & ~@as(usize, 1);
+            const size = bufferSize(b);
             const start = @intFromPtr(b);
             if (addr >= start and addr < start + size) return scopeOf(n);
         }
@@ -284,10 +308,25 @@ pub fn ownerOf(ptr: *const anyopaque) ?*Scope {
     return null;
 }
 
+/// `len` bytes from the buffer in use, or null when it has no room for them.
+/// The arena's own `alloc` does the same with atomic instructions, which a
+/// program of one thread has no need of.
+inline fn bump(arena: *std.heap.ArenaAllocator, len: usize, alignment: std.mem.Alignment) ?[*]u8 {
+    const buffer = arena.state.used_list orelse return null;
+    const bytes = @intFromPtr(buffer) + @sizeOf(@TypeOf(buffer.*));
+    const end = @intFromPtr(buffer) + bufferSize(buffer);
+    const start = alignment.forward(bytes + buffer.end_index);
+    // `end_index` may lie past the end after an allocation that did not fit.
+    if (start >= end or len > end - start) return null;
+    buffer.end_index = start + len - bytes;
+    return @ptrFromInt(start);
+}
+
 pub fn alloc(scope: *Scope, len: usize, alignment: std.mem.Alignment, ret_addr: usize) [*]u8 {
     // An empty allocation owns no bytes: any aligned, non-null address will
     // do, and the arena is not asked for one.
     if (len == 0) return @ptrFromInt(alignment.toByteUnits());
+    if (!instrument.memtrace) if (bump(&nodeOf(scope).arena, len, alignment)) |mem| return mem;
     return allocator(scope).rawAlloc(len, alignment, ret_addr) orelse fault.outOfMemory();
 }
 
@@ -438,14 +477,53 @@ test "memcheck: a buried arena's memory is poisoned, kept and recognised" {
     try std.testing.expect(!isReclaimed(after.ptr));
 }
 
+test "allocations are aligned, apart, and move on to a new buffer when one is full" {
+    const scope = enter(root());
+    defer exit(scope);
+    var last: usize = 0;
+    for (0..2000) |i| {
+        const bytes = allocSlice(scope, u8, 1 + i % 7);
+        @memset(bytes, @truncate(i));
+        const word = create(scope, u64);
+        word.* = i;
+        try std.testing.expect(std.mem.isAligned(@intFromPtr(word), 8));
+        for (bytes) |b| try std.testing.expectEqual(@as(u8, @truncate(i)), b);
+        if (last != 0) try std.testing.expectEqual(i - 1, @as(*const u64, @ptrFromInt(last)).*);
+        last = @intFromPtr(word);
+        try std.testing.expectEqual(@as(?*Scope, scope), ownerOf(word));
+    }
+}
+
 test "reset keeps the scope open for reuse" {
     const scope = enter(root());
     defer exit(scope);
 
     _ = allocSlice(scope, u8, 128);
     reset(scope);
-    try std.testing.expect(isRewound(&nodeOf(scope).arena));
+    try std.testing.expectEqual(@as(usize, 0), nodeOf(scope).arena.state.used_list.?.end_index);
     _ = allocSlice(scope, u8, 128);
+}
+
+test "a reset gathers several buffers into one, which the next rewinds in place" {
+    const scope = enter(root());
+    defer exit(scope);
+    const arena = &nodeOf(scope).arena;
+    const allocateAll = struct {
+        fn f(s: *Scope) [*]u8 {
+            const first = allocSlice(s, u8, 3000);
+            for (0..40) |_| @memset(allocSlice(s, u8, 5000), 1);
+            return first.ptr;
+        }
+    }.f;
+    _ = allocateAll(scope);
+    reset(scope);
+    const kept = arena.queryCapacity();
+    try std.testing.expect(rewind(arena, null));
+    try std.testing.expectEqual(kept, arena.queryCapacity());
+    // The arena's own bytes are handed out again.
+    const again = allocateAll(scope);
+    reset(scope);
+    try std.testing.expectEqual(again, allocSlice(scope, u8, 3000).ptr);
 }
 
 test "a grown large buffer keeps its elements and leaves nothing behind" {

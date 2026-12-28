@@ -62,6 +62,23 @@ pub const Facts = struct {
         return self.v.outlives(r, dest);
     }
 
+    /// Whether a value living in `r` is sure to outlive every arena this
+    /// function opens.
+    pub fn outlivesFunction(self: *const Facts, r: Region) bool {
+        return self.v.regionOutlives(r, .given);
+    }
+
+    /// Whether every path from the entry to `b` goes through `a`.
+    pub fn dominates(self: *const Facts, a: BlockId, b: BlockId) bool {
+        return self.v.dominates(a, b);
+    }
+
+    /// The closest block other than `b` that dominates it; the entry's is
+    /// itself.
+    pub fn immediateDominator(self: *const Facts, b: BlockId) BlockId {
+        return @enumFromInt(self.v.idom[@intFromEnum(b)]);
+    }
+
     /// The arena the container `container` was allocated in, when this
     /// function allocated it (`exactArena`).
     pub fn exactArena(self: *const Facts, container: ValueId) ?ValueId {
@@ -537,6 +554,10 @@ const Verifier = struct {
                 if (!t.isNumeric()) return self.fail("negates a {s}", .{@tagName(t)});
                 try self.resultIs(inst, .{ .doxa = t });
             },
+            .floor => |u| {
+                try self.expectDoxa(u.operand, .Float);
+                try self.resultIs(inst, .{ .doxa = .Float });
+            },
             .convert => |u| {
                 const from = try self.doxa(u.operand);
                 const to = try self.resultDoxa(inst);
@@ -701,6 +722,10 @@ const Verifier = struct {
                     if (t.Array.size == null) return self.fail("array.new of a dynamic array takes no fill", .{});
                     try self.expectDoxa(fill, element);
                 }
+            },
+            .array_empty => {
+                const t = try self.resultDoxa(inst);
+                if (t != .Array or t.Array.size != null) return self.fail("array.empty yields no dynamic array", .{});
             },
             .array_from_fixed => |a| {
                 try self.expectArena(a.arena);
@@ -1155,6 +1180,7 @@ const Verifier = struct {
             .str_unpack => |s| .{ .arena = s.arena },
             .to_string => |s| .{ .arena = s.arena },
             .array_new => |a| .{ .arena = a.arena },
+            .array_empty => .static,
             .array_from_fixed => |a| .{ .arena = a.arena },
             .array_range => |a| .{ .arena = a.arena },
             .array_slice => |a| .{ .arena = a.arena },

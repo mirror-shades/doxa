@@ -157,6 +157,23 @@ pub const IntRange = struct {
         return .{ .lo = 0, .lo_known = true, .hi = hi, .hi_known = true };
     }
 
+    /// The lesser of a value of `a` and one of `b`: below either's upper end,
+    /// and above the lower of the lower ends.
+    pub fn least(a: IntRange, b: IntRange) IntRange {
+        var out = IntRange{};
+        if (a.lo_known and b.lo_known) out.setLo(@min(a.lo, b.lo));
+        if (a.hi_known or b.hi_known) out.setHi(@min(if (a.hi_known) a.hi else b.hi, if (b.hi_known) b.hi else a.hi));
+        return out;
+    }
+
+    /// The greater of a value of `a` and one of `b`.
+    pub fn greatest(a: IntRange, b: IntRange) IntRange {
+        var out = IntRange{};
+        if (a.lo_known or b.lo_known) out.setLo(@max(if (a.lo_known) a.lo else b.lo, if (b.lo_known) b.lo else a.lo));
+        if (a.hi_known and b.hi_known) out.setHi(@max(a.hi, b.hi));
+        return out;
+    }
+
     /// `-a`.
     pub fn negate(a: IntRange) IntRange {
         if (a.konst) |c| {
@@ -295,6 +312,8 @@ pub fn arithRange(op: ArithOp, operand_type: HIRType, lhs: IntRange, rhs: IntRan
             .Mod => return if (positiveConst(rhs)) |c| IntRange.flooredModByConst(lhs, c) else .unknown(),
             .Pow => return .unknown(),
             .WrapAdd, .WrapSub, .WrapMul => return wrappedRange(op, .Int, lhs, rhs),
+            .Min => return IntRange.least(lhs, rhs),
+            .Max => return IntRange.greatest(lhs, rhs),
         },
         // A checked byte result that would leave `[0, 255]` faults, so the
         // value that flows on is the exact interval clipped to the type.
@@ -308,6 +327,8 @@ pub fn arithRange(op: ArithOp, operand_type: HIRType, lhs: IntRange, rhs: IntRan
                 .Mod => if (positiveConst(rhs)) |c| IntRange.flooredModByConst(lhs, c) else .unknown(),
                 .Pow => .unknown(),
                 .WrapAdd, .WrapSub, .WrapMul => return wrappedRange(op, .Byte, lhs, rhs),
+                .Min => IntRange.least(lhs, rhs),
+                .Max => IntRange.greatest(lhs, rhs),
             };
             return exact.clip(.below(256));
         },

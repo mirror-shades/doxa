@@ -12,7 +12,6 @@ const unification = @import("../types/unification.zig");
 const names = @import("../names.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
-const elements = @import("../elements.zig");
 const ParamRef = @import("../semantic.zig").ParamRef;
 const builtin_methods = @import("../../../runtime/builtin_methods.zig");
 const infer_type = @import("../infer_type.zig");
@@ -215,7 +214,7 @@ pub fn inferMemberCall(self: *SemanticAnalyzer, expr: *ast.Expr, callee: *ast.Ex
                         }
                     }
                     if (!try validateFunctionCallArguments(self, expr, arguments, method.signature) or
-                        (!method.is_static and !try checkReceiverLoans(self, field_access.object, arguments)))
+                        (!method.is_static and !try checkReceiverLoans(self, method.signature, field_access.object, arguments)))
                     {
                         type_info.base = .Nothing;
                         return type_info;
@@ -346,7 +345,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
         param_index += 1;
     }
 
-    try elements.hand(self, null, arguments);
+    try effects.hand(self, func_type, arguments);
 
     // A `^` loan is exclusive for the call (`docs/alias.md`): one storage lent
     // to two parameters would reach the callee under two names.
@@ -375,8 +374,8 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
 
 /// A method reaches its receiver in place, so what a `^` argument lends may
 /// not overlap it: the loan is exclusive for the call (`docs/alias.md`).
-fn checkReceiverLoans(self: *SemanticAnalyzer, receiver: *ast.Expr, arguments: []const ast.CallArgument) !bool {
-    try elements.hand(self, receiver, arguments);
+fn checkReceiverLoans(self: *SemanticAnalyzer, signature: *const ast.FunctionType, receiver: *ast.Expr, arguments: []const ast.CallArgument) !bool {
+    try effects.handReceiver(self, signature, receiver, arguments);
     for (arguments) |arg| {
         // The parser admits only a name after `^`.
         if (!arg.is_alias or arg.expr.data != .Variable) continue;
