@@ -472,6 +472,7 @@ fn isRemovable(op: ir.Op) bool {
         .cond_not,
         .cond_binary,
         .convert,
+        .floor,
         .str_concat,
         .str_len,
         .str_substring,

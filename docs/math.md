@@ -92,7 +92,7 @@ This rule mirrors how `int` → `byte` already works (comptime literals are allo
 
 ## Constant expressions
 
-A *constant expression* is a literal, a `const` whose initializer is itself constant, or an operator or conversion (`@int`, `@float`, `@byte`) applied to those. `@length` of a fixed-size array is constant too. An array size must be a constant expression.
+A *constant expression* is a literal, a `const` whose initializer is itself constant, or an operator, a conversion (`@int`, `@float`, `@byte`), `@min`, `@max` or `@floor` applied to those. `@length` of a fixed-size array is constant too. An array size must be a constant expression.
 
 ```doxa
 const N is 4
@@ -131,7 +131,7 @@ const b is 0xFF +% 0x01    # 0x00
 
 In a constant expression they wrap too: `0xFF +% 0x01` is `0x00`, not `E1024`.
 
-`std.math` also holds the limits: `maxInt()` / `minInt()`, `maxByte()` / `minByte()`, and `maxFloat()` (the largest finite `float`), `minFloat()` (its negation) and `minNormalFloat()` (the smallest positive normal), and the functions `min`, `max`, `fmin`, `fmax` and `floor`. See [Standard Library](stdlib.md#math).
+`std.math` also holds the limits: `maxInt()` / `minInt()`, `maxByte()` / `minByte()`, and `maxFloat()` (the largest finite `float`), `minFloat()` (its negation) and `minNormalFloat()` (the smallest positive normal), and the functions `min`, `max`, `fmin`, `fmax` and `floor`, which wrap the intrinsics [`@min`, `@max` and `@floor`](methods.md#numbers). See [Standard Library](stdlib.md#math).
 
 ## Division by zero
 

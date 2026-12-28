@@ -104,6 +104,9 @@ pub const TokenType = enum {
     PANIC, // @panic       - panic with message
     EXIT, // @exit     - exit program
     STD, // @std        - get path to standard library
+    MIN, // @min        - lesser of two numbers
+    MAX, // @max        - greater of two numbers
+    FLOOR, // @floor      - greatest whole float not above a float
 
     // keywords with alternate tokens
     AND, // and ∧
@@ -202,6 +205,9 @@ pub fn methodNameToTokenType(name: []const u8) ?TokenType {
     if (std.mem.eql(u8, name, "panic")) return .PANIC;
     if (std.mem.eql(u8, name, "exit")) return .EXIT;
     if (std.mem.eql(u8, name, "std")) return .STD;
+    if (std.mem.eql(u8, name, "min")) return .MIN;
+    if (std.mem.eql(u8, name, "max")) return .MAX;
+    if (std.mem.eql(u8, name, "floor")) return .FLOOR;
 
     return null;
 }

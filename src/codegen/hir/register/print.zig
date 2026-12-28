@@ -152,6 +152,7 @@ fn opName(op: ir.Op) []const u8 {
         .constant => "const",
         .arith => "arith",
         .neg => "neg",
+        .floor => "floor",
         .convert => "convert",
         .cmp => "cmp",
         .tetra_binary => "tetra",

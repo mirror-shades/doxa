@@ -98,3 +98,15 @@ test "overflow: a comparison bounds its operand by the other's range" {
     try testing.expect(int_range.compareBound(.Lt, .Int, IntRange.exact(std.math.minInt(i64))) == null);
     try testing.expect(int_range.compareBound(.Gt, .Int, IntRange.exact(max)) == null);
 }
+
+test "the lesser and greater of two ranges" {
+    const small: IntRange = .below(10);
+    const length: IntRange = .{ .lo = 0, .lo_known = true };
+    // Never above either: only one end need be known.
+    try testing.expect(IntRange.least(length, small).eql(small));
+    try testing.expect(IntRange.least(.unknown(), .exact(3)).eql(.{ .hi = 3, .hi_known = true }));
+    try testing.expect(IntRange.greatest(.unknown(), .exact(0)).isNonNegative());
+    try testing.expect(IntRange.greatest(small, .exact(4)).eql(.{ .lo = 4, .lo_known = true, .hi = 9, .hi_known = true }));
+    try testing.expect(!IntRange.greatest(length, small).hi_known);
+    try testing.expect(IntRange.least(.unknown(), .unknown()).eql(.unknown()));
+}

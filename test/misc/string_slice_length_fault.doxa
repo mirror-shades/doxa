@@ -1,0 +1,5 @@
+# A negative length faults, and so does one past the end by more than an int.
+function cut(s :: string, start :: int, length :: int) returns string {
+    return @slice(s, start, length)
+}
+@print(cut("abc", 2, 9_223_372_036_854_775_807))

@@ -25,6 +25,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
             .Byte => self.names[@intFromEnum(inst.result.?)] = try numbers.checkedArith(self, .Sub, .Byte, "0", self.name(u.operand), .exact(0), self.range(u.operand)),
             else => return self.e.faultf("negates a {s}", .{@tagName(self.doxaOf(u.operand))}),
         },
+        .floor => |u| try self.def(inst, "call double @llvm.floor.f64(double {s})", .{self.name(u.operand)}),
         .convert => |u| try numbers.convert(self, inst, u.operand),
         .cmp => |c| try numbers.compare(self, inst, c.op, c.lhs, c.rhs),
         .tetra_binary => |t| {
@@ -75,7 +76,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
             try self.defString(inst, try self.stringCall("doxa_str_concat", "ptr {s}, ptr {s}, i64 {d}", .{ self.name(s.arena), parts, s.parts.len }));
         },
         .str_len => |u| try self.def(inst, "extractvalue %DoxaString {s}, 1", .{self.name(u.operand)}),
-        .str_substring => |s| try text.substring(self, inst, s.string, s.start, s.length),
+        .str_substring => |s| try text.substring(self, inst, s.string, s.start, s.length, s.pop),
         // A buffer's first two fields are the `%DoxaString` it holds.
         .str_view => |v| try self.def(inst, "load %DoxaString, ptr {s}" ++ alias.slot, .{self.name(v.buffer)}),
         .str_set => |s| {
@@ -99,15 +100,17 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         .str_insert => |s| {
             const a = try self.stringParts(self.name(s.string));
             const b = try self.stringParts(self.name(s.insert));
+            try arrays.boundsCheck(self, s.index, a.len, null, .insertion);
             try self.defString(inst, try self.stringCall("doxa_str_insert", "ptr {s}, ptr {s}, i64 {s}, i64 {s}, ptr {s}, i64 {s}", .{ self.name(s.arena), a.ptr, a.len, self.name(s.index), b.ptr, b.len }));
         },
         .str_remove => |s| {
             const a = try self.stringParts(self.name(s.string));
+            try arrays.boundsCheck(self, s.index, a.len, null, .element);
             try self.defString(inst, try self.stringCall("doxa_str_remove", "ptr {s}, ptr {s}, i64 {s}, i64 {s}", .{ self.name(s.arena), a.ptr, a.len, self.name(s.index) }));
         },
         .str_char => |s| {
             const a = try self.stringParts(self.name(s.string));
-            try arrays.boundsCheck(self, s.index, a.len, null, .element);
+            try arrays.boundsCheck(self, s.index, a.len, null, if (s.pop) .last else .element);
             const at = try self.tmp("getelementptr inbounds i8, ptr {s}, i64 {s}", .{ a.ptr, self.name(s.index) });
             // A view of the one byte: nothing is allocated.
             const view = try self.tmp("insertvalue %DoxaString undef, ptr {s}, 0", .{at});
@@ -131,7 +134,7 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
             }
         },
         .str_pack => |s| try self.defString(inst, try self.stringCall("doxa_pack_bytes", "ptr {s}, ptr {s}", .{ self.name(s.arena), self.name(s.bytes) })),
-        .str_pack_move => |s| try self.defString(inst, try self.stringCall("doxa_bytes_view", "ptr {s}", .{self.name(s.bytes)})),
+        .str_pack_move => |s| try arrays.bytesView(self, inst, s.bytes),
         .str_unpack => |s| {
             const a = try self.stringParts(self.name(s.string));
             try self.def(inst, "call ptr @doxa_unpack_bytes(ptr {s}, ptr {s}, i64 {s})", .{ self.name(s.arena), a.ptr, a.len });
@@ -157,8 +160,11 @@ pub fn lower(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         .array_pop => |u| try arrays.arrayPop(self, inst, u.operand),
         .array_insert => |a| try arrays.arrayInsert(self, a.array, a.index, a.value),
         .array_remove => |a| try arrays.arrayRemove(self, inst, a.array, a.index),
-        .array_clear => |u| try self.line("call void @doxa_array_clear(ptr {s})", .{self.name(u.operand)}),
-        .array_slice => |a| try self.def(inst, "call ptr @doxa_array_slice(ptr {s}, ptr {s}, i64 {s}, i64 {s})", .{ self.name(a.arena), self.name(a.array), self.name(a.start), self.name(a.length) }),
+        .array_clear => |u| try arrays.setArrayLen(self, self.name(u.operand), "0"),
+        .array_slice => |a| {
+            try arrays.rangeCheck(self, self.name(a.start), self.name(a.length), try arrays.arrayLen(self, self.name(a.array)), .index_out_of_bounds);
+            try self.def(inst, "call ptr @doxa_array_slice(ptr {s}, ptr {s}, i64 {s}, i64 {s})", .{ self.name(a.arena), self.name(a.array), self.name(a.start), self.name(a.length) });
+        },
         .array_concat => |a| try self.def(inst, "call ptr @doxa_array_concat(ptr {s}, ptr {s}, ptr {s})", .{ self.name(a.arena), self.name(a.lhs), self.name(a.rhs) }),
         .array_copy_to_fixed => |c| try arrays.arrayCopyToFixed(self, c.fixed, c.array, c.arena, c.mode == .exact),
         .array_find => |a| {

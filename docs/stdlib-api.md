@@ -6533,15 +6533,14 @@ public function minByte() returns byte {
 public function min(a :: int, b :: int) returns int
 ```
 
-The lesser of `a` and `b`.
+The lesser of `a` and `b`: `@min` of two `int`s.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
 public function min(a :: int, b :: int) returns int {
-    if a < b then return a
-    return b
+    return @min(a, b)
 }
 ```
 
@@ -6553,15 +6552,14 @@ public function min(a :: int, b :: int) returns int {
 public function max(a :: int, b :: int) returns int
 ```
 
-The greater of `a` and `b`.
+The greater of `a` and `b`: `@max` of two `int`s.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
 public function max(a :: int, b :: int) returns int {
-    if a > b then return a
-    return b
+    return @max(a, b)
 }
 ```
 
@@ -6573,16 +6571,16 @@ public function max(a :: int, b :: int) returns int {
 public function fmin(a :: float, b :: float) returns float
 ```
 
-The lesser of `a` and `b`. NaN if either is NaN. The first of two equal
-values, so of `0.0` and `-0.0` too.
+The lesser of `a` and `b`. NaN if either is NaN, where `@min` gives `b`. The
+first of two equal values, so of `0.0` and `-0.0` too.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
 public function fmin(a :: float, b :: float) returns float {
-    if b < a or b != b then return b
-    return a
+    if b != b then return b
+    return @min(b, a)
 }
 ```
 
@@ -6594,16 +6592,16 @@ public function fmin(a :: float, b :: float) returns float {
 public function fmax(a :: float, b :: float) returns float
 ```
 
-The greater of `a` and `b`. NaN if either is NaN. The first of two equal
-values, so of `0.0` and `-0.0` too.
+The greater of `a` and `b`. NaN if either is NaN, where `@max` gives `b`. The
+first of two equal values, so of `0.0` and `-0.0` too.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
 public function fmax(a :: float, b :: float) returns float {
-    if b > a or b != b then return b
-    return a
+    if b != b then return b
+    return @max(b, a)
 }
 ```
 
@@ -6624,14 +6622,7 @@ is an `int`, and faults when no `int` holds it.
 
 ```doxa
 public function floor(x :: float) returns float {
-    # A `float` outside the range of `int` has no fraction.
-    if x >= -9223372036854775808.0 and x < 9223372036854775808.0 then {
-        const whole is @float(@int(x))
-        if whole > x then return whole - 1.0
-        if whole < x then return whole
-    }
-    # Already whole: `x` itself, as an `int` loses the sign of `-0.0`.
-    return x
+    return @floor(x)
 }
 ```
 

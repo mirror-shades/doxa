@@ -266,6 +266,19 @@ pub const ConstantFolder = struct {
                     _ = try self.foldExpr(argument);
                 }
                 const receiver = call.receiver;
+                if (consteval.isPick(call.method.type)) {
+                    const other = call.arguments[0];
+                    if (receiver.data != .Literal or other.data != .Literal) return expr;
+                    const arguments = call.arguments;
+                    if (self.apply(expr, consteval.pick(call.method.type, receiver.data.Literal, other.data.Literal))) {
+                        for ([_]*ast.Expr{ receiver, other }) |operand| {
+                            operand.deinit(self.allocator);
+                            self.allocator.destroy(operand);
+                        }
+                        self.allocator.free(arguments);
+                    }
+                    return expr;
+                }
                 if (receiver.data == .Literal and self.apply(expr, consteval.convert(call.method.type, receiver.data.Literal))) {
                     receiver.deinit(self.allocator);
                     self.allocator.destroy(receiver);

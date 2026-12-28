@@ -1,0 +1,4 @@
+# The popped byte goes unused here: the check stays.
+var s is "a"
+@pop(s)
+@pop(s)

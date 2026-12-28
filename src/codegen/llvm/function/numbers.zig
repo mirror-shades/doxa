@@ -31,6 +31,7 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
                     self.e.uses_int_pow = true;
                     break :blk try overflowChecked(self, "i64", try self.tmp("call {{ i64, i1 }} @doxa.int.pow(i64 {s}, i64 {s})", .{ l, r }));
                 },
+                .Min, .Max => try pick(self, if (op == .Min) "icmp slt" else "icmp sgt", "i64", l, r),
             };
             self.names[@intFromEnum(inst.result.?)] = result;
         },
@@ -43,6 +44,7 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
             .Pow => try self.def(inst, "call double @llvm.pow.f64(double {s}, double {s})", .{ l, r }),
             .IntDiv => return self.e.faultf("floor-divides floats", .{}),
             .WrapAdd, .WrapSub, .WrapMul => return self.e.faultf("wraps float arithmetic", .{}),
+            .Min, .Max => self.names[@intFromEnum(inst.result.?)] = try pick(self, if (op == .Min) "fcmp olt" else "fcmp ogt", "double", l, r),
         },
         // A byte is unsigned: leaving `[0, 255]` faults like `int` overflow.
         .Byte => switch (op) {
@@ -59,9 +61,17 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
                 const pair = try self.tmp("call {{ i8, i1 }} @doxa.byte.pow(i8 {s}, i8 {s})", .{ l, r });
                 self.names[@intFromEnum(inst.result.?)] = try overflowChecked(self, "i8", pair);
             },
+            .Min, .Max => self.names[@intFromEnum(inst.result.?)] = try pick(self, if (op == .Min) "icmp ult" else "icmp ugt", "i8", l, r),
         },
         else => return self.e.faultf("arithmetic on a {s}", .{@tagName(self.doxaOf(lhs))}),
     }
+}
+
+/// `l` where `cmp` holds of it and `r`, else `r`: one machine instruction for
+/// two floats, which is why a comparison with NaN gives `r`.
+fn pick(self: *FunctionEmitter, cmp: []const u8, ty: []const u8, l: []const u8, r: []const u8) Error![]const u8 {
+    const first = try self.tmp("{s} {s} {s}, {s}", .{ cmp, ty, l, r });
+    return self.tmp("select i1 {s}, {s} {s}, {s} {s}", .{ first, ty, l, ty, r });
 }
 
 /// The bare instruction a wrapping op lowers to: modular by definition.

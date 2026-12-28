@@ -18,7 +18,7 @@ function named(name :: string, x :: int) returns string {
         shown is "large"
         return "{kind} {shown} {x}"
     }
-    return @slice(shown, 1, 2)
+    return @slice(shown, 1, @min(2, @length(shown) - 1))
 }
 # The paths meet again before the arena closes.
 function merged(x :: int) returns string {

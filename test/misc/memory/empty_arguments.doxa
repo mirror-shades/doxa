@@ -78,7 +78,7 @@ function marks(xs :: Mark[]) returns Mark[] {
     @push(xs, Kind.High)
     return xs
 }
-function shown(xs :: string[], ks :: Kind[]) returns string { return "{@string(xs)} {@string(ks)} {@find(xs, "a")} {@string(@slice(xs, 0, 3))}" }
+function shown(xs :: string[], ks :: Kind[]) returns string { return "{@string(xs)} {@string(ks)} {@find(xs, "a")} {@string(@slice(xs, 0, @length(xs)))}" }
 
 entry function main() {
     # Lent again and again, and never changed.

@@ -49,6 +49,17 @@ pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
             };
             return try l.define(op, want);
         },
+        .min, .max => {
+            // Both in their common type, as `+` computes.
+            const ty = try l.g.typeOf(e);
+            const lhs = try l.exprAs(subject, ty) orelse return null;
+            const rhs = try l.exprAs(args[0], ty) orelse return null;
+            return try l.define(.{ .arith = .{ .op = if (which == .min) .Min else .Max, .lhs = lhs, .rhs = rhs } }, ty);
+        },
+        .floor => {
+            const v = try l.exprAs(subject, .Float) orelse return null;
+            return try l.define(.{ .floor = .{ .operand = v } }, .Float);
+        },
         .string => return strings.toString(l, subject),
         .pack => {
             const v = try conversions.runtimeValue(l, subject, subject_type) orelse return null;
@@ -79,14 +90,13 @@ pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
                     },
                     .pop => {
                         // The last byte, and the bytes before it, as every string
-                        // operation addresses bytes. An empty string gives two empty
-                        // strings: a negative start or length is the empty substring.
+                        // operation addresses bytes.
                         const len = try l.define(.{ .str_len = .{ .operand = target } }, .Int);
                         const one = try l.constant(.{ .int = 1 }, .Int);
                         const at = try l.define(.{ .arith = .{ .op = .Sub, .lhs = len, .rhs = one } }, .Int);
                         const zero = try l.constant(.{ .int = 0 }, .Int);
-                        const last = try l.define(.{ .str_substring = .{ .string = target, .start = at, .length = one } }, .String);
-                        const rest = try l.define(.{ .str_substring = .{ .string = target, .start = zero, .length = at } }, .String);
+                        const last = try l.define(.{ .str_char = .{ .string = target, .index = at, .pop = true } }, .String);
+                        const rest = try l.define(.{ .str_substring = .{ .string = target, .start = zero, .length = at, .pop = true } }, .String);
                         try m.write(l, rest);
                         return try lower_expr.result(l, e, last, .String);
                     },
@@ -98,10 +108,7 @@ pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
                     },
                     .remove => {
                         const at = try l.exprAs(args[0], .Int) orelse return null;
-                        // The removed byte, empty when `at` is out of range, as the
-                        // remaining string is then the whole one.
-                        const one = try l.constant(.{ .int = 1 }, .Int);
-                        const removed = try l.define(.{ .str_substring = .{ .string = target, .start = at, .length = one } }, .String);
+                        const removed = try l.define(.{ .str_char = .{ .string = target, .index = at } }, .String);
                         const rest = try l.define(.{ .str_remove = .{ .arena = try l.arena(), .string = target, .index = at } }, .String);
                         try m.write(l, rest);
                         return try lower_expr.result(l, e, removed, .String);

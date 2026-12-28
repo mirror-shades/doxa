@@ -8,7 +8,7 @@ function parts(i :: int) returns string[] {
     var text is "ab{i},tail"
     var result :: string[] is []
     @push(result, text)
-    @push(result, @slice(text, 2, @length(text)))
+    @push(result, @slice(text, 2, @length(text) - 2))
     return result
 }
 
@@ -21,7 +21,7 @@ public entry function main() {
         for j while j < i % 33 do j += 1 {
             seed is (seed * 48271) % 2147483647
             var k is seed % 4
-            @push(s, @slice("abcx", k, k + 1))
+            @push(s, @slice("abcx", k, @min(k + 1, 4 - k)))
         }
         check(s, "a", "ab")
         const current is parts(i)

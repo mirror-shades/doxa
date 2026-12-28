@@ -84,7 +84,7 @@ All heap values are allocated from the **current** scope arena:
 | Value kind | Allocation path |
 | --- | --- |
 | Arrays | `doxa_array_new` → `doxa_scope_alloc` (header + data); an empty one has no data until its first element |
-| Strings | `doxa_str_clone`, `doxa_str_concat`, `doxa_substring`, … |
+| Strings | `doxa_str_clone`, `doxa_str_concat`, `doxa_str_insert`, … |
 | Structs | `doxa_scope_alloc` (contiguous `i64` field array); a small one nothing keeps is not allocated |
 
 Because a value can only be reached while its allocating scope is on the stack, values that escape a scope are **rehomed into the destination scope**:

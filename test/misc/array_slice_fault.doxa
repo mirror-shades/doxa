@@ -1,0 +1,6 @@
+# A range that leaves the array faults, a negative start included.
+function cut(xs :: int[], start :: int) returns int[] {
+    return @slice(xs, start, 1)
+}
+@print("{@length(cut([1, 2], 1))}\n")
+@print("{@length(cut([1, 2], -1))}\n")

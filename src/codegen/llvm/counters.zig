@@ -668,7 +668,7 @@ const Ctx = struct {
                 // that could replace the string or restore a previous view.
                 switch (inst.op) {
                     .debug_value, .constant, .slot_addr, .str_view, .str_len, .cmp => {},
-                    .arith, .str_substring, .str_char, .cond_not, .cond_binary, .convert, .neg => {
+                    .arith, .str_substring, .str_char, .cond_not, .cond_binary, .convert, .neg, .floor => {
                         if (id == loop.header) return null;
                     },
                     .str_set => |set| {
@@ -835,8 +835,8 @@ fn shortens(f: *const ir.Function, loop: *const Loop, slot: ir.SlotId, value: Va
     if (op != .str_substring) return false;
     const slice = op.str_substring;
     if (!currentView(f, loop, slot, slice.string)) return false;
-    // A slice is clamped at the end. With a positive start it always
-    // discards at least one byte, regardless of the requested length.
+    // A slice lies in its string. With a positive start it always discards
+    // at least one byte, regardless of the requested length.
     if ((intConstant(f, slice.start) orelse 0) > 0) return true;
     const size = definition(f, slice.length) orelse return false;
     if (size != .arith or size.arith.op != .Sub or (intConstant(f, size.arith.rhs) orelse 0) <= 0) return false;

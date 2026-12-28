@@ -8,6 +8,7 @@ const ErrorCode = errors.ErrorCode;
 const formatting = @import("../types/formatting.zig");
 const unification = @import("../types/unification.zig");
 const names = @import("../names.zig");
+const conversions = @import("../types/conversions.zig");
 const builtin_methods = @import("../../../runtime/builtin_methods.zig");
 const infer_type = @import("../infer_type.zig");
 const access = @import("access.zig");
@@ -513,6 +514,46 @@ pub fn inferBuiltinCallInner(
             if (self.reporter.firstErrorSince(start) != null) return type_info;
         };
         type_info.* = .{ .base = .Int };
+        return type_info;
+    } else if (std.mem.eql(u8, fname, "min") or std.mem.eql(u8, fname, "max")) {
+        if (!validateBuiltinArgs.check(self, expr, fname, args.len)) return type_info;
+        const a = try infer_type.inferTypeFromExpr(self, args[0]);
+        const b = try infer_type.inferTypeFromExpr(self, args[1]);
+        type_info.* = .{ .base = .Error };
+        if (a.base == .Error or b.base == .Error) return type_info;
+        for (args, [_]*ast.TypeInfo{ a, b }) |arg, t| switch (t.base) {
+            .Int, .Float, .Byte => {},
+            else => {
+                self.reporter.reportCompileError(
+                    arg.base.location(),
+                    ErrorCode.TYPE_MISMATCH,
+                    "@{s} compares ints, floats or bytes, got {s}{s}",
+                    .{ fname, try formatting.typeSpelling(self, t), if (t.base == .Union) "; narrow it with 'match' or 'as' first" else "" },
+                );
+                self.fatal_error = true;
+                return type_info;
+            },
+        };
+        // The type `a + b` has, an integer literal beside a byte included.
+        if (!conversions.adoptByteLiteral(self, args[0], a, b) or !conversions.adoptByteLiteral(self, args[1], b, a)) return type_info;
+        type_info.* = .{ .base = if (a.base == .Float or b.base == .Float) .Float else if (a.base == .Int or b.base == .Int) .Int else .Byte };
+        return type_info;
+    } else if (std.mem.eql(u8, fname, "floor")) {
+        if (!validateBuiltinArgs.check(self, expr, fname, args.len)) return type_info;
+        const t0 = try infer_type.inferTypeFromExpr(self, args[0]);
+        type_info.* = .{ .base = .Error };
+        if (t0.base == .Error) return type_info;
+        if (t0.base != .Float) {
+            self.reporter.reportCompileError(
+                args[0].base.location(),
+                ErrorCode.TYPE_MISMATCH,
+                "@floor takes a float, got {s}{s}",
+                .{ try formatting.typeSpelling(self, t0), if (t0.base == .Union) "; narrow it with 'match' or 'as' first" else "" },
+            );
+            self.fatal_error = true;
+            return type_info;
+        }
+        type_info.* = .{ .base = .Float };
         return type_info;
     } else if (std.mem.eql(u8, fname, "assert")) {
         // Only one with too many arguments is still a call: the parser gives

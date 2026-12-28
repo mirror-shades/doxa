@@ -28,7 +28,9 @@ my_array.@push(42)
 const my_value is my_array.@pop()
 ```
 
-Intrinsic methods are not forgiving: an index out of bounds, a `@pop` of an empty array, or text that names no number stops the program with a runtime fault (see [Runtime faults](#runtime-faults)). Nothing they do is undefined. When a failure must not stop the program, the standard library's `methods` sublibrary has versions that check first or fall back.
+Intrinsic methods are the fast, unforgiving half of a pair. One does its work in the fewest instructions it can, and takes its arguments to be right: an index out of bounds, a range that leaves the collection, a `@pop` of an empty one, or text that names no number stops the program with a runtime fault (see [Runtime faults](#runtime-faults)). That one check is all there is — nothing is clamped, no error is returned — and the compiler drops it where it proves the argument good. Nothing an intrinsic does is undefined, in any `--opt-mode`.
+
+The standard library is the safe half. [`std.methods`](#standard-library-wrappers) checks first and returns a union with `error.Method`, and `std.math` wraps the numeric intrinsics. Use an intrinsic where the program knows its arguments are good, and the wrapper where a failure must not stop it.
 
 ## List of Methods
 
@@ -47,7 +49,7 @@ are the only bridge between the two. String positions (an index, `@slice`, `@fin
 - `@insert(collection :: string | array, index :: int, value :: any)` -> `nothing`
 - `@remove(collection :: string | array, index :: int)` -> `string` for a `string`, the element type for an array
 - `@clear(collection :: string | array)` -> `nothing`
-- `@find(collection :: string | array, value :: string | element)` -> `int`
+- `@find(collection :: string | array, value :: string | element)` -> `int` — the first index, or -1. Array elements are compared by their bits, so `-0.0` does not find `0.0`, and an array, struct or function finds only itself
 - `@slice(collection :: string | array, start :: int, length :: int)` -> the same collection type
 - `@pack(bytes :: byte[])` -> `string` — interprets each byte as a u8 codepoint
 - `@unpack(word :: string)` -> `byte[]` — decomposes a string into its byte values
@@ -61,6 +63,13 @@ are the only bridge between the two. String positions (an index, `@slice`, `@fin
 - `@type(value :: any)` -> `string`
 
 These are required in value positions (assignment, function arguments, return values) whenever a runtime or named-const value needs to cross type boundaries that aren't lossless. Literals written directly in source widen implicitly (for example `var x :: float is 60`), but `const LIT is 60; takesFloat(LIT)` is an error — write `takesFloat(@float(LIT))` instead. The rule mirrors how `int` → `byte` already works. Operators and array literals promote automatically and don't need explicit casts.
+
+### Numbers
+
+- `@min(a, b)` and `@max(a, b)` -> the type of `a + b` — the lesser and the greater of two `int | float | byte`, one compare and one select. When either is NaN the result is `b`; `std.math.fmin` and `fmax` give NaN
+- `@floor(value :: float)` -> `float` — the greatest whole number not above `value`. One instruction where the processor has one, as the machine a native build runs on usually does
+
+All three fold in a [constant expression](math.md), so `@max(4, 8)` can size an array.
 
 ### Diagnostics / Output
 
@@ -82,8 +91,8 @@ Every way a program fails at run time is a *fault*: it writes one line to stderr
 | `@assert` with a false condition | `Assertion failed at main.doxa:4:5: message` (no `: message` without one) | 1 |
 | Integer `//` or `%` by zero | `Division by zero at main.doxa:2:12` | 1 |
 | `int` or `byte` `+`, `-`, `*` or `**`, or unary `-`, whose result leaves the type: `int` overflow, `255 + 1`, `0 - 1` on a `byte`; `minInt // -1`; `@byte` of a number with no byte; `@int` of a float with no int | `Integer overflow at main.doxa:2:12` | 1 |
-| An array or string index out of bounds, read or written; an `@insert` or `@remove` index out of bounds | `Index out of bounds at main.doxa:5:9: index 7, length 3` | 1 |
-| `@pop` of an empty array | `Pop from an empty array at main.doxa:6:5` | 1 |
+| An array or string index out of bounds, read or written; an `@insert` or `@remove` index out of bounds; a `@slice` range that does not lie in the array or string | `Index out of bounds at main.doxa:5:9: index 7, length 3` | 1 |
+| `@pop` of an empty array, or of an empty string | `Pop from an empty array at main.doxa:6:5`, `Pop from an empty string at …` | 1 |
 | A dynamic array converted to a fixed array of a different length | `Array length mismatch at main.doxa:5:9: expected 3, got 2` | 1 |
 | A fixed array lent to a dynamic `^` parameter whose callee changed its length ([alias](alias.md)) | `Lent fixed array changed length at main.doxa:9:5: expected 3, got 4` | 1 |
 | `@int`, `@float` or `@byte` of text that names no such number | `Not a valid int at main.doxa:2:14: "abc"` | 1 |
@@ -93,37 +102,19 @@ Every way a program fails at run time is a *fault*: it writes one line to stderr
 | A read of reclaimed memory, under `--instrument=memcheck` only ([memory](memory.md#seeing-where-memory-goes)) | `Read of memory its arena reclaimed at main.doxa:7:9` | 2 |
 | A string append about to write bytes already written, under `--instrument=memcheck` only: a compiler bug ([strings](strings.md#values-and-variables)) | `String bytes written twice` (no location) | 2 |
 
-Wrapping arithmetic is never implicit: the operators `+%`, `-%` and `*%` are how a program asks for it ([Overflow and wrapping](math.md#overflow-and-wrapping)). Exit status 2 is reserved for `unreachable`, which marks code the program's author claims can never run, and for memcheck's fault, which only a compiler or runtime bug can raise. The location is the start of the expression that faulted. Out of memory and stack overflow are the faults without a location: out of memory is raised inside the runtime's allocator, which does not know which expression asked, and a stack overflow is the processor's trap on the stack's end, which can strike in any call. Their backtraces show the frames that led to them (not under `--strip`), the innermost first. A file under the entry file's directory is named relative to it (`main.doxa`, `lib/util.doxa`); a file under another root keeps the root's tag (`std//io/io.doxa`). A string's `@insert` and `@remove`, and `@slice`, clamp to the bounds instead of faulting.
+Wrapping arithmetic is never implicit: the operators `+%`, `-%` and `*%` are how a program asks for it ([Overflow and wrapping](math.md#overflow-and-wrapping)). Exit status 2 is reserved for `unreachable`, which marks code the program's author claims can never run, and for memcheck's fault, which only a compiler or runtime bug can raise. The location is the start of the expression that faulted. Out of memory and stack overflow are the faults without a location: out of memory is raised inside the runtime's allocator, which does not know which expression asked, and a stack overflow is the processor's trap on the stack's end, which can strike in any call. Their backtraces show the frames that led to them (not under `--strip`), the innermost first. A file under the entry file's directory is named relative to it (`main.doxa`, `lib/util.doxa`); a file under another root keeps the root's tag (`std//io/io.doxa`). A `@slice` fault gives the first index outside: `start`, or where the range ends.
 
 ### Collection
 
-- `@length(value)`
-  - Fails at compile time for statically-known non-collection values.
-  - Can fail at runtime for invalid dynamic values.
-- `@push(collection, value)`
-  - Fails at compile time when the value type does not match: a non-string pushed into a `string`, or a non-element pushed into a typed array.
-  - Can fail at runtime if target is not array/string in dynamic paths.
-- `@pop(collection)`
-  - Faults on an empty array.
-- `@insert(collection, index, value)`
-  - Fails at compile time when the inserted value type does not match (a non-string into a `string`, or a non-element into a typed array).
-  - On an array, faults unless `0 <= index <= length`. On a string, the index is clamped to its bounds.
-- `@remove(collection, index)`
-  - On an array, faults unless `0 <= index < length`. On a string, an index out of range leaves it whole.
-- `@clear(collection)`
-  - Fails at compile time for statically-known non-collection values.
-  - Runtime form expects array/string.
-- `@find(collection, value)`
-  - A string is searched for a string and an array for a value of its element type; anything else is a compile error (`E1003`). A number literal widens to a `float[]`'s element, as it does for `@push`.
-  - Current implementation can cascade into `StackUnderflow` after the primary runtime error in some statement forms.
-- `@slice(collection, start, length)`
-  - Fails at runtime for negative indices/length, out-of-bounds ranges, wrong index types, or non-collection targets.
-  - Current implementation can cascade into `StackUnderflow` after the primary runtime error in some statement forms.
-- `@pack(bytes)`
-  - Fails at compile time unless the argument is a `byte[]` (an integer literal array narrows to `byte[]`).
-  - Fails at runtime for arrays whose elements cannot be coerced to a u8 codepoint.
-- `@unpack(word)`
-  - Does not currently fail for supported runtime values.
+A collection that is neither an `array` nor a `string`, and a value that is not one of its elements, are compile errors.
+
+- `@length`, `@push`, `@clear`, `@find`, `@pack` and `@unpack` cannot fail.
+- `@pop(collection)` faults when it is empty.
+- `@insert(collection, index, value)` faults unless `0 <= index <= length`.
+- `@remove(collection, index)` faults unless `0 <= index < length`.
+- `@slice(collection, start, length)` faults unless `0 <= start`, `0 <= length` and `start + length <= @length(collection)`. An empty range at the end is good. For "at most `n`", ask for `@min(n, @length(s) - start)`.
+
+As with an index read, a check may go when nothing uses the value it guards.
 
 ### Type / Conversion
 

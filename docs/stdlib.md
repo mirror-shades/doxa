@@ -420,6 +420,8 @@ function inRange(x :: int, delta :: int) returns tetra {
   (`0xFF`, `0x00`), `maxFloat()` (the largest finite `float`), `minFloat()`
   (`-maxFloat()`, the lowest finite `float`), and `minNormalFloat()` (the
   smallest positive normal `float`).
+- The functions wrap the intrinsics [`@min`, `@max` and `@floor`](methods.md#numbers),
+  which take any numeric type but leave NaN to the caller.
 - `min(a, b)` and `max(a, b)` are the lesser and the greater of two `int`s. A
   `byte` widens to an `int`, and the result is an `int`.
 - `fmin(a, b)` and `fmax(a, b)` are the same for two `float`s. If either is NaN

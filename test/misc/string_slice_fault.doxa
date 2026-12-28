@@ -1,0 +1,6 @@
+# A range that leaves the string faults: nothing is cut to fit.
+function cut(s :: string, start :: int, length :: int) returns string {
+    return @slice(s, start, length)
+}
+@print("{cut("abc", 1, 2)}\n")
+@print(cut("abc", 2, 2))

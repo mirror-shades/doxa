@@ -1,0 +1,2 @@
+const x :: int | float is 1
+@print("{@max(1, x)}")

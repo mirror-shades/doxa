@@ -554,6 +554,10 @@ const Verifier = struct {
                 if (!t.isNumeric()) return self.fail("negates a {s}", .{@tagName(t)});
                 try self.resultIs(inst, .{ .doxa = t });
             },
+            .floor => |u| {
+                try self.expectDoxa(u.operand, .Float);
+                try self.resultIs(inst, .{ .doxa = .Float });
+            },
             .convert => |u| {
                 const from = try self.doxa(u.operand);
                 const to = try self.resultDoxa(inst);

@@ -174,7 +174,6 @@ pub const expected_string_pop_bytes_results = [_]print_result{
     .{ .value = "[151] 2" },
     .{ .value = "[230] 1" },
     .{ .value = "[97] 0" },
-    .{ .value = "0 0" },
 };
 
 pub const expected_alias_repush_union_results = [_]print_result{
@@ -1902,6 +1901,16 @@ pub const expected_string_byte_equality_results = [_]print_result{
     .{ .value = "2" },
 };
 
+pub const expected_min_max_floor_results = [_]print_result{
+    .{ .value = "int -4 3 5 9" },
+    .{ .value = "byte 0x0F 0xF0 byte 240" },
+    .{ .value = "float -2.5 1.5 1.5 3.0 float" },
+    .{ .value = "nan 1.0 1.0 false" },
+    .{ .value = "floor 1.0 -2.0 -0.0 10000000000000000000.0 -inf 2.0" },
+    .{ .value = "constant 8 2 0x05 1.0 -1.0 14" },
+    .{ .value = "clamped 10 20 30" },
+};
+
 pub const expected_string_slice_views_results = [_]print_result{
     .{ .value = "[hello] 5" },
     .{ .value = "[ell] 3" },
@@ -1909,12 +1918,9 @@ pub const expected_string_slice_views_results = [_]print_result{
     .{ .value = "[] 0" },
     .{ .value = "[] 0" },
     .{ .value = "[] 0" },
-    .{ .value = "[] 0" },
-    .{ .value = "[o] 1" },
-    .{ .value = "[] 0" },
     .{ .value = "[o!] 2" },
     .{ .value = "c Y X [ab]" },
-    .{ .value = "[b] [a] [] [Q] 1" },
+    .{ .value = "[b] [a] [Q] 1" },
     .{ .value = "z [] 0" },
     .{ .value = "Q []" },
     .{ .value = "h [g]" },
