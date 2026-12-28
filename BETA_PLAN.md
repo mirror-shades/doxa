@@ -664,4 +664,7 @@ cross-platform CI, and a tested release candidate.
   headers for unsized const literals and hoisting fixed buffers.
 - Unsupported targets (WASI, big-endian debug info, `.dSYM` backtraces).
 - Warnings for a duplicated match arm and for arms after `else`.
+- `@min` and `@max` intrinsics that take any numeric type. Without generics or
+  overloading, `std.math` needs `min` / `max` for `int` and `fmin` / `fmax` for
+  `float`; the intrinsics would replace all four.
 - New language features of any kind.

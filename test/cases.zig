@@ -400,6 +400,11 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_wrap_operators_results[0..],
     },
     .{
+        .name = "std.math min, max and floor",
+        .path = "./test/misc/std_math_min_max_floor.doxa",
+        .expected_print = answers.expected_std_math_min_max_floor_results[0..],
+    },
+    .{
         .name = "a byte power that fits is exact",
         .path = "./test/misc/byte_pow.doxa",
         .expected_print = answers.expected_byte_pow_results[0..],

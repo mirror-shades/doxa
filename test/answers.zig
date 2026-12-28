@@ -209,6 +209,21 @@ pub const expected_std_math_results = [_]print_result{
     .{ .value = "float normal true true" },
 };
 
+pub const expected_std_math_min_max_floor_results = [_]print_result{
+    .{ .value = "min -4 -4 5 -9223372036854775808" },
+    .{ .value = "max 3 3 5 9223372036854775807" },
+    .{ .value = "byte 15 240" },
+    .{ .value = "fmin -2.5 -inf 1.0" },
+    .{ .value = "fmax 1.5 inf 2.0" },
+    .{ .value = "nan nan nan nan nan" },
+    .{ .value = "zeros 0.0 -0.0 0.0 -0.0" },
+    .{ .value = "floor 1.0 -2.0 2.0 -2.0" },
+    .{ .value = "floor small 0.0 -1.0 0.0 -0.0" },
+    .{ .value = "floor large 4503599627370495.0 -4503599627370496.0 9223372036854776000.0 -9223372036854776000.0 -10000000000000000000.0" },
+    .{ .value = "floor special inf -inf nan" },
+    .{ .value = "floor to int -8" },
+};
+
 pub const expected_slice_heap_string_results = [_]print_result{
     .{ .value = "asd" },
     .{ .value = "asdf" },

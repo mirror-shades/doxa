@@ -6527,3 +6527,113 @@ public function minByte() returns byte {
 
 </details>
 
+### `min`
+
+```doxa
+public function min(a :: int, b :: int) returns int
+```
+
+The lesser of `a` and `b`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function min(a :: int, b :: int) returns int {
+    if a < b then return a
+    return b
+}
+```
+
+</details>
+
+### `max`
+
+```doxa
+public function max(a :: int, b :: int) returns int
+```
+
+The greater of `a` and `b`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function max(a :: int, b :: int) returns int {
+    if a > b then return a
+    return b
+}
+```
+
+</details>
+
+### `fmin`
+
+```doxa
+public function fmin(a :: float, b :: float) returns float
+```
+
+The lesser of `a` and `b`. NaN if either is NaN. The first of two equal
+values, so of `0.0` and `-0.0` too.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function fmin(a :: float, b :: float) returns float {
+    if b < a or b != b then return b
+    return a
+}
+```
+
+</details>
+
+### `fmax`
+
+```doxa
+public function fmax(a :: float, b :: float) returns float
+```
+
+The greater of `a` and `b`. NaN if either is NaN. The first of two equal
+values, so of `0.0` and `-0.0` too.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function fmax(a :: float, b :: float) returns float {
+    if b > a or b != b then return b
+    return a
+}
+```
+
+</details>
+
+### `floor`
+
+```doxa
+public function floor(x :: float) returns float
+```
+
+The greatest whole number not above `x`, as a `float`: `floor(-1.5)` is
+`-2.0`. NaN, an infinity and `-0.0` are their own floor. `@int` of the result
+is an `int`, and faults when no `int` holds it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function floor(x :: float) returns float {
+    # A `float` outside the range of `int` has no fraction.
+    if x >= -9223372036854775808.0 and x < 9223372036854775808.0 then {
+        const whole is @float(@int(x))
+        if whole > x then return whole - 1.0
+        if whole < x then return whole
+    }
+    # Already whole: `x` itself, as an `int` loses the sign of `-0.0`.
+    return x
+}
+```
+
+</details>
+
