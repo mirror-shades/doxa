@@ -75,7 +75,7 @@ Aliases can be chained — `levelOne(^x)` calls `levelTwo(^x)` — passing the a
 
 ## Native Runtime Model
 
-The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded. An array buffer of 1 MiB or more (`--large-array-kib=`) is the exception to arena allocation: it gets pages of its own, still owned by its scope, which go back to the OS when the array outgrows them or the scope is reset or exits.
+The compiled backend implements the arena model directly. Each scope is an arena the program holds as a value (`src/runtime/scope_arena.zig`, a tree of `std.heap.ArenaAllocator` nodes), and every allocation names the arena it is made in — there is no implicit current scope. The compiler opens one arena per function body, per loop body and per block (`doxa_scope_enter(parent)`, reset each iteration with `doxa_scope_reset`, closed with `doxa_scope_exit`), and drops every arena nothing allocates in. One that only some paths allocate in is opened on those paths, just before it is first needed (`src/codegen/hir/register/sink.zig`), so the others do not pay for it. The program root scope (`doxa_scope_root`) is created once at the start of `doxa_program_main` and is never freed — the OS reclaims it at process exit. Exited scope nodes are not returned to the OS: they are rewound and kept on a bounded spare list (at most 64 nodes, each keeping at most 64 KiB of its buffers), so entering a scope does not cost a page allocation and the memory held for reuse stays bounded. An array buffer of 1 MiB or more (`--large-array-kib=`) is the exception to arena allocation: it gets pages of its own, still owned by its scope, which go back to the OS when the array outgrows them or the scope is reset or exits.
 
 Loop bodies have two logical lifetimes: a loop scope for state that persists between iterations and a body scope for iteration-local values. The body arena is entered once, reset at each iteration boundary, and exited once when the loop ends. `continue` resets the body before continuing; `break` exits both scopes; `return` unwinds all active scopes after preparing any escaping result.
 
@@ -83,7 +83,7 @@ All heap values are allocated from the **current** scope arena:
 
 | Value kind | Allocation path |
 | --- | --- |
-| Arrays | `doxa_array_new` → `doxa_scope_alloc` (header + data) |
+| Arrays | `doxa_array_new` → `doxa_scope_alloc` (header + data); an empty one has no data until its first element |
 | Strings | `doxa_str_clone`, `doxa_str_concat`, `doxa_substring`, … |
 | Structs | `doxa_scope_alloc` (contiguous `i64` field array); a small one nothing keeps is not allocated |
 
@@ -110,6 +110,11 @@ Because a value can only be reached while its allocating scope is on the stack, 
   allocates nothing, and passing one passes its address. A struct goes to an
   arena when an array, another struct, a union, a global or a variable lent as
   `^` holds it (`src/codegen/hir/register/frame.zig`).
+- **Empty arrays nothing changes are constants.** `[]` allocates nothing when
+  every function it is passed to only reads it: those of one element type share
+  a header in the program's read-only data. An empty array that anything pushes
+  onto, stores, returns or lends as `^` has a header of its own
+  (`src/codegen/hir/register/empty.zig`).
 - **Clone on return.** A function frees its body scope on `return`; a heap
   return value is placed in the caller's arena first. A struct or array
   literal written in the `return` is built there directly, with the literals

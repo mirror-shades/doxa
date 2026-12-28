@@ -79,8 +79,8 @@ missing. None of them are speculative language features — they are direct cons
   cannot even outlive its function, it can live in a register or an `alloca` and be promoted by LLVM
   like any local. The compiler decides this per value, per use.
 
-- **Region elision.** A scope that allocates nothing needs no arena. Today this is decided per whole
-  function and only for pure-scalar bodies; nothing stops it being decided per scope, per value.
+- **Region elision.** A scope that allocates nothing needs no arena. It is decided per
+  scope and per path: an arena only some paths allocate in is opened on those paths (section 3).
 
 - **Copy-free returns.** A returned value must land in a scope that outlives the callee. Since the
   callee's arena is freed on return, today that means clone-on-return. But the destination region is
@@ -117,7 +117,16 @@ storage** and lets LLVM optimize it like C:
 - Scope elision removes the `doxa_scope_enter` / `doxa_scope_exit` round trip from functions that make
   nothing in a scope of their own: those whose values are all scalar, so a leaf call in a tight loop is
   a plain call, and those that only pass a call's result on. Where the round trip remains, it reuses a
-  spare scope node and its retained buffers rather than allocating and freeing pages.
+  spare scope node and its retained buffers rather than allocating and freeing pages, in about 35
+  instructions.
+- An arena is opened just before the first thing that needs it, on the paths that need it
+  (`src/codegen/hir/register/sink.zig`). A check that builds a message only when it fails pays for no
+  scope when it passes. A path that allocates and then meets one that does not, before the scope
+  closes, keeps the scope open for both: return from the path that allocates to avoid that. A caller
+  that holds the result still opens a scope for it, since the result may be in its arena.
+- `[]` passed to a function that only reads it is a constant in the program
+  (`src/codegen/hir/register/empty.zig`), so it costs what any pointer argument does. Any other empty
+  array is a header in its arena, with no buffer until its first element.
 - A struct of up to eight scalar fields that nothing keeps lives in the frame of the function that
   makes it (`src/codegen/hir/register/frame.zig`). It is returned as its words and passed by address,
   with no arena and no runtime call, so LLVM can hold its fields in registers.

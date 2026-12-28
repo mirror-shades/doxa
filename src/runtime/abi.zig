@@ -139,8 +139,9 @@ pub const ArrayHeader = extern struct {
     elem_size: u64,
     elem_tag: u64,
     /// The scope arena this array was allocated in (`arena_of`): the compiler
-    /// places every heap element stored into the array here first.
-    scope: *Scope,
+    /// places every heap element stored into the array here first. Null for a
+    /// constant empty array, which nothing is stored into.
+    scope: ?*Scope,
     /// For struct elements (tag 7) of a descriptor-free scalar struct, the
     /// struct's size in i64 words, so an element store copies it word for
     /// word (it has no header); 0 otherwise. Set by `doxa_array_set_elem_words` and

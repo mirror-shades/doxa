@@ -209,7 +209,7 @@ fn cloneStrings(dst: *ArrayHeader, src: *const ArrayHeader) void {
     for (items) |item| {
         total = std.math.add(usize, total, @intCast(item.len)) catch fault.outOfMemory();
     }
-    var bytes = scope_arena.allocSlice(dst.scope, u8, total);
+    var bytes = scope_arena.allocSlice(dst.scope.?, u8, total);
     for (items, 0..) |item, i| {
         // arrayNewIn zeroes the slots, including the null pointer of "".
         if (item.len == 0) continue;
@@ -241,19 +241,19 @@ fn copyElement(dst: *ArrayHeader, dst_idx: u64, src: *ArrayHeader, src_idx: u64)
             var str_ptr: ?[*]u8 = undefined;
             var str_len: u64 = undefined;
             arrays.doxa_array_get_str(src, src_idx, &str_ptr, &str_len);
-            strings.strCloneInto(dst.scope, str_ptr, str_len, &str_ptr, &str_len);
+            strings.strCloneInto(dst.scope.?, str_ptr, str_len, &str_ptr, &str_len);
             arrays.doxa_array_set_str(dst, dst_idx, str_ptr, str_len);
         },
         VALUE_TAG => {
             var value: DoxaValue = undefined;
             arrays.doxa_array_get_value(src, src_idx, &value);
-            cloneDoxaValueInto(dst.scope, &value);
+            cloneDoxaValueInto(dst.scope.?, &value);
             arrays.doxa_array_set_value(dst, dst_idx, &value);
         },
         ARRAY_TAG => {
             const bits = arrays.doxa_array_get_i64(src, src_idx);
             const inner: ?*ArrayHeader = if (bits == 0) null else @ptrFromInt(@as(usize, @intCast(@as(u64, @bitCast(bits)))));
-            const copied: u64 = if (inner) |h| @intFromPtr(arrayCloneIn(dst.scope, h)) else 0;
+            const copied: u64 = if (inner) |h| @intFromPtr(arrayCloneIn(dst.scope.?, h)) else 0;
             arrays.doxa_array_set_i64(dst, dst_idx, @bitCast(copied));
         },
         7 => {
@@ -262,9 +262,9 @@ fn copyElement(dst: *ArrayHeader, dst_idx: u64, src: *ArrayHeader, src_idx: u64)
             const copied: ?*anyopaque = if (element == null)
                 null
             else if (src.elem_words != 0)
-                structs.structCloneScalarInto(dst.scope, @intCast(src.elem_words), element)
+                structs.structCloneScalarInto(dst.scope.?, @intCast(src.elem_words), element)
             else
-                structCloneInto(dst.scope, element.?);
+                structCloneInto(dst.scope.?, element.?);
             arrays.doxa_array_set_i64(dst, dst_idx, @bitCast(@as(u64, if (copied) |c| @intFromPtr(c) else 0)));
         },
         else => arrays.doxa_array_set_i64(dst, dst_idx, arrays.doxa_array_get_i64(src, src_idx)),

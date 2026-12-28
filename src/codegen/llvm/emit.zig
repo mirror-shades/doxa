@@ -37,6 +37,8 @@ pub const Emitter = struct {
     strings: std.StringHashMapUnmanaged(u32) = .empty,
     struct_descs: std.AutoHashMapUnmanaged(ir.StructId, []const u8) = .empty,
     enum_descs: std.AutoHashMapUnmanaged(ir.EnumId, []const u8) = .empty,
+    /// The constant empty arrays made so far, by name (`emptyArray`).
+    empty_arrays: std.StringHashMapUnmanaged(void) = .empty,
     /// The box id of each union and group type the program boxes, in the
     /// order they were first boxed (`DoxaBoxMeta`).
     box_ids: std.AutoHashMapUnmanaged(BoxKey, u32) = .empty,
@@ -358,6 +360,19 @@ pub const Emitter = struct {
         });
         try self.struct_descs.put(self.alloc, id, desc);
         return desc;
+    }
+
+    /// The constant header of an empty array of `element`: no buffer, no room
+    /// for an element, and no arena.
+    pub fn emptyArray(self: *Emitter, element: HIRType) Error![]const u8 {
+        const size = layout_mod.elementSize(element);
+        const tag = layout_mod.elementTag(element);
+        const words = self.layout.skippedWords(element);
+        const name = try std.fmt.allocPrint(self.alloc, "@.doxa.empty.{d}.{d}.{d}", .{ size, tag, words });
+        if (!(try self.empty_arrays.getOrPut(self.alloc, name)).found_existing) {
+            try self.globals.writer.print("{s} = private constant %ArrayHeader {{ ptr null, i64 0, i64 0, i64 {d}, i64 {d}, ptr null, i64 {d} }}\n", .{ name, size, tag, words });
+        }
+        return name;
     }
 
     /// The runtime descriptor of enum `id`: its variant names, in order.

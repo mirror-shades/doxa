@@ -621,6 +621,44 @@ pub const expected_memory_string_interpolation_loop_results = [_]print_result{
     .{ .value = "247780" },
 };
 
+pub const expected_memory_empty_arguments_results = [_]print_result{
+    .{ .value = "0 0 100 0 0 0 3" },
+    .{ .value = "215 1 1 [9]" },
+    .{ .value = "0 0 [] [] -1 [] 0" },
+    .{ .value = "0 0 100 0 0 0 3" },
+    .{ .value = "215 1 1 [9]" },
+    .{ .value = "0 0 [] [] -1 [] 0" },
+    .{ .value = "0 0 100 0 0 0 3" },
+    .{ .value = "215 1 1 [9]" },
+    .{ .value = "0 0 [] [] -1 [] 0" },
+    .{ .value = "[1] [2] [3, 4] 0" },
+    .{ .value = "[] [[4]] [\"j!\"]" },
+    .{ .value = "p? [\"t\"] 0" },
+    .{ .value = "[{ x: 1, y: 2 }] [Shade.Dark, Kind.High]" },
+    .{ .value = "[\"a\", \"b\", \"s2\", \"s3\", \"s4\", \"s5\", \"s6\", \"s7\", \"s8\", \"s9\", \"s10\"]" },
+    .{ .value = "0 [] []" },
+    .{ .value = "[3, 3]" },
+};
+
+pub const expected_memory_late_arenas_results = [_]print_result{
+    .{ .value = "[] [bad: -1] [m] [nm: -2] [nm large 200]" },
+    .{ .value = "[] [bad: -1] [large 200]" },
+    .{ .value = "[g] [g01234567891011]" },
+    .{ .value = "[] [empty row 1] [bad 9 at 1,1] [negative at 1,2]" },
+    .{ .value = "[<1><3>] [] [<7>]" },
+    .{ .value = "[.1357] nothing { text: \"bad: -15\", place: 0 } { text: \"found 25\", place: 25 }" },
+    .{ .value = "[one] [two2] [bad: -3] [ls] [else large 400]" },
+    .{ .value = "[] [bad: -1] [m] [nm: -2] [nm large 200]" },
+    .{ .value = "[] [bad: -1] [large 200]" },
+    .{ .value = "[g] [g01234567891011]" },
+    .{ .value = "[] [empty row 1] [bad 9 at 1,1] [negative at 1,2]" },
+    .{ .value = "[<1><3>] [] [<7>]" },
+    .{ .value = "[.1357] nothing { text: \"bad: -15\", place: 0 } { text: \"found 25\", place: 25 }" },
+    .{ .value = "[one] [two2] [bad: -3] [ls] [else large 400]" },
+    .{ .value = "4 [\"bad: -3\", \"77\", \"88\"]" },
+    .{ .value = "2" },
+};
+
 pub const expected_memory_string_buffers_results = [_]print_result{
     .{ .value = "abcdef2" },
     .{ .value = "<abcdef2" },

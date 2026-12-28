@@ -1110,6 +1110,42 @@ test "scope elision: a function that only returns a call's result or a literal d
     try testing.expect(std.mem.indexOf(u8, lends, "@doxa_scope_enter") != null);
 }
 
+// An empty literal lent to a function that only reads it is a constant, so
+// making one opens nothing either. One lent to a function that changes its
+// parameter is an array of the caller's own.
+const emptyArgumentSource =
+    \\function total(xs :: float[]) returns float {
+    \\    var t is 0.0
+    \\    each x in xs { t += x }
+    \\    return t
+    \\}
+    \\function changes(xs :: float[]) returns int {
+    \\    @push(xs, 1.0)
+    \\    return @length(xs)
+    \\}
+    \\function reading() returns float { return total([]) }
+    \\function changing() returns int { return changes([]) }
+    \\public entry function main() {
+    \\    @print("{reading()} {changing()}\\n")
+    \\}
+;
+
+test "scope elision: an empty array argument that is only read makes nothing" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, emptyArgumentSource, "--opt=0");
+    defer allocator.free(ir_text);
+
+    const reading = functionBody(ir_text, "reading") orelse return error.FunctionNotEmitted;
+    try expectContains(reading, "ptr @.doxa.empty.8.2.0)");
+    for ([_][]const u8{ "@doxa_scope_enter", "@doxa_array_new" }) |call| try testing.expect(std.mem.indexOf(u8, reading, call) == null);
+    // `changes` copies what it is lent, so what it is lent is only read too.
+    const changes = functionBody(ir_text, "changes") orelse return error.FunctionNotEmitted;
+    try expectContains(changes, "@doxa_array_clone(");
+}
+
 // A by-value heap parameter is copied on entry only when analysis records a
 // write through it (`analysis/semantic/effects.zig`): a read-only body binds
 // the caller's value, one that writes through it, directly or by calling a
@@ -2882,12 +2918,13 @@ test "retention: what a loop makes that no iteration reclaims, and what it grew 
     try testing.expect(std.mem.indexOf(u8, text, "\tscoped\tstring\tin the loop at") == null);
 
     // With a memtrace run, each row says what it held, and the root's growth
-    // is named by site: three strings of 7 bytes into `log`.
+    // is named by site: three strings of 7 bytes into `log`, and the buffer
+    // of 128 bytes that the first push into an empty array makes.
     const traced = try doxaStdout(allocator, &tmp, slot, &.{ "run", "ret.doxa", "--emit-memory", "--instrument=memtrace" });
     defer allocator.free(traced);
     const joined_text = try doxaStdout(allocator, &tmp, slot, &.{ "report", "ret" });
     defer allocator.free(joined_text);
-    try expectContains(joined_text, "escapes into global `log`, kept until the program ends (this run: 21 B in 3 allocations, 21 B into the root arena)\n");
+    try expectContains(joined_text, "escapes into global `log`, kept until the program ends (this run: 149 B in 4 allocations, 149 B into the root arena)\n");
     // The template pushed into the global's array is built in the array's
     // arena: an allocation there, with no copy after it.
     try expectContains(joined_text, "  21 B\tret.doxa:5:9\trecord\talloc\n");

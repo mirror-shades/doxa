@@ -844,6 +844,32 @@ const shared_cases = [_]Case{
         .max_bytes_asked = 10_000_000,
     },
     .{
+        .name = "memory: an empty array argument is shared only where nothing changes or keeps it",
+        .path = "./test/misc/memory/empty_arguments.doxa",
+        .expected_print = answers.expected_memory_empty_arguments_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "opt=2: an empty array argument is shared only where nothing changes or keeps it",
+        .path = "./test/misc/memory/empty_arguments.doxa",
+        .build_args = &.{"--opt=2"},
+        .expected_print = answers.expected_memory_empty_arguments_results[0..],
+        .pipelines = &.{.run},
+    },
+    .{
+        .name = "memory: an arena opened on some paths only holds what they make",
+        .path = "./test/misc/memory/late_arenas.doxa",
+        .expected_print = answers.expected_memory_late_arenas_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "opt=2: an arena opened on some paths only holds what they make",
+        .path = "./test/misc/memory/late_arenas.doxa",
+        .build_args = &.{"--opt=2"},
+        .expected_print = answers.expected_memory_late_arenas_results[0..],
+        .pipelines = &.{.run},
+    },
+    .{
         .name = "memory: string variables are buffers",
         .path = "./test/misc/memory/string_buffers.doxa",
         .expected_print = answers.expected_memory_string_buffers_results[0..],

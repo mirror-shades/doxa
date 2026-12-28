@@ -231,6 +231,10 @@ that meets a 64-bit length slot is widened or narrowed with `@intCast` /
   call, copied with an owned allocation if they must outlive it, and every owned
   buffer is released explicitly, since arena scopes do not cover Zig-owned
   memory.
+- Doxa's arenas belong to the thread that runs the program, and their
+  allocations take no lock. A thread a module starts may use Zig's own
+  allocators, but must not call the runtime's exported functions that allocate
+  (`doxa_str_clone`, `doxa_array_new`, …).
 
 ### Array parameters and returns
 

@@ -174,7 +174,9 @@ pass does, repeating these until nothing changes:
 - drops arenas that nothing allocates in
 
 It then moves small structs that nothing keeps into the function's frame
-(`frame.zig`) and drops the arenas that leaves empty.
+(`frame.zig`), turns empty arrays that nothing changes or keeps into constants
+(`empty.zig`), and drops the arenas that leaves empty. Last, it moves the opening
+of each arena that only some paths allocate in onto those paths (`sink.zig`).
 
 ### What stays a runtime check
 
@@ -187,8 +189,9 @@ then compares the two arenas and copies only if it has to
 The verifier runs on every function in every build mode, after the arena pass.
 It checks that definitions dominate uses, operand and store types match, arenas
 close innermost first, no value outlives its arena, and `^` references are used
-legally. `frame.check` covers structs that were moved into a frame. The rules are
-listed at the top of `verify.zig`.
+legally. `frame.check` covers structs that were moved into a frame, and `empty.check`
+empty arrays that became constants. The rules are listed at the top of
+`verify.zig`.
 
 A failure is reported as an internal compiler error that quotes the block.
 

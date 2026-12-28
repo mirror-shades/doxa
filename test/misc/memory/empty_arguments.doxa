@@ -1,0 +1,120 @@
+# `[]` lent to a function that only reads it is a constant; one that something
+# changes, keeps or returns is an array of its own
+# (`src/codegen/hir/register/empty.zig`).
+struct Pair { public x :: int, public y :: int }
+struct Named { public name :: string, public tags :: string[] }
+struct Bag { public items :: int[] }
+enum Kind { Low, High }
+enum Shade { Dark }
+group Mark { Kind, Shade }
+
+zig Z {
+    pub fn total(xs: []const i64, names: []const []const u8) i64 {
+        var n: i64 = @intCast(names.len);
+        for (xs) |x| n += x;
+        return n;
+    }
+}
+
+var log :: int[] is []
+
+function count(xs :: int[]) returns int { return @length(xs) }
+function sum(xs :: int[]) returns int {
+    var n is 0
+    each x in xs { n += x }
+    return n
+}
+# Each lends its parameter only to the other.
+function even(xs :: int[], n :: int) returns int { if n == 0 then return count(xs) else return odd(xs, n - 1) }
+function odd(xs :: int[], n :: int) returns int { if n == 0 then return 100 + sum(xs) else return even(xs, n - 1) }
+function either(first :: tetra, xs :: int[]) returns int {
+    var picked :: int[] is []
+    if first then picked is xs
+    return sum(picked) + count(picked)
+}
+
+function pushes(xs :: int[]) returns int {
+    @push(xs, 5)
+    each i in 1 to 20 { @push(xs, i) }
+    return sum(xs)
+}
+function returned(xs :: int[]) returns int[] { return xs }
+function eitherPushed(first :: tetra, xs :: int[]) returns int[] {
+    var picked :: int[] is []
+    if first then picked is xs
+    @push(picked, 9)
+    return picked
+}
+function bagged(xs :: int[]) returns Bag { return $Bag { items is xs } }
+function logged(xs :: int[]) { log is xs }
+function extends(^xs :: int[]) { @push(xs, 3) }
+function lends(xs :: int[]) returns int {
+    extends(^xs)
+    return @length(xs)
+}
+function boxed(xs :: int[]) returns int[] | nothing { return xs }
+function nested(xs :: int[][]) returns int[][] {
+    @push(xs, [])
+    @push(xs[0], 4)
+    return xs
+}
+function joined(xs :: string[], name :: string) returns string[] { return xs + [name + "!"] }
+
+function names(xs :: Named[]) returns int { return @length(xs) }
+function named(xs :: Named[], name :: string) returns Named[] {
+    @push(xs, $Named { name is name + "?", tags is [] })
+    @push(xs[0].tags, "t")
+    return xs
+}
+function pairs(xs :: Pair[]) returns Pair[] {
+    @push(xs, $Pair { x is 1, y is 2 })
+    return xs
+}
+function kinds(xs :: Kind[], bytes :: byte[], floats :: float[], tetras :: tetra[], ms :: Mark[]) returns int {
+    return @length(xs) + @length(bytes) + @length(floats) + @length(tetras) + @length(ms)
+}
+function marks(xs :: Mark[]) returns Mark[] {
+    @push(xs, Shade.Dark)
+    @push(xs, Kind.High)
+    return xs
+}
+function shown(xs :: string[], ks :: Kind[]) returns string { return "{@string(xs)} {@string(ks)} {@find(xs, "a")} {@string(@slice(xs, 0, 3))}" }
+
+entry function main() {
+    # Lent again and again, and never changed.
+    each round in 1 to 3 {
+        @print("{count([])} {sum([])} {even([], 7)} {even([], 4)} {either(true, [])} {either(false, [1])} {either(true, [2])}\n")
+        @print("{pushes([])} {lends([])} {@length(eitherPushed(true, []))} {@string(eitherPushed(false, [1]))}\n")
+        @print("{names([])} {kinds([], [], [], [], [])} {shown([], [])} {Z.total([], [])}\n")
+    }
+
+    # What a function hands back is the caller's own to change.
+    var back is returned([])
+    @push(back, 1)
+    var bag is bagged([])
+    @push(bag.items, 2)
+    logged([])
+    @push(log, 3)
+    logged(log)
+    @push(log, 4)
+    @print("{@string(back)} {@string(bag.items)} {@string(log)} {count([])}\n")
+    const some is boxed([]) as int[] else { return }
+    @print("{@string(some)} {@string(nested([]))} {@string(joined([], "j"))}\n")
+    const people is named([], "p")
+    @print("{people[0].name} {@string(people[0].tags)} {names([])}\n")
+    @print("{@string(pairs([]))} {@string(marks([]))}\n")
+
+    # An empty array grows from nothing in place, whichever way it is filled.
+    var grown :: string[] is []
+    @insert(grown, 0, "b")
+    @insert(grown, 0, "a")
+    each i in 1 to 10 { @push(grown, "s{i}") }
+    @remove(grown, 2)
+    @print("{@string(grown)}\n")
+    @clear(grown)
+    @print("{@length(grown)} {@string(grown + [])} {@string([] + grown)}\n")
+    var none :: int[] is []
+    extends(^none)
+    extends(^none)
+    @print("{@string(none)}\n")
+}

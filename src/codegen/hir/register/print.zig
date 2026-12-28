@@ -142,7 +142,7 @@ const OperandWriter = struct {
 
 fn showsResultType(op: ir.Op) bool {
     return switch (op) {
-        .constant, .convert, .box, .unbox, .repack, .array_new, .struct_new, .frame_new, .array_range => true,
+        .constant, .convert, .box, .unbox, .repack, .array_new, .array_empty, .struct_new, .frame_new, .array_range => true,
         else => false,
     };
 }
@@ -183,6 +183,7 @@ fn opName(op: ir.Op) []const u8 {
         .str_unpack => "str.unpack",
         .to_string => "to_string",
         .array_new => "array.new",
+        .array_empty => "array.empty",
         .array_from_fixed => "array.from_fixed",
         .array_range => "array.range",
         .array_get => "array.get",

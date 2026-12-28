@@ -247,6 +247,9 @@ pub const Op = union(enum) {
     /// per element; null where zeroed storage already is that value, or where
     /// every element is about to be stored.
     array_new: struct { arena: ValueId, length: ?ValueId, fill: ?ValueId = null },
+    /// The one constant empty array of the result's type, which nothing may
+    /// change or keep (`empty.zig`).
+    array_empty,
     array_from_fixed: ArenaOperand,
     array_range: struct { arena: ValueId, start: ValueId, end: ValueId },
     array_get: struct { array: ValueId, index: ValueId },
@@ -497,6 +500,10 @@ pub const Signature = struct {
     /// By parameter: a struct the callee keeps no pointer to, so the caller
     /// may pass one from its frame. Empty when it borrows none.
     borrows: []const bool = &.{},
+    /// By parameter: a dynamic array the callee neither changes nor keeps, so
+    /// the caller may pass a constant one (`empty.zig`). Empty when no call
+    /// needs to know.
+    reads: []const bool = &.{},
 
     pub fn callerArena(self: Signature) ?u32 {
         for (self.roles, 0..) |role, i| {
@@ -673,6 +680,7 @@ pub fn mayShrinkArray(op: *const Op) bool {
         .str_to_byte,
         .to_string,
         .array_new,
+        .array_empty,
         .array_get,
         .array_set,
         .array_len,

@@ -15,10 +15,6 @@ const ArrayHeader = abi.ArrayHeader;
 const ARRAY_TAG = abi.ARRAY_TAG;
 const VALUE_TAG = abi.VALUE_TAG;
 
-fn clampMin(a: u64, b: u64) u64 {
-    return if (a < b) b else a;
-}
-
 /// Give `hdr` room for `required_len` elements, moving them to a bigger buffer
 /// when it has none. Slots past `hdr.len` are not initialized.
 fn ensureArrayCapacity(hdr: *ArrayHeader, required_len: u64) bool {
@@ -34,9 +30,9 @@ fn ensureArrayCapacity(hdr: *ArrayHeader, required_len: u64) bool {
     if (hdr.data) |data| {
         const old = @as([*]u8, @ptrCast(data))[0..@intCast(hdr.elem_size * hdr.cap)];
         const used: usize = @intCast(hdr.elem_size * hdr.len);
-        hdr.data = scope_arena.growBuffer(hdr.scope, old, used, new_bytes, @returnAddress());
+        hdr.data = scope_arena.growBuffer(hdr.scope.?, old, used, new_bytes, @returnAddress());
     } else {
-        hdr.data = scope_arena.allocBuffer(hdr.scope, new_bytes, @returnAddress());
+        hdr.data = scope_arena.allocBuffer(hdr.scope.?, new_bytes, @returnAddress());
     }
     hdr.cap = new_cap;
     return true;
@@ -60,8 +56,9 @@ fn extendTo(hdr: *ArrayHeader, idx: u64) void {
 /// 5=nothing, 6=array(*ArrayHeader), 7=struct(ptr), 8=enum(i64 variant index),
 /// 9=value(DoxaValue, a union or group element).
 /// The `init_len` elements are zero; spare room past them is not initialized.
+/// An empty array has no buffer until its first element: many never get one.
 pub fn arrayNewIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *ArrayHeader {
-    const cap = clampMin(init_len, scope_arena.min_capacity);
+    const cap = if (init_len == 0) 0 else @max(init_len, scope_arena.min_capacity);
     const hdr_ptr = scope_arena.create(scope, ArrayHeader);
     const data_bytes: usize = @intCast(elem_size * cap);
     var data_ptr: ?*anyopaque = null;
@@ -209,6 +206,7 @@ fn fixedArrayToNested(
     }
 
     const outer = arrayNewIn(scope, @sizeOf(*anyopaque), ARRAY_TAG, n);
+    if (n == 0) return outer;
     var stride: u64 = inner_elem_size;
     var d: u64 = 1;
     while (d < depth) : (d += 1) stride *= sizes[d];
