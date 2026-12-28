@@ -89,8 +89,9 @@ standard library and editor support matrix.
   `Kind.Unsupported` because the POSIX and Windows terminal backends are
   deferred. See [Standard Library](docs/stdlib.md#tui).
 - The LSP server is a **beta preview** supporting full-document sync, completion,
-  hover, signature help, inlay hints, and document symbols. Definition,
-  references, rename, code actions, and semantic tokens are not implemented.
+  hover, signature help, inlay hints, and document symbols. Go-to-definition,
+  references, rename, code actions, and semantic tokens are planned for after
+  the beta; see the [Roadmap](#roadmap).
 - On macOS, fault backtraces read the cache's object files rather than the
   `.dSYM`, so a binary moved to another machine or run after its cache is
   cleared prints its fault line without a backtrace. See

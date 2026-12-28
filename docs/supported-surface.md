@@ -99,5 +99,8 @@ Imports are read from disk, so save an imported file to see its changes. An
 error in one is shown at the import. An unsaved `untitled:` document is not
 analyzed.
 
-Go-to-definition, references, rename, code actions and semantic tokens
-are deferred. Requests for those methods return `Method not found` (`-32601`).
+### Planned after the beta
+
+Go-to-definition, references, rename, code actions and semantic tokens are
+coming, but not in the beta. Until then the server does not advertise them, and
+requests for those methods return `Method not found` (`-32601`).
