@@ -226,9 +226,22 @@ test "link cache: reuse intact outputs, relink on edits, damaged outputs and ext
     const include = args.* ++ [_][]const u8{"--include=."};
     try testing.expectEqual(Compiles{}, try profiledRun(&doxa, tmp.dir, cwd, &include, "one"));
 
-    try tmp.dir.writeFile(io, .{ .sub_path = "app.doxa", .data = "@print(\"two\")\n" });
+    // One of Wyhash's constants, six words of it so that one stands at a
+    // multiple of 48 bytes: there it hides a change to the file's first 16
+    // bytes from that hash. Every binary has some; whether one stood there
+    // was left to the machine's CPU.
+    try tmp.dir.writeFile(io, .{ .sub_path = "app.doxa", .data =
+        \\zig Words {
+        \\    pub fn at(i: i64) i64 {
+        \\        const words = [_]u64{0xe7037ed1a0b428db} ** 6 ++ [_]u64{1};
+        \\        return @bitCast(words[@intCast(i)]);
+        \\    }
+        \\}
+        \\@print(if Words.at(@length("word")) != 0 then "two" else "none")
+        \\
+    });
     const edited = try profiledRun(&doxa, tmp.dir, cwd, args, "two");
-    try testing.expectEqual(Compiles{ .cc = 1, .links = 1, .splits = 1 }, edited);
+    try testing.expectEqual(Compiles{ .cc = 1, .shims = 1, .links = 1, .splits = 1 }, edited);
 
     // Overwrite bytes in place without changing the size.
     {
@@ -259,9 +272,8 @@ fn profiledRun(doxa: *const harness.Doxa, dir: std.Io.Dir, cwd: []const u8, args
     const capture = try doxa.run(testing.allocator, testing.io, .{ .args = args, .cwd = cwd });
     defer capture.deinit(testing.allocator);
     errdefer {
-        // Seen once in CI: `InvalidExe`, the system refusing to start the
-        // binary. What it starts with, and whether it was linked again, say
-        // whether the damaged file was kept or a new one came out wrong.
+        // What the binary starts with, and whether it was linked again, say
+        // whether a damaged file was kept or a new one came out wrong.
         var head: [16]u8 = undefined;
         const start = dir.readFile(testing.io, ".doxa-cache/app", &head) catch "";
         var made: Compiles = .{};
