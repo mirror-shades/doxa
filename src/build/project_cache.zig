@@ -132,7 +132,12 @@ const Fixture = struct {
     }
 
     fn path(self: *Fixture, sub_path: []const u8) ![]const u8 {
-        return std.fs.path.join(self.arena.allocator(), &.{ self.root, sub_path });
+        const alloc = self.arena.allocator();
+        const native = try alloc.dupe(u8, sub_path);
+        for (native) |*c| {
+            if (c.* == '/') c.* = std.fs.path.sep;
+        }
+        return std.fs.path.join(alloc, &.{ self.root, native });
     }
 
     fn cacheOf(self: *Fixture, sub_path: []const u8) !ProjectCache {
