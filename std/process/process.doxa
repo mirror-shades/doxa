@@ -153,10 +153,11 @@ zig Process {
         return @intFromEnum(sig);
     }
 
-    fn wait(argv: []const []const u8, environ: ?*const std.process.Environ.Map) !DoxaStruct_Term {
+    fn wait(argv: []const []const u8, cwd_path: ?[]const u8, environ: ?*const std.process.Environ.Map) !DoxaStruct_Term {
         const io = processIo();
         var child = try std.process.spawn(io, .{
             .argv = argv,
+            .cwd = if (cwd_path) |path| .{ .path = path } else .inherit,
             .environ_map = environ,
             .stdout = .inherit,
             .stderr = .inherit,
@@ -172,12 +173,18 @@ zig Process {
 
     pub fn exec(input: []const u8) @"DoxaError_error.Err"!DoxaStruct_Term {
         const alloc = scratch();
-        return wait(try shellArgv(alloc, input), try shellEnviron(alloc, input));
+        return wait(try shellArgv(alloc, input), null, try shellEnviron(alloc, input));
     }
 
     pub fn execArgs(program: []const u8, args: []const []const u8, env_keys: []const []const u8, env_values: []const []const u8) @"DoxaError_error.Err"!DoxaStruct_Term {
         const alloc = scratch();
-        return wait(try argvOf(alloc, program, args), try environOf(alloc, env_keys, env_values));
+        return wait(try argvOf(alloc, program, args), null, try environOf(alloc, env_keys, env_values));
+    }
+
+    pub fn execArgsIn(dir: []const u8, program: []const u8, args: []const []const u8) @"DoxaError_error.Err"!DoxaStruct_Term {
+        const alloc = scratch();
+        try checkArgument(dir);
+        return wait(try argvOf(alloc, program, args), dir, null);
     }
 
     pub fn capture(input: []const u8) @"DoxaError_error.Err"!DoxaStruct_Run {
@@ -237,6 +244,12 @@ public function execArgs(program :: string, arguments :: string[]) returns Term 
 # name or one with `=` in it are `InvalidInput`, `InvalidEnvironment`.
 public function execArgsEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Term | error.Err {
     return Process.execArgs(program, arguments, env_keys, env_values)
+}
+
+# `execArgs` with `dir` as the child's working directory. A relative `program`
+# with a separator in it is looked for from `dir` too.
+public function execArgsIn(dir :: string, program :: string, arguments :: string[]) returns Term | error.Err {
+    return Process.execArgsIn(dir, program, arguments)
 }
 
 # Whether `command` ran and exited with status 0.

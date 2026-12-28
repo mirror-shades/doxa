@@ -194,15 +194,65 @@ test "cli: init creates a project that builds and runs" {
     defer direct.deinit(allocator);
     try expectExit(direct, 0);
     try testing.expectEqualStrings("Hello, World!", std.mem.trimEnd(u8, direct.stdout, "\r\n"));
-    const build = try doxa.run(allocator, io, .{ .cwd = project, .args = &.{ "run", "build.doxa" } });
+    const build = try doxa.run(allocator, io, .{ .cwd = cwd, .args = &.{ "run", "example-1_test/build.doxa" } });
     defer build.deinit(allocator);
     try expectExit(build, 0);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "example-1_test/.doxa-cache", .{}));
     const app = try std.fs.path.join(allocator, &.{ project, "bin", "app" ++ comptime @import("builtin").target.exeFileExt() });
     defer allocator.free(app);
     const output = try process.run(allocator, io, .{ .cwd = project, .argv = &.{app}, .timeout = harness.timeout() });
     defer output.deinit(allocator);
     try expectExit(output, 0);
     try testing.expectEqualStrings("Hello, World!", std.mem.trimEnd(u8, output.stdout, "\r\n"));
+}
+
+test "cli: run finds build.doxa in a directory above, and report finds its cache" {
+    const io = testing.io;
+    const allocator = testing.allocator;
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const top = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.createDirPath(io, "app/src/deep");
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/other.doxa", .data = "" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/build.doxa", .data =
+        \\import process from @std()
+        \\
+        \\entry function main() {
+        \\    const args is process.args()
+        \\    for i is 1 while i < @length(args) do i += 1 {
+        \\        @print("[{args[i]}]")
+        \\    }
+        \\}
+        \\
+    });
+    const deep = try std.fs.path.join(allocator, &.{ top, "app", "src", "deep" });
+    defer allocator.free(deep);
+
+    const Case = struct { cwd: []const u8, args: []const []const u8, stdout: []const u8 = "", stderr: []const u8 = "", status: u8 = 0 };
+    for ([_]Case{
+        .{ .cwd = deep, .args = &.{ "run", "build.doxa", "--", "test", "--flag" }, .stdout = "[test][--flag]" },
+        // Only a build script is looked for, and none is made up.
+        .{ .cwd = deep, .args = &.{ "run", "other.doxa" }, .stderr = "could not find script 'other.doxa'", .status = 1 },
+        .{ .cwd = top, .args = &.{ "run", "build.doxa" }, .stderr = "could not find script 'build.doxa'", .status = 1 },
+        // One build, the project's, whoever asks.
+        .{ .cwd = top, .args = &.{ "run", "app/build.doxa", "--instrument=calls", "--", "one" }, .stdout = "[one]" },
+        .{ .cwd = deep, .args = &.{ "report", "build" }, .stdout = "Calls" },
+        .{ .cwd = top, .args = &.{ "report", "app/build.doxa" }, .stdout = "Calls" },
+    }) |case| {
+        const capture = try doxa.run(allocator, io, .{ .cwd = case.cwd, .args = case.args });
+        defer capture.deinit(allocator);
+        errdefer std.debug.print("arguments: {f}\n", .{std.json.fmt(case.args, .{})});
+        try expectExit(capture, case.status);
+        errdefer std.debug.print("stdout:\n{s}\nstderr:\n{s}\n", .{ capture.stdout, capture.stderr });
+        try testing.expect(std.mem.indexOf(u8, capture.stdout, case.stdout) != null);
+        try testing.expect(std.mem.indexOf(u8, capture.stderr, case.stderr) != null);
+        for ([_][]const u8{ ".doxa-cache", "app/.doxa-cache", "app/src/deep/.doxa-cache" }) |stray| {
+            try testing.expectError(error.FileNotFound, tmp.dir.access(io, stray, .{}));
+        }
+    }
 }
 
 test "cli: directories that cannot be used are named, without internal errors" {

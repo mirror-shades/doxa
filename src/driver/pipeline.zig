@@ -139,7 +139,7 @@ pub const Pipeline = struct {
         // The command line's target was checked when it was parsed.
         var target = try TargetTriple.resolve(allocator, options.build.target_arch, options.build.target_os, options.build.target_abi);
         defer target.deinit(allocator);
-        const exe_path = try build_paths.nativeOutputPath(allocator, options.build.mode, options.build.output_path, options.build.cache_dir, script_path, target.isWindows());
+        const exe_path = try build_paths.nativeOutputPath(allocator, options.build.mode, options.build.output_path, options.build.cache_dir.?, script_path, target.isWindows());
         defer allocator.free(exe_path);
 
         var backend = try build_context.Build.init(io, allocator, memory_manager, &options.build, reporter, profiler, self.environ_map, exe_path, target);
@@ -151,7 +151,7 @@ pub const Pipeline = struct {
 
         if (options.build.mode == .run) {
             profiler.begin("execute");
-            const code = try execute.runExecutable(io, allocator, self.environ_map, exe_path, options.program_args, &backend.outputs);
+            const code = try execute.runExecutable(io, allocator, self.environ_map, exe_path, script_path, options.program_args, &backend.outputs);
             profiler.end();
 
             if (options.reporter_options.debug_memory) {

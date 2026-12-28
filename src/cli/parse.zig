@@ -148,9 +148,7 @@ pub fn parse(init: std.process.Init) !Command {
             if (mode == .run) return compileOnly(arg);
             expecting_output = true;
         } else if (try flagValue(arg, "--cache-dir=")) |dir| {
-            if (options.build.cache_dir_owned) allocator.free(options.build.cache_dir);
-            options.build.cache_dir = try allocator.dupe(u8, dir);
-            options.build.cache_dir_owned = true;
+            try replaceOwned(allocator, &options.build.cache_dir, dir);
         } else if (try flagValue(arg, "--arch=")) |name| {
             if (mode == .run) return compileOnly(arg);
             try replaceOwned(allocator, &options.build.target_arch, name);

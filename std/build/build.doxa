@@ -35,6 +35,13 @@ zig Build {
         return State.buffer[0..n];
     }
 
+    /// The directory of the script `doxa run` started, or "." without one.
+    pub fn scriptDir() []const u8 {
+        var len: u64 = 0;
+        const ptr = doxa_getenv("DOXA_SCRIPT_DIR", "DOXA_SCRIPT_DIR".len, &len) orelse return ".";
+        return if (len == 0) "." else ptr[0..@intCast(len)];
+    }
+
     pub fn hostArch() []const u8 {
         return @tagName(builtin.cpu.arch);
     }
@@ -50,6 +57,13 @@ zig Build {
     fn kindOf(err: anyerror) errors.Kind {
         return errors.kindOf(err);
     }
+}
+
+# The directory a build's relative paths start from: the build script's own,
+# wherever `doxa run` was called. A script compiled to a program and started by
+# itself has none, and gets ".", the working directory.
+public function root() returns string {
+    return Build.scriptDir()
 }
 
 # How to optimize an artifact, from `None` (a debug build) to `Speed`, or for
@@ -121,7 +135,8 @@ public struct Target {
 }
 
 # One program to compile: `entry_point` is its main source file and `output` the
-# path of the binary.
+# path of the binary. These paths and the include and library directories are
+# relative to `root()`.
 public struct Executable {
     public name :: string,
     public entry_point :: string,
@@ -225,7 +240,7 @@ public struct Context {
     }
 }
 
-# Compile one artifact by running the compiler with the context's target,
+# Compile one artifact by running the compiler in `root()` with the context's target,
 # optimization mode and native linking directives.
 function compileArtifact(compiler :: string, c :: Context, art :: Executable) returns process.Term | error.Err {
     var arguments :: string[] is ["compile", art.entry_point, "-o", art.output]
@@ -252,7 +267,7 @@ function compileArtifact(compiler :: string, c :: Context, art :: Executable) re
     each dir in art.includes {
         @push(arguments, "--include={dir}")
     }
-    return process.execArgs(compiler, arguments)
+    return process.execArgsIn(root(), compiler, arguments)
 }
 
 # Drive the compiler over every artifact in the context, stopping at the first

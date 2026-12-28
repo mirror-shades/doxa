@@ -24,6 +24,7 @@ pub fn write(build: *const Build, module: *const hir.Module) !void {
         const hir_path = try std.fmt.allocPrint(emit_alloc, "{s}/{s}.hir", .{ build.cache_dir, build.stem });
         defer emit_alloc.free(hir_path);
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = hir_path, .data = try writeHirText(emit_alloc, module) });
+        std.debug.print("Wrote {s}\n", .{hir_path});
     }
 
     const debug_options: ?llvm_emit.debug.Options = if (build.config.debug_info) .{

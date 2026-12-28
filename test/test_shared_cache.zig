@@ -215,7 +215,7 @@ test "link cache: reuse intact outputs, relink on edits, damaged outputs and ext
     const doxa: harness.Doxa = try .init(allocator, io);
     defer doxa.deinit(allocator);
 
-    const args = &[_][]const u8{ "run", "app.doxa", "--profile-out=profile.json" };
+    const args = &[_][]const u8{ "run", "app.doxa", "--cache-dir=.doxa-cache", "--profile-out=profile.json" };
     const exe = ".doxa-cache/app";
     const debug = exe ++ ".debug";
     try tmp.dir.writeFile(io, .{ .sub_path = "app.doxa", .data = "@print(\"one\")\n" });

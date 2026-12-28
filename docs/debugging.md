@@ -23,8 +23,8 @@ the platform:
   there; ship the binary alone, and keep the `.debug` file to debug crashes
   from it. Both carry the same build ID, a hash of the program, which
   debuginfod servers and `.build-id/` debug directories index by.
-- **macOS:** in the object files in the compiler's caches (the project's
-  `.doxa-cache` and the shared `~/Library/Caches/doxa`), which the binary
+- **macOS:** in the object files in the compiler's caches (in
+  `~/Library/Caches/doxa`, [the project's](cli.md#the-projects-cache) included), which the binary
   points to, and, for `doxa compile` when `dsymutil` is installed (it comes
   with Xcode's command-line tools), in a `.dSYM` beside the binary
   (`bin/main.dSYM`), which lldb, Instruments and crash reporters find by the
@@ -141,7 +141,7 @@ A sampler answers *how long*. To learn *how often*, instrument the build:
 
 ```
 doxa run fib.doxa --instrument=calls
-doxa report fib
+doxa report fib.doxa
 ```
 
 ```
@@ -158,7 +158,8 @@ Each function counts its own entries, hottest first. `--json` prints the same
 data for tooling. An instrumented program writes its counts when it ends:
 returning from the entry, at `@exit`, or at a fault. They go to
 `<binary>.profdata`, beside the `<binary>.profmap` the compiler wrote. For
-`doxa run` that is the cache, so `doxa report <stem>` finds both there. For
+`doxa run` that is the cache, where `doxa report fib.doxa` finds both; a bare
+`fib` does too, from within the project. For
 `doxa compile -o out/fib`, it is `out/`, read with `doxa report out/fib`; a
 filename with an extension, such as `doxa report fib.exe`, is a path beside the
 invocation directory, just as `./fib` is. A report refuses counts from another

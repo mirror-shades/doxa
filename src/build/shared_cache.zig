@@ -1,6 +1,6 @@
 //! The machine-wide cache: objects that are the same for every program, which
 //! are the runtime's and the standard library's inline-Zig shims. A project's
-//! own objects stay in its `--cache-dir`. Both hold the same layout, and every
+//! own objects go in its cache directory (`project_cache.zig`). Both hold the same layout, and every
 //! object is keyed by all that built it, so projects, installs and compiler
 //! versions share this one safely.
 
@@ -17,8 +17,13 @@ pub const ENV = "DOXA_SHARED_CACHE_DIR";
 /// environment names no place for one or the place cannot be written: a build
 /// then only loses the sharing.
 pub fn resolve(io: std.Io, arena: std.mem.Allocator, environ: *const Environ, invocation_dir: []const u8, project_dir: []const u8) ![]const u8 {
-    const dir = try locate(arena, builtin.os.tag, environ, invocation_dir) orelse return project_dir;
-    return if (writable(io, arena, dir)) dir else project_dir;
+    return try machineWide(io, arena, environ, invocation_dir) orelse project_dir;
+}
+
+/// The absolute directory, created, or null when there is no place for one.
+pub fn machineWide(io: std.Io, arena: std.mem.Allocator, environ: *const Environ, invocation_dir: []const u8) !?[]const u8 {
+    const dir = try locate(arena, builtin.os.tag, environ, invocation_dir) orelse return null;
+    return if (writable(io, arena, dir)) dir else null;
 }
 
 /// The environment for the bundled Zig. Zig keeps its own machine-wide cache

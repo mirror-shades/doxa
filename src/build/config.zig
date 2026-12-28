@@ -114,10 +114,9 @@ pub const Opt = struct {
 
 pub const Config = struct {
     mode: Mode,
-    cache_dir: []const u8,
-    /// Whether `cache_dir` was allocated for this config (the default is a
-    /// static string and must not be freed).
-    cache_dir_owned: bool = false,
+    /// `--cache-dir=`, or the project's own (`project_cache.zig`), which the
+    /// driver fills in.
+    cache_dir: ?[]const u8 = null,
     output_path: ?[]const u8 = null,
     target_arch: ?[]const u8 = null,
     target_os: ?[]const u8 = null,
@@ -152,7 +151,6 @@ pub const Config = struct {
     pub fn init(allocator: std.mem.Allocator, mode: Mode) Config {
         return .{
             .mode = mode,
-            .cache_dir = constants.DEFAULT_CACHE_DIR,
             .opt = Opt.fromLevel(0),
             .link_libs = std.array_list.Managed([]const u8).init(allocator),
             .lib_dirs = std.array_list.Managed([]const u8).init(allocator),
@@ -162,7 +160,7 @@ pub const Config = struct {
     }
 
     pub fn deinit(self: *const Config, allocator: std.mem.Allocator) void {
-        if (self.cache_dir_owned) allocator.free(self.cache_dir);
+        if (self.cache_dir) |p| allocator.free(p);
         if (self.output_path) |p| allocator.free(p);
         if (self.target_arch) |p| allocator.free(p);
         if (self.target_os) |p| allocator.free(p);

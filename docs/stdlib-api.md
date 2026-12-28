@@ -308,6 +308,26 @@ public function execArgsEnv(program :: string, arguments :: string[], env_keys :
 
 </details>
 
+### `execArgsIn`
+
+```doxa
+public function execArgsIn(dir :: string, program :: string, arguments :: string[]) returns Term | error.Err
+```
+
+`execArgs` with `dir` as the child's working directory. A relative `program`
+with a separator in it is looked for from `dir` too.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function execArgsIn(dir :: string, program :: string, arguments :: string[]) returns Term | error.Err {
+    return Process.execArgsIn(dir, program, arguments)
+}
+```
+
+</details>
+
 ### `execOk`
 
 ```doxa
@@ -4423,6 +4443,27 @@ public function random() returns float {
 
 ## `std.build`
 
+### `root`
+
+```doxa
+public function root() returns string
+```
+
+The directory a build's relative paths start from: the build script's own,
+wherever `doxa run` was called. A script compiled to a program and started by
+itself has none, and gets ".", the working directory.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function root() returns string {
+    return Build.scriptDir()
+}
+```
+
+</details>
+
 ### `Optimization`
 
 ```doxa
@@ -4647,7 +4688,8 @@ public struct Executable
 ```
 
 One program to compile: `entry_point` is its main source file and `output` the
-path of the binary.
+path of the binary. These paths and the include and library directories are
+relative to `root()`.
 
 <details>
 <summary>Source</summary>

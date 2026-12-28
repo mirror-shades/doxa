@@ -45,15 +45,16 @@ Usage:
   doxa --version                  # Print the compiler version
   doxa init [project-name]        # Scaffold a new Doxa project
   doxa run [build options] <file.doxa> [-- <program arguments>]
+                                  # build.doxa is also looked for in the directories above
   doxa compile [build options] [compile options] <file.doxa> -o <output>
-  doxa report <binary> [--json] [--cache-dir=<dir>]
+  doxa report <binary | file.doxa> [--json] [--cache-dir=<dir>]
                                   # Show what --instrument / --emit-* found
   doxa --lsp [--lsp-debug-io]     # Start the language server; optionally trace raw I/O
   doxa --lsp-debug <file.doxa>    # Run the in-process LSP debug harness
   doxa --help, -h                 # Show this help message
 
 Build options (run and compile):
-  --cache-dir=<dir>                 # Build cache directory (default: .doxa-cache)
+  --cache-dir=<dir>                 # Build cache directory (default: the project's, in the user's cache)
   --opt-mode=<debug|safe|fast|small># Zig release mode for the runtime and link step
   -O0..-O3 | --opt=0..3             # clang -O level for the program (-O2 == zig cc -O2)
   --strip                           # Omit debug info (on by default: debugger, profiler, backtraces)
@@ -97,8 +98,7 @@ The first build compiles the runtime and the standard library's Zig code, which
 takes a while. Those objects are kept in a cache shared by all your projects:
 `~/.cache/doxa` on Linux (or under `$XDG_CACHE_HOME`), `~/Library/Caches/doxa`
 on macOS and `%LOCALAPPDATA%\doxa\cache` on Windows. Set
-`DOXA_SHARED_CACHE_DIR` to put it elsewhere. If it cannot be written, they go in
-the project's own `.doxa-cache`. The bundled Zig keeps its own cache in
+`DOXA_SHARED_CACHE_DIR` to put it elsewhere. The bundled Zig keeps its own cache in
 `~/.cache/zig` (`%LOCALAPPDATA%\zig` on Windows, or `ZIG_GLOBAL_CACHE_DIR`), which
 moves beside Doxa's when it cannot be written, so a build needs no home
 directory. The shared cache is safe to delete, though on
@@ -111,17 +111,21 @@ that needs only part of a batch may have to compile that part once.
 
 Run `doxa init` without a name to use the current directory. If it contains
 other files, confirm with `y` or `yes`. An existing `src` or `build.doxa`
-always stops initialization. From the project directory, build with
+always stops initialization. From anywhere in the project, build with
 
 ```bash
 doxa run build.doxa
 ```
 
+When the working directory has no `build.doxa`, this runs the nearest one in a
+directory above. From outside the project, name it:
+`doxa run path/to/build.doxa`.
+
 The script declares artifacts against a `build.Context`, then calls
 `build.execute(c)`, which invokes the compiler for each artifact. If one fails,
-the script ends with the compiler's exit code. The compiler checks the program and
-its imports on every build. It keeps the program's object and its own inline
-Zig objects in `.doxa-cache` (or `--cache-dir`). Concurrent builds that need the
+the script ends with the compiler's exit code. Paths in the script are relative
+to the script's own directory, so it builds the same from anywhere. The compiler checks the program and
+its imports on every build. Concurrent builds that need the
 same missing object wait for one compilation on filesystems with locking.
 
 For ordinary builds, the compiler also reuses an existing executable when the
@@ -129,6 +133,18 @@ link inputs and output files still match. Deleting the binary or its separate
 debug file causes a fresh link. Builds with `--link`, `--libdir` or `--framework`
 always relink so changes to external libraries take effect. See
 [build profiling](performance.md#build-profiling) to check what ran.
+
+### The project's cache
+
+A project's own objects, and the binaries `doxa run` starts, go in
+`projects/<name>-<hash>` in the shared cache's directory, so nothing is left in
+the project. The project is the nearest directory at or above the source file
+with a `build.doxa`, or the file's own directory if there is none; where `doxa`
+is called from makes no difference. `--cache-dir` uses another directory. Caches
+whose project was deleted, or not built for 30 days, are deleted when a new
+project is first built, and any of them is safe to delete by hand.
+
+If the shared cache cannot be written, both go in a `.doxa-cache` in the project.
 
 Cross-compiling names the output for the target OS, not the host: `--os=windows`
 appends `.exe`, `--os=linux` does not. A cross target must name both its

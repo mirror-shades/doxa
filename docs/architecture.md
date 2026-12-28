@@ -216,7 +216,7 @@ stores.
 `src/build/native.zig` compiles the emitted IR, the inline-Zig wrappers and the
 runtime (`src/runtime/`) to objects, then links them. Objects are cached by
 content. Those that are the same for every program go in a machine-wide cache,
-and the project's own stay in its `--cache-dir`.
+and the project's own in a directory beside them (`project_cache.zig`).
 
 ## Memory
 
