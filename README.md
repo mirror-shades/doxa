@@ -89,8 +89,9 @@ standard library and editor support matrix.
   `Kind.Unsupported` because the POSIX and Windows terminal backends are
   deferred. See [Standard Library](docs/stdlib.md#tui).
 - The LSP server is a **beta preview** supporting full-document sync, completion,
-  hover, signature help, inlay hints, and document symbols. Definition,
-  references, rename, code actions, and semantic tokens are not implemented.
+  hover, signature help, inlay hints, and document symbols. Go-to-definition,
+  references, rename, code actions, and semantic tokens are planned for after
+  the beta; see the [Roadmap](#roadmap).
 - On macOS, fault backtraces read the cache's object files rather than the
   `.dSYM`, so a binary moved to another machine or run after its cache is
   cleared prints its fault line without a backtrace. See
@@ -138,6 +139,8 @@ function getInput() returns byte {
     return value
 }
 
+# Forward scan from an opening `[` to its matching `]`. Bracket balance is
+# validated up front, so a match always exists.
 function findClosingBracket(scan :: string, open :: int) returns int {
     var depth :: int
     var cursor :: int is open
@@ -151,8 +154,13 @@ function findClosingBracket(scan :: string, open :: int) returns int {
     return open
 }
 
-function startLoop(scan :: string, tape :: byte[], tp :: int, ^loopSpot :: int[], ^loops :: int, ^ip :: int) {
-    if tape[tp] == 0 then {
+# `loops` is the current nesting depth and `loopSpot` holds the opening `[`
+# position for each depth. A jump-back lands on the `[` again, so a repeat visit
+# at the current depth's own slot is a no-op; every other `[` records its slot
+# (growing the stack only when a deeper level is opened for the first time).
+# A loop whose cell is zero is skipped by jumping straight to its closing `]`.
+function startLoop(scan :: string, cell :: byte, ^loopSpot :: int[], ^loops :: int, ^ip :: int) {
+    if cell == 0 then {
         ip is findClosingBracket(scan, ip)
         return
     }
@@ -167,9 +175,9 @@ function startLoop(scan :: string, tape :: byte[], tp :: int, ^loopSpot :: int[]
     loops += 1
 }
 
-function endLoop(loopSpot :: int[], ^loops :: int, ^ip :: int, tape :: byte[], tp :: int) {
+function endLoop(loopSpot :: int[], ^loops :: int, ^ip :: int, cell :: byte) {
     if loops >= 0 then {
-        if tape[tp] == 0 then {
+        if cell == 0 then {
             loops -= 1
         } else {
             const loopPointer is loops - 1
@@ -206,16 +214,18 @@ function interpret(scan :: string) returns byte[] {
     @assert(closedBrackets, "Unmatched brackets")
 
     while(ip < scanLength) do ip += 1 {
+        # a cell wraps around, so `+%` and `-%`: 255 + 1 is 0, and 0 - 1 is 255
         match scan[ip] {
             ">" then tp += 1,
             "<" then tp -= 1,
-            "+" then tape[tp] += 0x01,
-            "-" then tape[tp] -= 0x01,
+            "+" then tape[tp] +%= 0x01,
+            "-" then tape[tp] -%= 0x01,
             "." then @push(output, tape[tp]),
             "," then tape[tp] is getInput(),
-            "[" then startLoop(scan, tape, tp, ^loopSpot, ^loops, ^ip),
-            "]" then endLoop(loopSpot, ^loops, ^ip, tape, tp),
-            else @print("Unrecognized Token: {scan[ip]}\n"),
+            "[" then startLoop(scan, tape[tp], ^loopSpot, ^loops, ^ip),
+            "]" then endLoop(loopSpot, ^loops, ^ip, tape[tp]),
+            # any other character is a comment
+            else {},
         }
     }
 

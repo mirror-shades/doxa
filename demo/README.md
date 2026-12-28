@@ -1,6 +1,19 @@
-# Brainfuck on WebAssembly (WASI)
+# Brainfuck interpreter
 
-Proof that `doxa compile --arch=wasm32 --os=wasi` produces a runnable wasm.
+`bf.doxa` runs the Brainfuck program given as its argument, and is the example in
+the main README. From the repository root, with the compiler built (`zig build`):
+
+```
+doxa run demo/bf.doxa -- "$(cat demo/tests/hello.bf)"
+```
+
+This prints `Hello World!`.
+
+# On WebAssembly (WASI)
+
+WASI is not part of the beta, and the runtime does not currently compile for
+`wasm32`, so the build below fails. `demo/dist/bf.wasm` was built by an earlier
+version and still runs.
 
 ## Build
 
@@ -10,7 +23,7 @@ From the repository root, with the compiler built (`zig build`):
 doxa compile demo/bf.doxa -o ./demo/dist/bf.wasm --arch=wasm32 --os=wasi --opt-mode=small
 ```
 
-This writes `demo/dist/bf.wasm` — **81,980 bytes**.
+This wrote `demo/dist/bf.wasm` — **81,980 bytes**.
 
 `--os=wasi` suppresses the host `.exe` suffix, so the output lands exactly where named.
 
