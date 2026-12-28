@@ -1,0 +1,40 @@
+# A by-value argument the callee stores through a `^` parameter, or in a
+# global, and returns: it is not copied for the call, and the value it came
+# from is gone an iteration later, so each place it is kept has its own.
+struct Entry { public n :: int, public xs :: int[], public name :: string }
+struct Box {
+    public all :: Entry[],
+    public names :: string[],
+    public last :: string,
+    public either :: Entry | int,
+}
+
+var seen :: string[] is []
+
+function keep(^box :: Box, e :: Entry) returns string {
+    @push(box.all, e)
+    @push(box.names, e.name)
+    box.last is e.name
+    box.either is e
+    @push(seen, e.name)
+    return e.name
+}
+function replace(^name :: string, ^held :: Entry, e :: Entry) {
+    name is e.name
+    held is e
+}
+
+entry function main() {
+    var box is $Box { all is [], names is [], last is "", either is 0 }
+    var name is ""
+    var held is $Entry { n is 0, xs is [], name is "" }
+    var returned is ""
+    for i while i < 3 do i += 1 {
+        const e is $Entry { n is i, xs is [i], name is "entry {i}" }
+        returned is keep(^box, e)
+        replace(^name, ^held, e)
+    }
+    @print("{box.all[0]} {box.all[2]}\n")
+    @print("{box.names} {box.last} {box.either}\n")
+    @print("{seen} {name} {held} {returned}\n")
+}

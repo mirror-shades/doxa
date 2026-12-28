@@ -652,6 +652,15 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "each copies an element written through a second loan of one global",
+        .path = "./test/misc/each_shared_two_loans.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "row [1]" },
+            .{ .value = "row [78]" },
+            .{ .value = "row [1]" },
+        },
+    },
+    .{
         .name = "printing reaches structs at any depth",
         .path = "./test/misc/print_nested_structs.doxa",
         .expected_print = &[_]print_result{
@@ -3735,6 +3744,22 @@ const rejected_cases = [_]Case{
         .name = "by-value: a parameter the call changes another way is still its own (B080)",
         .path = "./test/misc/by_value/b080_shared_writes.doxa",
         .expected_print = answers.expected_by_value_b080_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "by-value: an argument the call can change through what it is lent is copied",
+        .path = "./test/misc/by_value/overlapping_loans.doxa",
+        .expected_print = answers.expected_by_value_overlapping_loans_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "by-value: an uncopied argument stored through a loan outlives its source",
+        .path = "./test/misc/by_value/stored_beside_loan.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "{ n: 0, xs: [0], name: \"entry 0\" } { n: 2, xs: [2], name: \"entry 2\" }" },
+            .{ .value = "[\"entry 0\", \"entry 1\", \"entry 2\"] entry 2 { n: 2, xs: [2], name: \"entry 2\" }" },
+            .{ .value = "[\"entry 0\", \"entry 1\", \"entry 2\"] entry 2 { n: 2, xs: [2], name: \"entry 2\" } entry 2" },
+        },
         .pipelines = memory_pipelines,
     },
     .{

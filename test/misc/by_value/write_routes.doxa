@@ -22,6 +22,8 @@ struct W {
     public xs :: int[],
 }
 
+group Pair { C, W }
+
 function setInc(^x :: int[]) { x[0] is 100 }
 # Writes through its `^` parameter only by lending it on.
 function relay(^x :: int[]) { setInc(^x) }
@@ -81,6 +83,38 @@ function intrinsicMethod(a :: int[]) returns int {
     a.@pop()
     return @length(a)
 }
+# The parameter reached under another name: an `as`'s, a `match` arm's, a
+# quantifier's, or as what an expression yields.
+function asName(u :: C | int) returns int {
+    var c is u as C then { c.n is 7 } else { return 0 }
+    return c.n
+}
+function asNameLent(u :: C | int) returns int {
+    var c is u as C then { bumpLent(^c) } else { return 0 }
+    return c.n
+}
+function bumpLent(^c :: C) { c.bump() }
+function asPath(u :: C | int) returns int {
+    (u as C else { return 0 }).bump()
+    const c is u as C else { return 0 }
+    return c.n
+}
+function matchField(u :: Pair) returns int {
+    match u {
+        Pair.W { c, xs } then {
+            c.bump()
+            @push(xs, 3)
+            return @length(xs)
+        }
+        else { }
+    }
+    return 0
+}
+function chosen(c :: C, d :: C) returns int {
+    (if c.n == 1 then c else d).bump()
+    return c.n
+}
+
 function rebind(a :: int[]) returns int {
     a is [9, 9]
     a[0] is 5
@@ -104,4 +138,11 @@ entry function main() {
     @print("intrinsic {intrinsic(a)} {@length(a)}\n")
     @print("intrinsic method {intrinsicMethod(a)} {@length(a)}\n")
     @print("rebind {rebind(a)} {a[0]}\n")
+    var u :: C | int is $C { n is 1 }
+    @print("as name {asName(u)} {u}\n")
+    @print("as name lent {asNameLent(u)} {u}\n")
+    @print("as path {asPath(u)} {u}\n")
+    var p :: Pair is $W { c is $C { n is 1 }, xs is [1, 2] }
+    @print("match field {matchField(p)} {p}\n")
+    @print("chosen {chosen(c, c)} {c.n}\n")
 }

@@ -10,19 +10,20 @@
 //! Places are compared by the storage of their root, then by field path up to
 //! the first index. Two roots never share storage, except:
 //!
-//! - A **view**, the name an `as` declares for a branch or a field a `match`
-//!   arm destructures, is its subject's storage. A write through one may
-//!   reach any loop, and a loop over one copies.
+//! - A **view**, the name an `as` declares for a branch, a field a `match`
+//!   arm destructures or the element a quantifier binds, is under its
+//!   subject. A write through one may reach any loop, and a loop over one
+//!   copies.
 //! - The element of an `each ... in ^path` is under `path`. Two places are
 //!   compared at the innermost root both are under.
 //! - A `^` parameter and `this` may be a global's storage, so a write to
-//!   either may reach the other. Two that are not globals are distinct, a
-//!   loan being exclusive (E3006), unless some call in the program hands a
-//!   view along with another place (`handed_views`): E3006 compares names, so
-//!   it does not see that a view is its subject.
+//!   either may reach the other. Two of them are distinct, a loan being
+//!   exclusive (E3006), unless some call hands the body two places that may
+//!   overlap (`Effects.overlapping`): E3006 compares names, so it does not
+//!   see that a view is its subject, or that a `^` parameter is a global.
 //!
-//! A by-value parameter is its own storage: a body that could change the
-//! caller's through another route copies it on entry (`Effects.writesShared`).
+//! A by-value parameter is its own storage: a call that could change it
+//! through another route is given a copy (`effects.hand`).
 //!
 //! What a callee writes is known once every body is analyzed, so a call only
 //! records what would make the loop copy (`settle`).
@@ -34,8 +35,8 @@ const Param = @import("effects.zig").Param;
 const globals_index = @import("effects.zig").globals_index;
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 
-const Root = union(enum) {
-    /// A call's or an array literal's value, which nothing else names.
+pub const Root = union(enum) {
+    /// A call's or a literal's value, which nothing else names.
     fresh,
     this,
     /// A binding's storage.
@@ -43,7 +44,7 @@ const Root = union(enum) {
     /// A path this analysis does not follow.
     unknown,
 
-    fn eql(a: Root, b: Root) bool {
+    pub fn eql(a: Root, b: Root) bool {
         return switch (a) {
             .this => b == .this,
             .storage => |s| b == .storage and b.storage.id == s.id,
@@ -61,7 +62,7 @@ const Root = union(enum) {
     }
 };
 
-const Place = struct {
+pub const Place = struct {
     root: Root,
     /// The fields from the root to the first index, innermost first.
     fields: []const []const u8,
@@ -90,12 +91,11 @@ pub const Elements = struct {
     /// The element declarations that need no copy; final once settled.
     shared: std.AutoHashMapUnmanaged(ast.NodeId, void) = .empty,
     /// `element` must be copied if a callee writes `to` (null: a write in the
-    /// loop's own body), and, when `if_views`, `handed_views` holds.
-    pending: std.ArrayListUnmanaged(struct { element: ast.NodeId, to: ?Param, if_views: bool }) = .empty,
-    /// Some call hands a view and another place to be written in place.
-    handed_views: bool = false,
-    /// The storages that are views of another binding's.
-    views: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// loop's own body), and, when `within` is given, some call hands that
+    /// body two places that may overlap.
+    pending: std.ArrayListUnmanaged(struct { element: ast.NodeId, to: ?Param, within: ?*const ast.FunctionType }) = .empty,
+    /// The storages that are views, and each one's subject.
+    views: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     /// The storages of `each ... in ^path` elements, and each one's `path`.
     lent: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
 
@@ -116,7 +116,7 @@ pub const Elements = struct {
     /// whose body analysis never saw is taken to write.
     pub fn settle(self: *Elements, effects: *const Effects, analyzed: *const std.AutoHashMap(*const ast.FunctionType, void)) void {
         for (self.pending.items) |p| {
-            if (p.if_views and !self.handed_views) continue;
+            if (p.within) |body| if (!effects.overlapping.contains(body)) continue;
             if (p.to) |to| if (analyzed.contains(to.signature) and !effects.written.contains(to)) continue;
             _ = self.shared.remove(p.element);
         }
@@ -129,7 +129,7 @@ pub const Elements = struct {
 };
 
 /// The place an analyzed path names. The caller frees its fields.
-fn placeOf(self: *SemanticAnalyzer, path: *const ast.Expr) !Place {
+pub fn placeOf(self: *SemanticAnalyzer, path: *const ast.Expr) !Place {
     var fields: std.ArrayListUnmanaged([]const u8) = .empty;
     errdefer fields.deinit(self.allocator);
     var at = path;
@@ -165,7 +165,7 @@ fn placeOf(self: *SemanticAnalyzer, path: *const ast.Expr) !Place {
                 at = c.value;
             },
             .This => break .this,
-            .FunctionCall, .Array => break .fresh,
+            .FunctionCall, .Array, .StructLiteral => break .fresh,
             else => break .unknown,
         }
     };
@@ -196,16 +196,25 @@ fn indexed(self: *const SemanticAnalyzer, path: *const ast.Expr) bool {
     return false;
 }
 
-/// The collection `place` is an element of, or is under one of, when it is
-/// rooted at the element of an `each ... in ^path`. The caller frees its
-/// fields.
+/// What `place` is under, when it is rooted at the element of an `each ... in
+/// ^path` or at a view: that collection, or the view's subject. The caller
+/// frees its fields.
 fn outward(self: *SemanticAnalyzer, place: Place) !?Place {
     if (place.root != .storage) return null;
-    return try placeOf(self, self.elements.lent.get(place.root.storage.id) orelse return null);
+    const id = place.root.storage.id;
+    return try placeOf(self, self.elements.lent.get(id) orelse self.elements.views.get(id) orelse return null);
 }
 
-/// What `place` is rooted at beneath every `^` element.
-fn outermost(self: *SemanticAnalyzer, place: Place) !Root {
+/// Whether `place` is a view's, or is under one.
+fn viewed(self: *SemanticAnalyzer, place: Place) !bool {
+    if (place.root == .storage and place.root.storage.kind == .view) return true;
+    const next = try outward(self, place) orelse return false;
+    defer self.allocator.free(next.fields);
+    return viewed(self, next);
+}
+
+/// What `place` is rooted at beneath every `^` element and view.
+pub fn outermost(self: *SemanticAnalyzer, place: Place) !Root {
     const next = try outward(self, place) orelse return place.root;
     defer self.allocator.free(next.fields);
     return outermost(self, next);
@@ -213,7 +222,7 @@ fn outermost(self: *SemanticAnalyzer, place: Place) !Root {
 
 /// Whether one place is the other, or holds it, judged at the innermost root
 /// both are under.
-fn overlap(self: *SemanticAnalyzer, a: Place, b: Place) !bool {
+pub fn overlap(self: *SemanticAnalyzer, a: Place, b: Place) !bool {
     return try overlapUnder(self, a, b) orelse {
         const next = try outward(self, a) orelse return false;
         defer self.allocator.free(next.fields);
@@ -245,11 +254,7 @@ pub fn begin(self: *SemanticAnalyzer, element: ast.NodeId, source: *const ast.Ex
     const place = try placeOf(self, source);
     errdefer self.allocator.free(place.fields);
     try self.elements.live.append(self.allocator, .{ .element = element, .source = place });
-    const followed = switch (try outermost(self, place)) {
-        .unknown => false,
-        .storage => |s| s.kind != .view,
-        .fresh, .this => true,
-    };
+    const followed = try outermost(self, place) != .unknown and !try viewed(self, place);
     if (followed) try self.elements.shared.put(self.allocator, element, {});
 }
 
@@ -257,10 +262,10 @@ pub fn end(self: *SemanticAnalyzer) void {
     self.allocator.free(self.elements.live.pop().?.source.fields);
 }
 
-/// `storage` is a view: the name an `as` or a `match` arm gives its subject,
-/// or a part of it.
-pub fn view(self: *SemanticAnalyzer, storage: u32) !void {
-    try self.elements.views.put(self.allocator, storage, {});
+/// `storage` is a view: the name an `as` or a `match` arm gives the analyzed
+/// `subject`, or a part of it, or a quantifier gives each element of it.
+pub fn view(self: *SemanticAnalyzer, storage: u32, subject: *const ast.Expr) !void {
+    try self.elements.views.put(self.allocator, storage, subject);
 }
 
 /// `storage` is the element `at` names, an `Index` of the path an enclosing
@@ -278,7 +283,7 @@ pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr, field: ?[]const u8,
     defer self.allocator.free(place.fields);
     if (place.root == .fresh) return;
     const root = try outermost(self, place);
-    const anywhere = root == .unknown or (root == .storage and root.storage.kind == .view);
+    const anywhere = root == .unknown or try viewed(self, place);
     for (self.elements.live.items) |loop| {
         const source = try outermost(self, loop.source);
         if (anywhere or isElement(self, loop, root) or try overlap(self, place, loop.source) or
@@ -287,7 +292,7 @@ pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr, field: ?[]const u8,
         {
             try copy(self, loop, callee);
         } else if (root.isHanded() and source.isHanded() and !root.eql(source)) {
-            try self.elements.pending.append(self.allocator, .{ .element = loop.element, .to = callee, .if_views = true });
+            try self.elements.pending.append(self.allocator, .{ .element = loop.element, .to = callee, .within = self.effects.current });
         }
     }
 }
@@ -305,30 +310,6 @@ pub fn replace(self: *SemanticAnalyzer, node: ast.NodeId) !void {
     }
 }
 
-/// A call hands `receiver`, if it is a method's, and its `^` arguments to be
-/// written in place.
-pub fn hand(self: *SemanticAnalyzer, receiver: ?*const ast.Expr, arguments: []const ast.CallArgument) !void {
-    var places: usize = 0;
-    var viewed = false;
-    if (receiver) |r| {
-        places += 1;
-        viewed = try mayBeView(self, r);
-    }
-    for (arguments) |arg| {
-        if (!arg.is_alias) continue;
-        places += 1;
-        viewed = viewed or try mayBeView(self, arg.expr);
-    }
-    if (viewed and places > 1) self.elements.handed_views = true;
-}
-
-fn mayBeView(self: *SemanticAnalyzer, path: *const ast.Expr) !bool {
-    const place = try placeOf(self, path);
-    defer self.allocator.free(place.fields);
-    const root = try outermost(self, place);
-    return root == .unknown or (root == .storage and root.storage.kind == .view);
-}
-
 /// The body calls `signature`, which may write globals.
 pub fn call(self: *SemanticAnalyzer, signature: *const ast.FunctionType) !void {
     for (self.elements.live.items) |loop| {
@@ -340,7 +321,7 @@ pub fn call(self: *SemanticAnalyzer, signature: *const ast.FunctionType) !void {
 
 fn copy(self: *SemanticAnalyzer, loop: Live, callee: ?Param) !void {
     if (callee) |to| {
-        try self.elements.pending.append(self.allocator, .{ .element = loop.element, .to = to, .if_views = false });
+        try self.elements.pending.append(self.allocator, .{ .element = loop.element, .to = to, .within = null });
     } else {
         _ = self.elements.shared.remove(loop.element);
     }

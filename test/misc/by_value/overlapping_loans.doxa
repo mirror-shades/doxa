@@ -1,0 +1,132 @@
+# A by-value argument the callee only reads is copied when the call can change
+# it another way: through a `^` argument, the receiver or a global, however the
+# two came to be one value. Each line prints what the parameter held when the
+# call began, so a copy skipped by mistake prints the written value.
+struct Item {
+    public n :: int,
+    public xs :: int[],
+
+    public method raise() { this.xs[0] += 100 }
+    public method raiseAndRead(view :: int[]) returns string {
+        this.raise()
+        return "{view}"
+    }
+}
+struct Shelf {
+    public item :: Item,
+    public items :: Item[],
+    public other :: int[],
+
+    # `this.item` is what the callee changes, `this.other` is not.
+    public method inside() returns string {
+        return "{this.item.raiseAndRead(this.item.xs)} {this.item.raiseAndRead(this.other)}"
+    }
+    # `this` may be the global `shelf`.
+    public method behind() returns string { return readWhileRaised(this.item) }
+}
+group Kind { Item, Shelf }
+
+var shelf is makeShelf()
+var row is [1, 2]
+var lone is makeItem()
+
+function makeItem() returns Item { return $Item { n is 1, xs is [1] } }
+function makeShelf() returns Shelf { return $Shelf { item is makeItem(), items is [makeItem()], other is [5] } }
+
+function raiseShelf() { shelf.item.raise() }
+function readWhileRaised(view :: Item) returns string {
+    raiseShelf()
+    return "{view.xs}"
+}
+
+function first(^xs :: int[], view :: int[]) returns string {
+    xs[0] is 99
+    return "{view}"
+}
+# Pushes until the storage the view was read from has moved.
+function grow(^xs :: int[], view :: int[]) returns string {
+    for i while i < 100 do i += 1 { @push(xs, i) }
+    xs[0] is 99
+    return "{view}"
+}
+function change(^it :: Item, view :: Item) returns string {
+    it.raise()
+    return "{view.xs}"
+}
+function changeAny(^it :: Item | int, view :: Item | int) returns string {
+    it as Item then { it.xs[0] is 99 } else { }
+    return "{view}"
+}
+function changeKind(^kind :: Kind, view :: int[]) returns string {
+    match kind {
+        Kind.Item then kind.raise(),
+        else { }
+    }
+    return "{view}"
+}
+function changeAll(^items :: Item[], view :: Item) returns string {
+    each it in ^items { it.raise() }
+    return "{view.xs}"
+}
+function keep(^items :: Item[], view :: Item) returns Item {
+    items[0].raise()
+    @push(items, view)
+    return view
+}
+
+# One loan passed on through two bodies, beside what it lends.
+function outer(^it :: Item) returns string { return middle(^it) }
+function middle(^it :: Item) returns string { return change(^it, it) }
+
+# `^` parameters that are the global, or the same value as each other.
+function globalBeside(^xs :: int[]) returns string { return "{first(^row, xs)} {first(^xs, row)}" }
+function pair(^a :: Item, ^b :: Item) returns string { return change(^a, b) }
+function twice(^it :: Item) returns string { return pair(^it, ^lone) }
+
+function countDown(^it :: Item, view :: Item, k :: int) returns string {
+    if k == 0 then {
+        it.raise()
+        return "{view.xs}"
+    }
+    return countDown(^it, view, k - 1) + countDown(^it, it, 0)
+}
+
+function startsAt(^xs :: Item[], view :: Item) returns tetra {
+    xs[0].n is 7
+    return view.n == 7
+}
+
+entry function main() {
+    var line is [1, 2]
+    @print("whole {first(^line, line)}\n")
+    @print("grown {grow(^line, line)}\n")
+    var fixed :: int[2] is [1, 2]
+    @print("fixed {first(^fixed, fixed)} {fixed}\n")
+
+    var it is makeItem()
+    @print("struct {change(^it, it)}\n")
+    @print("chained {outer(^it)}\n")
+    @print("recursive {countDown(^it, it, 2)}\n")
+    var u :: Item | int is makeItem()
+    @print("union {changeAny(^u, u)}\n")
+    u is makeItem()
+    var v is u as Item then { @print("view {changeAny(^u, v)}\n") } else { return }
+    var kind :: Kind is makeItem()
+    match kind {
+        Kind.Item { n, xs } then @print("destructured {n} {changeKind(^kind, xs)}\n"),
+        else { }
+    }
+
+    var items is [makeItem(), makeItem()]
+    @print("element {changeAll(^items, items[1])}\n")
+    @print("chosen {changeAll(^items, if @length(items) > 1 then items[1] else it)}\n")
+    const kept is keep(^items, items[0])
+    @print("kept {kept.xs} {items[0].xs} {items[2].xs}\n")
+    each e in ^items { @print("borrowed {change(^e, e)} {change(^e, items[0])}\n") }
+    @print("quantifier {exists e in items : startsAt(^items, e)}\n")
+
+    var s is makeShelf()
+    @print("receiver {s.item.raiseAndRead(s.item.xs)} {s.inside()}\n")
+    @print("global {readWhileRaised(shelf.item)} {shelf.behind()}\n")
+    @print("global parameter {globalBeside(^row)} {twice(^lone)}\n")
+}

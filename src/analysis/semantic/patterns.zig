@@ -134,7 +134,7 @@ pub fn inferMatchCaseTypeWithNarrow(self: *SemanticAnalyzer, case: ast.MatchCase
                         }
                         self.checkFreshName(case_scope, field_token);
                         storage.* = (try bindNarrowed(case_scope, field_token.lexeme, field.type_info.*, self.allocator)).storage_id;
-                        try elements.view(self, storage.*);
+                        try elements.view(self, storage.*, subject);
                     } else true;
                     if (bound) case.path_patterns[0].field_storages = storages else self.allocator.free(storages);
                 };

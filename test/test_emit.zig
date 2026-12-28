@@ -1160,6 +1160,80 @@ test "param effects: a read-only heap parameter is not copied, a written one is"
     try testing.expect(std.mem.indexOf(u8, pusher, "@doxa_array_clone") != null);
 }
 
+// An argument the callee only reads, in a call that writes something else, is
+// not copied, by the callee or by the call. Only a call that may write what
+// the argument is copies it (`effects.hand`).
+const paramLoanSource =
+    \\struct Log {
+    \\    public total :: int,
+    \\    public seen :: int[],
+    \\    public names :: string[],
+    \\    public method add(xs :: int[]) { this.total += xs[0] }
+    \\    public method addSeen() { this.add(this.seen) }
+    \\    public method note(names :: string[]) {
+    \\        const first is names[0]
+    \\        @push(this.seen, @length(first))
+    \\    }
+    \\}
+    \\var events is [5, 6]
+    \\var limits is [3, 4]
+    \\function record(n :: int) { @push(events, n) }
+    \\function reads(^log :: Log, xs :: int[]) {
+    \\    record(xs[0])
+    \\    @push(log.seen, xs[1])
+    \\}
+    \\function relays(^log :: Log, xs :: int[]) { reads(^log, xs) }
+    \\function apart(n :: int) returns int {
+    \\    var log is $Log { total is 0, seen is [n, n], names is ["a"] }
+    \\    const xs is [n, n]
+    \\    relays(^log, xs)
+    \\    relays(^log, limits)
+    \\    log.add(xs)
+    \\    log.note(["b"])
+    \\    return log.total
+    \\}
+    \\function behindLoan(^log :: Log, ^other :: Log) { reads(^log, other.seen) }
+    \\function sameLocal(n :: int) returns int {
+    \\    var log is $Log { total is 0, seen is [n, n], names is ["a"] }
+    \\    relays(^log, log.seen)
+    \\    return log.total
+    \\}
+    \\function sameGlobal(^log :: Log) { reads(^log, events) }
+    \\public entry function main() {
+    \\    var log is $Log { total is 0, seen is [1, 2], names is ["a"] }
+    \\    var other is $Log { total is 0, seen is [1, 2], names is ["a"] }
+    \\    log.addSeen()
+    \\    behindLoan(^log, ^other)
+    \\    sameGlobal(^log)
+    \\    @print("{apart(1)} {sameLocal(2)} {log.total}\n")
+    \\}
+;
+
+test "param effects: an argument is copied by a call that can write it, and by no other" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+
+    const ir_text = try emitIrFor(allocator, &tmp, paramLoanSource, "--opt=0");
+    defer allocator.free(ir_text);
+
+    const Expected = struct { name: []const u8, copies: usize };
+    for ([_]Expected{
+        .{ .name = "reads", .copies = 0 },
+        .{ .name = "relays", .copies = 0 },
+        .{ .name = "add", .copies = 0 },
+        .{ .name = "note", .copies = 0 },
+        .{ .name = "apart", .copies = 0 },
+        .{ .name = "behindLoan", .copies = 0 },
+        .{ .name = "addSeen", .copies = 1 },
+        .{ .name = "sameLocal", .copies = 1 },
+        .{ .name = "sameGlobal", .copies = 1 },
+    }) |expected| {
+        const body = functionBody(ir_text, expected.name) orelse return error.FunctionNotEmitted;
+        try testing.expectEqual(expected.copies, std.mem.count(u8, body, "@doxa_array_clone("));
+    }
+}
+
 // A struct argument to Zig crosses as its leaf fields, read where it lives:
 // the call copies nothing and hands the bridge no pointer into the struct
 // (`plan/inline-zig-structs.md`, struct parameters).

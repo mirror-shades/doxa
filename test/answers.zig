@@ -115,10 +115,38 @@ pub const expected_by_value_write_routes_results = [_]print_result{
     .{ .value = "intrinsic 4 3" },
     .{ .value = "intrinsic method 2 3" },
     .{ .value = "rebind 5 1" },
+    .{ .value = "as name 7 { n: 1 }" },
+    .{ .value = "as name lent 2 { n: 1 }" },
+    .{ .value = "as path 2 { n: 1 }" },
+    .{ .value = "match field 3 { c: { n: 1 }, xs: [1, 2] }" },
+    .{ .value = "chosen 2 1" },
 };
 
 pub const expected_by_value_cross_module_results = [_]print_result{
     .{ .value = "1 0 1" },
+    .{ .value = "[1, 2] [9, 2]" },
+};
+
+pub const expected_by_value_overlapping_loans_results = [_]print_result{
+    .{ .value = "whole [1, 2]" },
+    .{ .value = "grown [99, 2]" },
+    .{ .value = "fixed [1, 2] [99, 2]" },
+    .{ .value = "struct [1]" },
+    .{ .value = "chained [101]" },
+    .{ .value = "recursive [201][301][401]" },
+    .{ .value = "union { n: 1, xs: [1] }" },
+    .{ .value = "view { n: 1, xs: [1] }" },
+    .{ .value = "destructured 1 [1]" },
+    .{ .value = "element [1]" },
+    .{ .value = "chosen [101]" },
+    .{ .value = "kept [201] [301] [201]" },
+    .{ .value = "borrowed [301] [401]" },
+    .{ .value = "borrowed [201] [501]" },
+    .{ .value = "borrowed [201] [501]" },
+    .{ .value = "quantifier false" },
+    .{ .value = "receiver [1] [101] [5]" },
+    .{ .value = "global [1] [101]" },
+    .{ .value = "global parameter [1, 2] [99, 2] [1]" },
 };
 
 pub const expected_by_value_read_only_results = [_]print_result{
