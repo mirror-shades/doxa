@@ -190,6 +190,8 @@ test "emit: a range-proven byte add stays bare in a fast build" {
     try testing.expect(std.mem.indexOf(u8, ir_text, "urem i8") != null);
     try testing.expect(std.mem.indexOf(u8, ir_text, "= add i8") != null);
     try testing.expect(std.mem.indexOf(u8, ir_text, "call { i8, i1 } @llvm.uadd") == null);
+    // Nor does `% 16` need its divisor checked.
+    try testing.expect(std.mem.indexOf(u8, ir_text, "icmp eq i8") == null);
 }
 
 test "emit: wrapping operators lower bare and unchecked" {

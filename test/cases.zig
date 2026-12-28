@@ -2022,6 +2022,23 @@ const shared_cases = [_]Case{
         .expect_stderr = "Division by zero at division_by_zero.doxa:2:12",
     },
     .{
+        .name = "a byte division by zero faults with its location",
+        .path = "./test/misc/division_by_zero_byte.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stdout = "0x03\n",
+        .expect_stderr = "Division by zero at division_by_zero_byte.doxa:2:12",
+    },
+    .{
+        .name = "a byte remainder by zero faults in a fast build",
+        .path = "./test/misc/modulo_by_zero_byte.doxa",
+        .mode = .terminate,
+        .build_args = &.{"--opt-mode=fast"},
+        .expect_code = 1,
+        .expect_stdout = "0x01\n",
+        .expect_stderr = "Division by zero at modulo_by_zero_byte.doxa:2:12",
+    },
+    .{
         .name = "a checked integer overflow faults with its location",
         .path = "./test/misc/overflow_fault.doxa",
         .mode = .terminate,

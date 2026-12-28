@@ -1,0 +1,6 @@
+function divide(a :: byte, b :: byte) returns byte {
+    return a % b
+}
+
+@print("{divide(0x07, 0x02)}\n")
+@print("{divide(0x07, 0x00)}\n")
