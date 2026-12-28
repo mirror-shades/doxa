@@ -258,7 +258,16 @@ test "link cache: reuse intact outputs, relink on edits, damaged outputs and ext
 fn profiledRun(doxa: *const harness.Doxa, dir: std.Io.Dir, cwd: []const u8, args: []const []const u8, expected: []const u8) !Compiles {
     const capture = try doxa.run(testing.allocator, testing.io, .{ .args = args, .cwd = cwd });
     defer capture.deinit(testing.allocator);
-    errdefer std.debug.print("doxa run ({any}):\n{s}\n", .{ capture.end, capture.stderr });
+    errdefer {
+        // Seen once in CI: `InvalidExe`, the system refusing to start the
+        // binary. What it starts with, and whether it was linked again, say
+        // whether the damaged file was kept or a new one came out wrong.
+        var head: [16]u8 = undefined;
+        const start = dir.readFile(testing.io, ".doxa-cache/app", &head) catch "";
+        var made: Compiles = .{};
+        made.addProfile(dir, "profile.json") catch {};
+        std.debug.print("doxa run ({any}):\n{s}\nbinary starts {x}, profile {any}\n", .{ capture.end, capture.stderr, start, made });
+    }
     try testing.expect(capture.succeeded());
     try testing.expectEqualStrings(expected, capture.stdout);
     var counts: Compiles = .{};
