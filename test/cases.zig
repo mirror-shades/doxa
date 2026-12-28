@@ -1647,6 +1647,17 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "zig: `public` and `export fn` in text and names are left alone",
+        .path = "./test/misc/zig_qualifier_text.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "a public key" },
+            .{ .value = "an export fn here" },
+            .{ .value = "first public line" },
+            .{ .value = "7" },
+            .{ .value = "a public key" },
+        },
+    },
+    .{
         .name = "inline zig string escape",
         .path = "./test/misc/inline_zig_string_escape.doxa",
         .expected_print = &[_]print_result{

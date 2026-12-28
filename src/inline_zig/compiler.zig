@@ -138,24 +138,18 @@ const kind_of_name = "kindOf";
 const kind_of_call = kind_of_name ++ "(__doxa_e)";
 
 fn appendZigSourceSanitized(buf: *std.array_list.Managed(u8), cuts: *std.array_list.Managed(SourceMap.Cut), source: []const u8) !void {
-    var i: usize = 0;
-    while (i < source.len) {
-        if (std.mem.startsWith(u8, source[i..], "public ")) {
-            try cuts.append(.{ .at = buf.items.len, .len = "public ".len });
-            i += "public ".len;
-            continue;
-        }
-        if (std.mem.startsWith(u8, source[i..], "export ") and
-            (i + "export ".len < source.len) and
-            std.mem.startsWith(u8, source[i + "export ".len ..], "fn "))
-        {
-            try cuts.append(.{ .at = buf.items.len, .len = "export ".len });
-            i += "export ".len;
-            continue;
-        }
-        try buf.append(source[i]);
-        i += 1;
+    const qualifiers = try inline_zig.strippedQualifiers(buf.allocator, source);
+    defer buf.allocator.free(qualifiers);
+    var copied: usize = 0;
+    for (qualifiers) |qualifier| {
+        const start = @intFromPtr(qualifier.ptr) - @intFromPtr(source.ptr);
+        var end = start + qualifier.len;
+        if (end < source.len and source[end] == ' ') end += 1;
+        try buf.appendSlice(source[copied..start]);
+        try cuts.append(.{ .at = buf.items.len, .len = end - start });
+        copied = end;
     }
+    try buf.appendSlice(source[copied..]);
 }
 
 /// The Zig units the program reached: every inline `zig` block and imported
