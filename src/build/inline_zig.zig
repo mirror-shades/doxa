@@ -45,7 +45,7 @@ pub fn compile(build: *Build, graph: *const module_graph.ModuleGraph) ![]const [
 // a batch when it needs those same units plus others. Bump this prefix for
 // changes to the batch root or module wiring. Bound the filename including
 // the extension and temporary publication suffix to fewer than 255 bytes.
-const prefix = "std-v1-";
+const prefix = "std-v2-";
 const key_len = @sizeOf(hashing.ShortHex);
 const max_members = 12;
 

@@ -1,0 +1,21 @@
+# Two `.zig` modules, in another folder than this file, share the files beside
+# them. Each module is an object of its own, so each has its own copy of the
+# state in `counter.zig`; within one module every importer sees the same copy.
+module Left from "./zig_module_import/left.zig"
+module Right from "./zig_module_import/right.zig"
+
+entry function main() {
+    const first is Left.bump()
+    const second is Left.bump()
+    @print("left {first} {second}\n")
+    @print("right {Right.bump()}\n")
+
+    # `counter.zig` imports `left.zig` back, and changes the state Doxa sees.
+    @print("back {Left.markThroughCounter()} {Left.marked()}\n")
+
+    # Right's own `left.zig` counts with Right's counter, and is not marked.
+    const through is Right.bumpThroughLeft()
+    @print("copy {through} {Right.leftMarked()}\n")
+
+    @print("limit {Left.limit()}\n")
+}

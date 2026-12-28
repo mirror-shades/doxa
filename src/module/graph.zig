@@ -22,6 +22,7 @@
 //! the layers that own each stage (`loader.zig`, semantic analysis).
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Profiler = @import("../utils/profiler.zig").Profiler;
 const ast = @import("../ast/ast.zig");
 const hashing = @import("../utils/hashing.zig");
@@ -213,6 +214,13 @@ pub fn physicalPath(io: std.Io, allocator: std.mem.Allocator, path: []const u8) 
     return try allocator.dupe(u8, resolved);
 }
 
+/// Whether two resolved paths name the same file: Windows paths compare
+/// without case.
+pub fn samePath(a: []const u8, b: []const u8) bool {
+    if (builtin.os.tag == .windows) return std.ascii.eqlIgnoreCase(a, b);
+    return std.mem.eql(u8, a, b);
+}
+
 pub const DiagnosticIndex = u32;
 
 /// One stage of a record's lazy lifecycle. Each stage is a transition
@@ -372,18 +380,29 @@ pub const ZigUnit = struct {
     /// filled in by the analyzer's Types stage once each is checked to cross
     /// (`plan/inline-zig-structs.md`). A struct precedes any struct holding it.
     structs: []const ZigStruct = &.{},
-    /// The `.zig` files an inline block imports (`@import("engine.zig")`),
-    /// resolved beside the file declaring the block. Each is compiled as a Zig
-    /// module of that name, read in place: plain Zig the block calls into,
-    /// which names no Doxa type.
+    /// The files `source` imports (`@import("engine.zig")`), resolved beside
+    /// the file it stands in.
     imports: []const ZigImport = &.{},
+    /// Every file those imports reach, once each. Each is compiled as a Zig
+    /// module of its own, read in place: plain Zig, which names no Doxa type.
+    files: []const ZigFile = &.{},
 };
 
 pub const ZigImport = struct {
-    /// The path as the block writes it, which is also its Zig module name.
+    /// The path as the importer writes it, which is the name its Zig module
+    /// knows the imported one by.
     spelling: []const u8,
-    /// The file's real path.
+    /// Its index in the unit's `files`. Null when it is the unit itself, a
+    /// `.zig` file one of its imports imports back.
+    file: ?usize,
+};
+
+/// A file a unit's imports reach.
+pub const ZigFile = struct {
+    /// Resolved against its importer's.
     path: []const u8,
+    source: []const u8,
+    imports: []const ZigImport = &.{},
 };
 
 /// A struct crossing from Zig, resolved: what the wrapper needs to declare its

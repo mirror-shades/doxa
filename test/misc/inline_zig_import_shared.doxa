@@ -1,0 +1,18 @@
+# A block imports two files, one of which imports the other: Zig holds a file
+# in one module only, so each imported file is a module of its own.
+zig Calc {
+    const engine = @import("zig_import/engine.zig");
+    const helper = @import("zig_import/helper.zig");
+
+    pub fn direct(x: i64) i64 {
+        return helper.double(x);
+    }
+
+    pub fn through(x: i64) i64 {
+        return engine.twice(x) catch 0;
+    }
+}
+
+entry function main() {
+    @print("{Calc.direct(21)} {Calc.through(21)}\n")
+}

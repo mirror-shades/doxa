@@ -1593,6 +1593,52 @@ const shared_cases = [_]Case{
         .expect_stderr = "inline_zig_import_missing.doxa:3:1: Inline zig block imports 'zig_import/missing.zig', which is not a file beside 'inline_zig_import_missing.doxa'",
     },
     .{
+        .name = "inline zig: a block's import that imports a missing file is reported in that import",
+        .path = "./test/misc/inline_zig_import_missing_deep.doxa",
+        .mode = .reject,
+        .expect_error = "E7001",
+        .expect_stderr = "orphan.zig:2:23: Zig file imports 'missing.zig', which is not a file beside 'orphan.zig'",
+    },
+    .{
+        .name = "inline zig: a block and a file it imports may import the same file",
+        .path = "./test/misc/inline_zig_import_shared.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "42 42" },
+        },
+    },
+    .{
+        .name = "zig module: imports files beside it, and each module has its own copy of their state",
+        .path = "./test/misc/zig_module_import.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "left 1 2" },
+            .{ .value = "right 1" },
+            .{ .value = "back 11 11" },
+            .{ .value = "copy 2 1" },
+            .{ .value = "limit 100" },
+        },
+    },
+    .{
+        .name = "zig module: an error in a file it imports is reported in that file",
+        .path = "./test/misc/zig_module_import_error.doxa",
+        .mode = .reject,
+        .expect_error = "E7015",
+        .expect_stderr = "broken.zig:3:16: use of undeclared identifier 'nope'",
+    },
+    .{
+        .name = "zig module: an import that is not there is reported where the file spells it",
+        .path = "./test/misc/zig_module_import_missing.doxa",
+        .mode = .reject,
+        .expect_error = "E7001",
+        .expect_stderr = "orphan.zig:2:23: Zig file imports 'missing.zig', which is not a file beside 'orphan.zig'",
+    },
+    .{
+        .name = "zig module: an import path Zig cannot be given as a name is refused",
+        .path = "./test/misc/zig_module_import_name.doxa",
+        .mode = .reject,
+        .expect_error = "E7001",
+        .expect_stderr = "unnameable.zig:2:23: Zig file imports 'a=b.zig', but an imported file's path cannot hold `=` or `\\`",
+    },
+    .{
         .name = "inline zig: a misspelled error name is reported at its .doxa line",
         .path = "./test/misc/inline_zig_error_name.doxa",
         .mode = .reject,

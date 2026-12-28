@@ -1,0 +1,6 @@
+# A `.zig` module importing a file that is not there is reported at the import.
+module Calc from "zig_import/orphan.zig"
+
+entry function main() {
+    @print("{Calc.twice(21)}\n")
+}

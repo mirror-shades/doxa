@@ -85,16 +85,39 @@ const importer =
     \\
 ;
 
+const module_importer =
+    \\module Z from "unit.zig"
+    \\@print("{Z.value()}\n")
+    \\
+;
+
+const unit =
+    \\const engine = @import("engine.zig");
+    \\pub fn value() i64 {
+    \\    return engine.value();
+    \\}
+    \\
+;
+
 const engine = "pub const value = @import(\"helper.zig\").value;\n";
 
 fn helper(comptime value: []const u8) []const u8 {
     return "pub fn value() i64 {\n    return " ++ value ++ ";\n}\n";
 }
 
-// A block's imports are built from their files in place, so each file it
+// A unit's imports are built from their files in place, so each file it
 // reaches keys the shim: editing a file the imported one imports, with the
-// block unchanged, must not serve the old object.
+// block or the `.zig` module unchanged, must not serve the old object.
 test "shim cache: editing a file an inline block's import reaches builds a new shim" {
+    try expectRebuilt(importer);
+}
+
+test "shim cache: editing a file a .zig module's import reaches builds a new shim" {
+    try expectRebuilt(module_importer);
+}
+
+/// `program` prints the value `helper.zig` holds, and follows an edit to it.
+fn expectRebuilt(program: []const u8) !void {
     const allocator = testing.allocator;
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -111,7 +134,8 @@ test "shim cache: editing a file an inline block's import reaches builds a new s
     const doxa: harness.Doxa = try .init(allocator, io);
     defer doxa.deinit(allocator);
 
-    try tmp.dir.writeFile(io, .{ .sub_path = "probe.doxa", .data = importer });
+    try tmp.dir.writeFile(io, .{ .sub_path = "probe.doxa", .data = program });
+    try tmp.dir.writeFile(io, .{ .sub_path = "unit.zig", .data = unit });
     try tmp.dir.writeFile(io, .{ .sub_path = "engine.zig", .data = engine });
     inline for (.{ "2", "3", "2" }) |value| {
         try tmp.dir.writeFile(io, .{ .sub_path = "helper.zig", .data = helper(value) });

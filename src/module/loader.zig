@@ -303,7 +303,9 @@ pub const ModuleLoader = struct {
             );
             return error.InvalidZigModule;
         };
-        record.zig = .{ .name = std.fs.path.stem(path), .source = source, .sigs = sigs, .origin = try self.fileLocation(path) };
+        var unit: graph_mod.ZigUnit = .{ .name = std.fs.path.stem(path), .source = source, .sigs = sigs, .origin = try self.fileLocation(path) };
+        try self.resolveZigImports(&unit, path);
+        record.zig = unit;
     }
 
     fn declarationsStage(ctx: *anyopaque, record: *ModuleRecord) anyerror!void {
@@ -352,14 +354,15 @@ pub const ModuleLoader = struct {
             // of this name; reaching here is a compiler bug.
             error.DuplicateStableKey, error.ModuleRootUnknown => unreachable,
         };
-        block.zig = .{
+        var unit: graph_mod.ZigUnit = .{
             .name = name.lexeme,
             .source = source,
             .sigs = sigs,
             .location = stmt.base.location(),
             .origin = origin,
-            .imports = try self.zigImports(owner, source, stmt.base.location()),
         };
+        try self.resolveZigImports(&unit, owner.physical_key.?);
+        block.zig = unit;
         try self.collectZigFunctions(block, sigs, ast.SourceSpan.fromToken(name));
         // An inline block is parsed as part of its owner and has no imports, so
         // it is born with its declarations collected.
@@ -367,20 +370,60 @@ pub const ModuleLoader = struct {
         try self.graph.bindName(owner, name.lexeme, .{ .namespace = block.id }, .Private, ast.SourceSpan.fromToken(name));
     }
 
-    /// The `.zig` files an inline block imports, resolved beside the file that
-    /// declares it. A file that is not there is reported at the block.
-    fn zigImports(self: *ModuleLoader, owner: *ModuleRecord, source: []const u8, at: Location) ErrorList![]const graph_mod.ZigImport {
+    /// Find every file the imports of `unit`, which stands in the file at
+    /// `path`, reach: its own first, then what each of those imports in turn.
+    fn resolveZigImports(self: *ModuleLoader, unit: *graph_mod.ZigUnit, path: []const u8) ErrorList!void {
+        var files = std.array_list.Managed(graph_mod.ZigFile).init(self.allocator);
+        unit.imports = try self.zigImports(unit, null, path, &files);
+        var next: usize = 0;
+        while (next < files.items.len) : (next += 1) {
+            const imports = try self.zigImports(unit, files.items[next], path, &files);
+            files.items[next].imports = imports;
+        }
+        unit.files = try files.toOwnedSlice();
+    }
+
+    /// The imports of `file`, or of `unit` itself when null, each resolved
+    /// beside its importer and added to `files` when new. One that is not
+    /// there is reported at the inline block, or where a `.zig` file spells it,
+    /// and so is a path the compiler cannot hand to Zig as a module's name.
+    fn zigImports(
+        self: *ModuleLoader,
+        unit: *const graph_mod.ZigUnit,
+        file: ?graph_mod.ZigFile,
+        unit_path: []const u8,
+        files: *std.array_list.Managed(graph_mod.ZigFile),
+    ) ErrorList![]const graph_mod.ZigImport {
+        const importer = if (file) |f| f.path else unit_path;
+        const source = if (file) |f| f.source else unit.source;
+
         const spellings = try inline_zig.fileImports(self.allocator, source);
-        if (spellings.len == 0) return &.{};
-        const dir = std.fs.path.dirname(owner.physical_key.?) orelse ".";
         const imports = try self.allocator.alloc(graph_mod.ZigImport, spellings.len);
         for (spellings, imports) |spelling, *import| {
-            const path = try std.fs.path.resolve(self.allocator, &.{ dir, spelling });
-            if (!self.exists(path)) {
-                self.reporter.reportCompileError(at, ErrorCode.MODULE_NOT_FOUND, "Inline zig block imports '{s}', which is not a file beside '{s}'", .{ spelling, std.fs.path.basename(owner.physical_key.?) });
+            const at = (if (file == null) unit.location else null) orelse
+                inline_zig.locate(try self.fileLocation(importer), source, @intFromPtr(spelling.ptr) - @intFromPtr(source.ptr), spelling.len);
+            const who = if (file == null and unit.location != null) "Inline zig block" else "Zig file";
+            const beside = std.fs.path.basename(importer);
+            if (std.mem.indexOfAny(u8, spelling, "=\\") != null) {
+                self.reporter.reportCompileError(at, ErrorCode.MODULE_NOT_FOUND, "{s} imports '{s}', but an imported file's path cannot hold `=` or `\\`", .{ who, spelling });
                 return error.ModuleLoadError;
             }
-            import.* = .{ .spelling = spelling, .path = path };
+            const path = try std.fs.path.resolve(self.allocator, &.{ std.fs.path.dirname(importer) orelse ".", spelling });
+            import.* = .{ .spelling = spelling, .file = null };
+            // A block's own file is Doxa, so only a `.zig` unit is met here.
+            if (graph_mod.samePath(path, unit_path)) continue;
+            import.file = for (files.items, 0..) |known, i| {
+                if (graph_mod.samePath(known.path, path)) break i;
+            } else files.items.len;
+            if (import.file.? < files.items.len) continue;
+
+            const content = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .unlimited) catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
+                self.reporter.reportCompileError(at, ErrorCode.MODULE_NOT_FOUND, "{s} imports '{s}', which is not a file beside '{s}'", .{ who, spelling, beside });
+                return error.ModuleLoadError;
+            };
+            if (self.reporter.source_cache) |cache| cache.load(path, content) catch {};
+            try files.append(.{ .path = path, .source = content });
         }
         return imports;
     }

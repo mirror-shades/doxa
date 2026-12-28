@@ -17,16 +17,18 @@ const n is Math.double(21)
 
 - The import alias (`Math`) names the module; calls use `Alias.func(...)`.
 - The path resolves relative to the importing `.doxa` file, like any other `module ... from` import.
-- The file may hold any Zig. Its exported functions whose signatures follow
-  rule 2 below become the module's functions. Every other declaration stays
-  private to the file, so calling one reports that the module does not declare
-  it (`E6009`). Zig checks the rest of the file, and its errors are `E7015`.
-- Edits to the imported `.zig` are picked up automatically on the next build — the generated module is content-hashed (together with the toolchain, target, and optimization level) and rebuilt whenever any of those changes, so no manual cache clearing is needed.
+- The file may hold any top-level Zig, and may import other files (see
+  [Importing Zig files](#importing-zig-files)). Its exported functions whose
+  signatures follow rule 2 below become the module's functions. Every other
+  declaration stays private to the file, so calling one reports that the module
+  does not declare it (`E6009`). Zig checks the rest of the file, and its errors
+  are `E7015`.
+- Edits to the imported `.zig`, and to any file it imports in turn, are picked up automatically on the next build — the generated module is content-hashed (together with the toolchain, target, and optimization level) and rebuilt whenever any of those changes, so no manual cache clearing is needed.
 
-## Importing Zig into a block
+## Importing Zig files
 
-An inline block may `@import` a `.zig` file beside the `.doxa` file that
-declares it, and call into it:
+Both forms may `@import` other `.zig` files and call into them. An inline block
+imports a file beside the `.doxa` file that declares it:
 
 ```doxa
 enum Fail { Negative }
@@ -40,23 +42,51 @@ zig Calc {
 }
 ```
 
-- The path resolves relative to the declaring `.doxa` file; a file that is not
-  there is reported at the block (`E7001`).
+A `.zig` file loaded with `module ... from` imports a file beside itself, so
+several such files can share one:
+
+```zig
+// host.zig, loaded with `module host from "./host.zig"`
+const wire = @import("wire.zig");
+
+pub fn header(size: i64) i64 {
+    return wire.header(size);
+}
+```
+
+- The path resolves relative to the importing file: the `.doxa` file that
+  declares the block, or the `.zig` file that spells it, wherever the `.doxa`
+  file is. It may lead into a folder or out of one (`../wire.zig`), and may name
+  a `.zon` file. It cannot hold `=` or `\`.
+- A file that is not there is reported (`E7001`) at the block, or where a `.zig`
+  file spells it.
 - The imported file is plain Zig: any top-level declarations, its own state,
-  and imports of further files beside it. It is not a Doxa module and names no
-  Doxa type; the block is its Doxa surface. So an engine can keep its own Zig
+  and imports of further files, which may import each other or a `.zig` module
+  back. It names no Doxa type, not even `DoxaByte`; the block or the `.zig`
+  module is its Doxa surface. So an engine can keep its own Zig
   error sets. When the block's `DoxaError_<path>` names an enum, Zig checks, by
   name, that every error passed on is one of its variants; when it names a
   struct, any error passes (see [Error model](#error-model)).
-- Each imported file is compiled as a Zig module of the name the block spells,
-  read in place. Its content, and that of every file it imports in turn, keys
-  the block's object, so an edit to any of them rebuilds it.
+- **State is not shared between Doxa modules.** Each block and each `.zig`
+  module is an object of its own, with its own copy of every file it reaches.
+  Two that import the same `wire.zig` each have their own of its top-level
+  `var`s, while the files one of them reaches all see the same one. The same
+  goes for a `.zig` module that another imports: the importer has a copy, apart
+  from the module Doxa calls. Keep state that must be shared in one module, and
+  reach it through Doxa.
+- An `export` in a file that two of them import is defined twice, which the
+  linker refuses. `pub` is enough for an importer.
+- Each imported file is compiled as a Zig module of its own, read in place. Its
+  content, and that of every file it imports in turn, keys the object, so an
+  edit to any of them rebuilds it. A file read with `@embedFile` does not key
+  it.
 - A Zig compile error in an imported file is reported at that file's line
   (`E7015`).
 
-This is the form to use when a block needs more than functions, or when its
-Zig deserves a file of its own (`std.http` is one). A `.zig` file imported
-directly with `module ... from` stays limited to the rules below.
+A block that imports a file is the form to use when Zig that deserves a file of
+its own must name a Doxa type (`std.http` is one): a `.zig` file has no Doxa
+bindings, so only a block can name a `DoxaEnum_`, `DoxaStruct_` or
+`DoxaError_`.
 
 ## Current source-level rules
 
