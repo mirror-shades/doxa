@@ -24,11 +24,11 @@ pub fn callDoxa(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.Functio
     const symbol = if (enters) "@__doxa_enter" else try self.e.functionSymbol(callee);
     const ret = try self.e.returnType(callee);
     if (inst.result == null) {
-        try self.line("call {s} {s}({s})", .{ ret, symbol, text.items });
+        try self.line("call {s} {s}({s}) nomerge", .{ ret, symbol, text.items });
     } else if (sig.by_value) {
-        try structs.frameResult(self, inst, try self.tmp("call {s} {s}({s})", .{ ret, symbol, text.items }));
+        try structs.frameResult(self, inst, try self.tmp("call {s} {s}({s}) nomerge", .{ ret, symbol, text.items }));
     } else {
-        try self.def(inst, "call {s} {s}({s})", .{ ret, symbol, text.items });
+        try self.def(inst, "call {s} {s}({s}) nomerge", .{ ret, symbol, text.items });
     }
 }
 

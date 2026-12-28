@@ -525,7 +525,7 @@ const prelude =
     \\declare ptr @doxa_scope_alloc(ptr, i64, i64)
     \\declare void @doxa_write_cstr(ptr, i64)
     \\declare void @doxa_exit(i64) noreturn
-    \\declare void @doxa_fault(ptr, ptr, i64, i64, i64) noreturn
+    \\declare void @doxa_fault(ptr, ptr, i64, i64, i64) noreturn nomerge
     \\declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
     \\declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)
     \\declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)

@@ -84,7 +84,9 @@ function. A fault while a global's initializer runs shows that initializer as
 `<globals>`. Optimized builds keep the frames that survive inlining. On
 Windows an inlined function still shows a frame of its own, though CodeView
 often records no column there (`b.doxa:2:0`); on Linux and macOS its code is
-shown under the function it was inlined into, at its own line. The trace goes to stderr
+shown under the function it was inlined into, at its own line. Two faults, or
+two calls, that are alike are never folded into one, so each keeps its line.
+The trace goes to stderr
 and doesn't change the exit status. Under `--strip` the fault prints its line
 alone.
 

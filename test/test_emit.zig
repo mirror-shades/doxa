@@ -2122,6 +2122,61 @@ fn runFaultStatus(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, source
     return .{ .stderr = try allocator.dupe(u8, capture.stderr), .end = capture.end };
 }
 
+/// Failure paths that end alike, and calls that are alike: each of `read`'s
+/// first three reads faults on its own line, and its last two calls fault
+/// below it.
+const alikeSource =
+    \\import process from @std()
+    \\
+    \\function deep(xs :: int[], i :: int, n :: int) returns int {
+    \\    if n == 0 then return xs[i]
+    \\    return deep(xs, i, n - 1) + 1
+    \\}
+    \\
+    \\function read(xs :: int[], which :: int, i :: int) returns int {
+    \\    var n is 0
+    \\    if which == 1 then {
+    \\        n is xs[i]
+    \\    } else if which == 2 then {
+    \\        n is xs[i] * 7
+    \\    } else if which == 3 then {
+    \\        n is xs[i] - 9
+    \\        n is n * n
+    \\    } else if which == 4 then {
+    \\        @print("four\\n")
+    \\        n is deep(xs, i, 3)
+    \\    } else if which == 5 then {
+    \\        @print("five\\n")
+    \\        n is deep(xs, i, 3)
+    \\    }
+    \\    return n + 1
+    \\}
+    \\
+    \\entry function main() {
+    \\    const which is @int(process.args()[1])
+    \\    @print("{read([1, 2, 3], which, 7)}\\n")
+    \\}
+;
+
+test "fault: an optimized backtrace keeps apart the lines of faults and calls that are alike" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    // LLVM would end the alike paths in one shared call, whose address then
+    // stands for every line that reaches it. `read`'s own frame is its
+    // innermost, so inlining it into `main` leaves its name and line.
+    const lines = [_]u32{ 11, 13, 15, 19, 22 };
+    for (lines, 1..) |line, which| {
+        const argument = try std.fmt.allocPrint(allocator, "{d}", .{which});
+        defer allocator.free(argument);
+        const frame = try std.fmt.allocPrint(allocator, "  in read at probe.doxa:{d}:", .{line});
+        defer allocator.free(frame);
+        const traced = try runFault(allocator, &tmp, alikeSource, &.{ "-O2", "--", argument });
+        defer allocator.free(traced);
+        try expectContains(traced, frame);
+    }
+}
+
 test "fault: with debug info a backtrace names each Doxa frame, under --strip the line alone" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
