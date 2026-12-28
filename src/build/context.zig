@@ -75,7 +75,8 @@ pub const Build = struct {
 
         profiler.begin("dirs");
         const cwd = std.Io.Dir.cwd();
-        try createDir(io, "build cache", config.cache_dir);
+        const cache_dir = config.cache_dir.?;
+        try createDir(io, "build cache", cache_dir);
         if (std.fs.path.dirname(exe_path)) |dir| try createDir(io, "output", dir);
         profiler.end();
 
@@ -111,7 +112,7 @@ pub const Build = struct {
 
         const arena = build.paths_arena.allocator();
         build.invocation_dir = try cwd.realPathFileAlloc(io, ".", arena);
-        build.cache_dir = try std.fs.path.resolve(arena, &.{ build.invocation_dir, config.cache_dir });
+        build.cache_dir = try std.fs.path.resolve(arena, &.{ build.invocation_dir, cache_dir });
         build.shared_dir = try shared_cache.resolve(io, arena, environ_map, build.invocation_dir, build.cache_dir);
         build.zig_environ = try shared_cache.zigEnvironment(io, arena, environ_map, build.shared_dir);
         build.exe = try std.fs.path.resolve(arena, &.{ build.invocation_dir, exe_path });

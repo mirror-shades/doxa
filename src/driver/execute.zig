@@ -16,11 +16,13 @@ const exit_code_program_crashed: u8 = 1;
 // `outputs` is the build's lock on the binary, released once it has started.
 // `program_args[0]` is the source path; skip it so the process argv[0] is the
 // exe.
+// `script_path` is the source as the command line named it.
 pub fn runExecutable(
     io: std.Io,
     allocator: std.mem.Allocator,
     environ_map: *const std.process.Environ.Map,
     exe_path: []const u8,
+    script_path: []const u8,
     program_args: []const []const u8,
     outputs: *shared_file.Lock,
 ) !u8 {
@@ -37,6 +39,14 @@ pub fn runExecutable(
     if (std.process.executablePathAlloc(io, allocator)) |compiler_path| {
         defer allocator.free(compiler_path);
         env.put("DOXA_BIN", compiler_path) catch {};
+    } else |_| {}
+
+    // Where the source lies, which `std.build` resolves a build script's paths
+    // against. One inherited from an outer `doxa run` names another script's.
+    _ = env.swapRemove("DOXA_SCRIPT_DIR");
+    if (std.Io.Dir.cwd().realPathFileAlloc(io, std.fs.path.dirname(script_path) orelse ".", allocator)) |script_dir| {
+        defer allocator.free(script_dir);
+        try env.put("DOXA_SCRIPT_DIR", script_dir);
     } else |_| {}
 
     var child = try std.process.spawn(io, .{

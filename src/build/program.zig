@@ -130,7 +130,7 @@ fn emitInspectionArtifact(build: *const Build, kind: EmitKind) !void {
 
     var child = try std.process.spawn(build.io, .{
         .argv = args.items,
-        .cwd = .{ .path = build.config.cache_dir },
+        .cwd = .{ .path = build.cache_dir },
         .environ_map = build.zig_environ,
         .stdout = .inherit,
         .stderr = .inherit,
@@ -146,5 +146,5 @@ fn emitInspectionArtifact(build: *const Build, kind: EmitKind) !void {
             return;
         },
     }
-    std.debug.print("Wrote {s}/{s}\n", .{ build.config.cache_dir, out_name });
+    std.debug.print("Wrote {s}/{s}\n", .{ build.cache_dir, out_name });
 }

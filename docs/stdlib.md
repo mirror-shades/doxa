@@ -76,6 +76,18 @@ work and returns the result instead, as `process.Term | error.Err`: how the
 first failing compile ended, or the last one. A cross target with no OS is
 `InvalidInput`, `MissingOperatingSystem`.
 
+An artifact's paths (its source, its output, and its include and library
+directories) are relative to the build script's directory, not to where
+`doxa run` was called. `root()` returns that directory, for a script that does
+more than compile:
+
+```doxa
+const tested is process.execArgsIn(build.root(), "bin/tests", [])
+```
+
+A build script compiled to a program and started by itself uses the working
+directory instead.
+
 An `Executable` tunes when its arrays get memory pages of their own with
 `large_array_kib`, the compiler's `--large-array-kib` flag
 ([memory](memory.md#tuning-large-arrays)). Left unset, the compiler's default
@@ -494,7 +506,9 @@ const built is process.execOk("make all")
   the form to use for a path a program computed, such as a build script
   running what it just compiled. `execArgsEnv` and `execCaptureEnv` take two
   more arrays, `env_keys` and `env_values`, set in the child's environment on
-  top of the parent's.
+  top of the parent's. `execArgsIn(dir, program, arguments)` runs the program
+  with `dir` as its working directory, from where a relative `program` is also
+  looked for.
 - **Results.** The `exec` forms return a `Term`, how the child ended: `kind`
   (`TermKind.Exited`, `Signal`, `Stopped` or `Unknown`, as Zig reports it) and
   `code`, the exit status or signal number. `term.succeeded()` is "exited with

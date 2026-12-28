@@ -9,6 +9,7 @@
 const std = @import("std");
 const errors = @import("../utils/errors.zig");
 const builtin = @import("builtin");
+const project_cache = @import("../build/project_cache.zig");
 const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
 const complexity = @import("complexity.zig");
@@ -296,34 +297,44 @@ pub fn writeJson(w: *std.Io.Writer, json: Json) !void {
 
 // ── The command ──
 
-/// `doxa report <binary> [--json] [--cache-dir=<dir>]`. A path, or a filename
-/// with an extension, names a `doxa compile` output; a bare stem a `doxa run`
-/// build, in the cache.
-pub fn command(io: std.Io, alloc: std.mem.Allocator, args: []const []const u8, default_cache: []const u8) u8 {
+/// `doxa report <binary | file.doxa> [--json] [--cache-dir=<dir>]`. A source
+/// file names its `doxa run` build. Any other path, or filename with an
+/// extension, names a `doxa compile` output, and a bare stem a `doxa run`
+/// build in the cache of the project the working directory is in.
+pub fn command(io: std.Io, alloc: std.mem.Allocator, environ: *const std.process.Environ.Map, args: []const []const u8) u8 {
     var target: ?[]const u8 = null;
     var json = false;
-    var cache_dir = default_cache;
+    var cache_option: ?[]const u8 = null;
     for (args) |arg| {
         if (std.mem.eql(u8, arg, "--json")) {
             json = true;
         } else if (std.mem.startsWith(u8, arg, "--cache-dir=")) {
-            cache_dir = arg["--cache-dir=".len..];
-            if (cache_dir.len == 0) {
+            cache_option = arg["--cache-dir=".len..];
+            if (cache_option.?.len == 0) {
                 std.debug.print("Error: --cache-dir= requires a value\n", .{});
                 return constants.EXIT_CODE_USAGE;
             }
         } else if (target == null and !std.mem.startsWith(u8, arg, "-")) {
             target = arg;
         } else {
-            std.debug.print("Error: unexpected argument '{s}' (usage: doxa report <binary> [--json] [--cache-dir=<dir>])\n", .{arg});
+            std.debug.print("Error: unexpected argument '{s}' (usage: doxa report <binary | file.doxa> [--json] [--cache-dir=<dir>])\n", .{arg});
             return constants.EXIT_CODE_USAGE;
         }
     }
     const given = target orelse {
-        std.debug.print("Error: doxa report needs the instrumented binary (usage: doxa report <binary> [--json] [--cache-dir=<dir>])\n", .{});
+        std.debug.print("Error: doxa report needs the instrumented binary (usage: doxa report <binary | file.doxa> [--json] [--cache-dir=<dir>])\n", .{});
         return constants.EXIT_CODE_USAGE;
     };
-    const stem = stemOf(alloc, given, cache_dir) catch return oom();
+    const is_source = std.mem.endsWith(u8, given, constants.DOXA_EXTENSION);
+    const cache_dir = cache_option orelse dir: {
+        const source_dir = if (is_source) std.fs.path.dirname(given) orelse "." else ".";
+        const cache = project_cache.locate(io, alloc, environ, source_dir) catch |err| {
+            std.debug.print("Error: cannot find the build cache for {s}: {s}\n", .{ given, errors.describeSystemError(err) orelse @errorName(err) });
+            return 1;
+        };
+        break :dir cache.path;
+    };
+    const stem = stemOf(alloc, if (is_source) std.fs.path.stem(given) else given, cache_dir) catch return oom();
 
     const map_path = std.mem.concat(alloc, u8, &.{ stem, ".profmap" }) catch return oom();
     const data_path = std.mem.concat(alloc, u8, &.{ stem, ".profdata" }) catch return oom();

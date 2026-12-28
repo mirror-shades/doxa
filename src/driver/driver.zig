@@ -20,6 +20,7 @@ const source = @import("source.zig");
 const diagnostics = @import("diagnostics.zig");
 const errors = @import("../utils/errors.zig");
 const Pipeline = @import("pipeline.zig").Pipeline;
+const project_cache = @import("../build/project_cache.zig");
 
 pub fn run(init: std.process.Init) !void {
     platform.enableUtf8Console();
@@ -34,7 +35,7 @@ pub fn run(init: std.process.Init) !void {
     switch (command) {
         .version => try std.Io.File.stdout().writeStreamingAll(init.io, @import("build_options").version ++ "\n"),
         .init => |name| std.process.exit(runInit(init.io, name)),
-        .report => |args| std.process.exit(report.command(init.io, init.arena.allocator(), args, constants.DEFAULT_CACHE_DIR)),
+        .report => |args| std.process.exit(report.command(init.io, init.arena.allocator(), init.environ_map, args)),
         .lsp_stdio => |opts| std.process.exit(try lsp_server.run(init.io, init.gpa, .{
             .reporter_options = opts.reporter_options,
             .trace_io = opts.trace_io,
@@ -43,7 +44,10 @@ pub fn run(init: std.process.Init) !void {
             .reporter_options = opts.reporter_options,
             .script_path = opts.script_path,
         }),
-        .build => |*b| try build(init, &b.options),
+        .build => |*b| {
+            try findBuildScript(init, &b.options);
+            try build(init, &b.options);
+        },
     }
 }
 
@@ -58,7 +62,21 @@ fn runInit(io: std.Io, project_name: ?[]const u8) u8 {
     };
 }
 
-fn build(init: std.process.Init, options: *const Options) !void {
+/// `doxa run build.doxa` works from anywhere in a project: without one in the
+/// working directory it means the nearest above, named by the way up to it.
+fn findBuildScript(init: std.process.Init, options: *Options) !void {
+    const given = options.script_path orelse return;
+    if (options.build.mode != .run or !std.mem.eql(u8, given, constants.BUILD_SCRIPT)) return;
+    const arena = init.arena.allocator();
+    if (std.Io.Dir.cwd().access(init.io, given, .{})) |_| return else |err| if (err != error.FileNotFound) return;
+    const cwd = std.Io.Dir.cwd().realPathFileAlloc(init.io, ".", arena) catch return;
+    const found = project_cache.nearestBuildScript(init.io, arena, cwd) orelse return;
+    const up = try std.fs.path.relative(arena, cwd, null, cwd, found);
+    options.script_path = try std.fs.path.join(init.gpa, &.{ up, constants.BUILD_SCRIPT });
+    init.gpa.free(given);
+}
+
+fn build(init: std.process.Init, options: *Options) !void {
     // `--profile` counts every byte the compiler draws from here on. Without
     // it no counter exists, so an ordinary compile pays nothing.
     var counter = CountingAllocator.init(init.gpa);
@@ -85,6 +103,14 @@ fn build(init: std.process.Init, options: *const Options) !void {
     defer memory_manager.getAnalysisAllocator().free(text);
     try source_cache.load(script_path, text);
     source.ensureDoxa(script_path, try reporter.ensureFileUri(init.io, script_path), &reporter);
+
+    if (options.build.cache_dir == null) {
+        const arena = init.arena.allocator();
+        const cache = try project_cache.locate(init.io, arena, init.environ_map, std.fs.path.dirname(script_path) orelse ".");
+        // The build reports a directory it cannot create.
+        cache.open(init.io, arena) catch {};
+        options.build.cache_dir = try init.gpa.dupe(u8, cache.path);
+    }
 
     var pipeline = Pipeline{
         .io = init.io,

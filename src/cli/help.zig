@@ -10,15 +10,16 @@ const text =
     \\  doxa --version                  # Print the compiler version
     \\  doxa init [project-name]        # Scaffold a new Doxa project
     \\  doxa run [build options] <file.doxa> [-- <program arguments>]
+    \\                                  # build.doxa is also looked for in the directories above
     \\  doxa compile [build options] [compile options] <file.doxa> -o <output>
-    \\  doxa report <binary> [--json] [--cache-dir=<dir>]
+    \\  doxa report <binary | file.doxa> [--json] [--cache-dir=<dir>]
     \\                                  # Show what --instrument / --emit-* found
     \\  doxa --lsp [--lsp-debug-io]     # Start the language server; optionally trace raw I/O
     \\  doxa --lsp-debug <file.doxa>    # Run the in-process LSP debug harness
     \\  doxa --help, -h                 # Show this help message
     \\
     \\Build options (run and compile):
-    \\  --cache-dir=<dir>                 # Build cache directory (default: .doxa-cache)
+    \\  --cache-dir=<dir>                 # Build cache directory (default: the project's, in the user's cache)
     \\  --opt-mode=<debug|safe|fast|small># Zig release mode for the runtime and link step
     \\  -O0..-O3 | --opt=0..3             # clang -O level for the program (-O2 == zig cc -O2)
     \\  --strip                           # Omit debug info (on by default: debugger, profiler, backtraces)

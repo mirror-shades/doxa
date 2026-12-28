@@ -96,6 +96,71 @@ test "build script: an artifact's large_array_kib reaches the compiler" {
     try testing.expect(std.mem.indexOf(u8, capture.stderr, "invalid --large-array-kib (expected 1 to 1048576): 0") != null);
 }
 
+test "build script: paths are relative to the script, wherever it is run from" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const doxa: harness.Doxa = try .init(gpa, io);
+    defer doxa.deinit(gpa);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const top = buf[0..try tmp.dir.realPath(io, &buf)];
+    try tmp.dir.createDirPath(io, "project/src");
+    try tmp.dir.createDirPath(io, "project/shared");
+    try tmp.dir.createDirPath(io, "elsewhere");
+    try tmp.dir.writeFile(io, .{ .sub_path = "project/shared/lib.doxa", .data = "public const word is \"built\"\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "project/src/app.doxa", .data =
+        \\import word from "inc0//lib.doxa"
+        \\
+        \\@print("{word}\n")
+        \\
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "project/build.doxa", .data =
+        \\import build, process from @std()
+        \\
+        \\entry function main() {
+        \\    var app is build.Executable.new("app", "src/app.doxa", "bin/app")
+        \\    app.include("shared")
+        \\    var c is build.Context.host()
+        \\    c.addArtifact(app)
+        \\    build.execute(c)
+        \\    @print("root: {build.root()}\n")
+        \\    @print("ran: {process.execArgsIn(build.root(), "bin/app", [])}\n")
+        \\}
+        \\
+    });
+    const project = try std.fs.path.join(gpa, &.{ top, "project" });
+    defer gpa.free(project);
+    const elsewhere = try std.fs.path.join(gpa, &.{ top, "elsewhere" });
+    defer gpa.free(elsewhere);
+    const absolute = try std.fs.path.join(gpa, &.{ project, "build.doxa" });
+    defer gpa.free(absolute);
+    const root_line = try std.fmt.allocPrint(gpa, "root: {s}\n", .{project});
+    defer gpa.free(root_line);
+
+    // Named from the parent, through "..", by its full path, and by a bare name.
+    for ([_]struct { cwd: []const u8, script: []const u8 }{
+        .{ .cwd = top, .script = "project/build.doxa" },
+        .{ .cwd = elsewhere, .script = "../project/build.doxa" },
+        .{ .cwd = elsewhere, .script = absolute },
+        .{ .cwd = project, .script = "build.doxa" },
+    }) |case| {
+        try tmp.dir.deleteTree(io, "project/bin");
+        const capture = try doxa.run(gpa, io, .{ .args = &.{ "run", case.script }, .cwd = case.cwd });
+        defer capture.deinit(gpa);
+        errdefer std.debug.print("{s} from {s}\nstdout:\n{s}\nstderr:\n{s}\n", .{ case.script, case.cwd, capture.stdout, capture.stderr });
+        try testing.expect(capture.succeeded());
+        try testing.expect(std.mem.indexOf(u8, capture.stdout, root_line) != null);
+        try testing.expect(std.mem.indexOf(u8, capture.stdout, "built") != null);
+        try testing.expect(std.mem.indexOf(u8, capture.stdout, "ran: { kind: .Exited, code: 0 }") != null);
+        try tmp.dir.access(io, "project/bin/app" ++ comptime builtin.target.exeFileExt(), .{});
+        // The build left nothing where it was called from.
+        for ([_][]const u8{ "bin", "elsewhere/bin" }) |stray| {
+            try testing.expectError(error.FileNotFound, tmp.dir.access(io, stray, .{}));
+        }
+    }
+}
+
 test "build script: a build that cannot start says why, and a failed one is the last" {
     const gpa = testing.allocator;
     const io = testing.io;
