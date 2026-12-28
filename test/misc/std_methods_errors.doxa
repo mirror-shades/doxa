@@ -25,6 +25,18 @@ entry function main() {
     @print("slice outside: {methods.sliceInt(ints, 0, 5)} {methods.sliceInt(ints, 5, 0)} {methods.sliceInt(ints, -1, 1)} {methods.sliceString(text, 0, -1)}\n")
     @print("slice of any length: {methods.sliceInt(ints, 1, math.maxInt())} {methods.sliceString(text, 4, math.maxInt())}\n")
     @print("slice within: {methods.sliceInt(ints, 1, 3)} [{methods.sliceString(text, 4, 0)}]\n")
+
+    floats is [1.5]
+    bytes is [0x01]
+    tetras is [true]
+    strings is ["a"]
+    @print("push another type: {methods.push(^floats, 1)} {methods.push(^bytes, 1)} {methods.push(^tetras, "x")}\n")
+    @print("insert outside: {methods.insert(^floats, 2, 2.5)} {methods.insert(^bytes, -1, 0x02)} {methods.insert(^tetras, 2, false)} {methods.insert(^strings, 2, "b")}\n")
+    @print("insert another type: {methods.insert(^floats, 0, "x")} {methods.insert(^bytes, 0, 1.5)} {methods.insert(^tetras, 0, 1)} {methods.insert(^strings, 0, 1)}\n")
+    @print("slice outside: {methods.sliceFloat(floats, 0, 2)} {methods.sliceByte(bytes, 2, 0)} {methods.sliceTetra(tetras, -1, 1)} {methods.sliceStringArray(strings, 0, -1)}\n")
+    @print("slice of any length: {methods.sliceFloat(floats, 1, math.maxInt())} {methods.sliceByte(bytes, 1, math.maxInt())} {methods.sliceTetra(tetras, 1, math.maxInt())} {methods.sliceStringArray(strings, 1, math.maxInt())}\n")
+    @print("find another type: {methods.find(text, 1)} {methods.find(ints, "a")} {methods.find(floats, "a")} {methods.find(bytes, "a")} {methods.find(tetras, "a")} {methods.find(strings, 1)}\n")
+    @print("kept: {floats} {bytes} {tetras} {strings}\n")
     @print("kept: {text} {ints}\n")
     @print("taken: {methods.popString(^text)} {methods.removeInt(^ints, 0)} {text} {ints}\n")
 }

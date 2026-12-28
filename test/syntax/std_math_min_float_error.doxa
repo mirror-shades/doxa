@@ -1,0 +1,3 @@
+import math from @std()
+const x is @float("1.5")
+@print("{math.min(1, x)}")

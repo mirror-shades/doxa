@@ -1,0 +1,6 @@
+# NaN is its own floor, and has no `int`.
+import math from @std()
+
+entry function main() {
+    @print("{@int(math.floor(@float("nan")))}\n")
+}

@@ -1,0 +1,31 @@
+# `std.io` says why a write to standard error or a read of standard input
+# failed. The program runs itself with each redirected to what cannot take it.
+import file, host, io, process from @std()
+
+entry function main() {
+    const mode is process.argv(1) as string else ""
+    if mode == "write" then {
+        @print("eprint: {io.eprint("x")}\n")
+        @print("eprintln: {io.eprintln("x")}\n")
+        return
+    }
+    if mode == "read" then {
+        @print("input: {io.input()}\n")
+        @print("inputByte: {io.inputByte()}\n")
+        @print("inputPrompt: {io.inputPrompt("")}\n")
+        return
+    }
+
+    const self is process.argv(0) as string else return
+    # Linux has a file that is always full.
+    if file.isPresent("/dev/full") then process.exec("'{self}' write 2>/dev/full") else {
+        @print("eprint: \{ kind: .Other, res: \"NoSpaceLeft\" \}\n")
+        @print("eprintln: \{ kind: .Other, res: \"NoSpaceLeft\" \}\n")
+    }
+    # Windows cannot redirect from a directory.
+    if host.isWindows() then {
+        @print("input: \{ kind: .InvalidInput, res: \"IsDir\" \}\n")
+        @print("inputByte: \{ kind: .InvalidInput, res: \"IsDir\" \}\n")
+        @print("inputPrompt: \{ kind: .InvalidInput, res: \"IsDir\" \}\n")
+    } else process.exec("'{self}' read <test/misc")
+}

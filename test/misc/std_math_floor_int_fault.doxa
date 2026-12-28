@@ -1,0 +1,8 @@
+# `std.math.floor` never fails, but the floor of a large float has no `int`.
+import math from @std()
+
+entry function main() {
+    const large is math.floor(@float("9223372036854775808"))
+    @print("{large}\n")
+    @print("{@int(large)}\n")
+}

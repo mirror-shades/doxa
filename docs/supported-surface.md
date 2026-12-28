@@ -77,6 +77,13 @@ for declarations.
 | Supported with a limitation | [`std.http`](stdlib.md#http) supports server-side WebSockets. WebSocket clients are deferred. |
 | Experimental | [`std.tui`](stdlib.md#tui) provides headless sessions under pipes. If either stdin or stdout is a terminal, `tui.enter()` fails with `Kind.Unsupported`. |
 
+The public declarations of every supported module are frozen as of 2026-12-28:
+names, parameters, result types, public struct fields and enum variants, as the
+[generated API](stdlib-api.md) lists them. That includes `error.Kind` and the
+client half of `std.http`. `std.tui` is not frozen. During the beta a frozen
+declaration changes only to fix a defect that cannot be fixed behind it, and the
+release notes say so.
+
 ## Language server preview
 
 Start `doxa --lsp` over standard input and output. The server

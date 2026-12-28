@@ -1,5 +1,6 @@
 # What no child can be given is refused before one starts: an environment that
-# does not pair up, a name that cannot be set, text with a NUL byte in it.
+# does not pair up, a name that cannot be set, text with a NUL byte in it. A
+# program that is not there is no child either.
 import process from @std()
 
 entry function main() {
@@ -11,4 +12,9 @@ entry function main() {
     @print("NUL in an argument: {process.execArgs("tool", ["a\u{0}b"])}\n")
     @print("NUL in a program: {process.execCaptureArgs("tool\u{0}", [])}\n")
     @print("NUL in a command: {process.exec("exit 0\u{0}")} {process.execCapture("\u{0}")} {process.execOk("exit 0\u{0}")}\n")
+    @print("NUL with a directory: {process.execArgsIn("a\u{0}b", "tool", [])} {process.execArgsIn(".", "tool", ["a\u{0}b"])}\n")
+    @print("no directory: {process.execArgsIn("no-such-directory", "tool", [])}\n")
+    @print("no program: {process.execCaptureArgs("./no-such-program", [])} {process.execArgsEnv("./no-such-program", [], ["A"], ["1"])}\n")
+    @print("no program: {process.execCaptureEnv("./no-such-program", [], ["A"], ["1"])} {process.execArgsIn(".", "./no-such-program", [])}\n")
+    @print("no argument: {process.argv(-1)} {process.argv(process.argc())}\n")
 }

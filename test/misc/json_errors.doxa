@@ -21,6 +21,33 @@ entry function main() {
     json.writeInt(1)
     @print("next document: {json.finish()}\n")
 
+    # Each write where the grammar has no place for it. `finish` starts afresh.
+    @print("nothing to end: {json.end()}\n")
+    json.finish()
+    @print("a key alone: {json.writeKey("k")}\n")
+    json.finish()
+    json.writeNull()
+    @print("a second value: {json.writeInt(2)}\n")
+    json.finish()
+    json.beginObject()
+    @print("no key: {json.writeText("v")}\n")
+    @print("refused already: {json.beginObject()} {json.beginArray()} {json.end()}\n")
+    @print("refused already: {json.writeInt(1)} {json.writeFloat(1.5)} {json.writeBoolean(true)} {json.writeNull()}\n")
+    json.finish()
+    json.beginObject()
+    json.writeKey("k")
+    @print("a key after a key: {json.writeKey("l")}\n")
+    json.finish()
+    json.beginObject()
+    json.writeKey("k")
+    @print("a key with no value: {json.end()}\n")
+    json.finish()
+    json.beginObject()
+    @print("a key that is not UTF-8: {json.writeKey(@pack(invalid))}\n")
+    json.finish()
+    @print("no such number: {json.writeFloat(@float("nan"))} {json.finish()}\n")
+    @print("no such boolean: {json.writeBoolean(neither)} {json.finish()}\n")
+
     # Not a refusal: JSON writes 5.0 as 5, which still reads as a float.
     json.writeFloat(5.0)
     const written is json.finish() as string else return

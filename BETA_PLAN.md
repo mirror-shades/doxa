@@ -501,8 +501,10 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
         ([run 51679942768](https://github.com/mirror-shades/doxa/actions/runs/51679942768))
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
       the new cutoff.
-- [ ] Freeze public stdlib signatures per module, after the error migration.
+- [x] Freeze public stdlib signatures per module, after the error migration.
       Reviewed 2026-12-26. `std.tui` is experimental and stays outside the freeze.
+      Frozen 2026-12-28, as [beta support](docs/supported-surface.md) says. A
+      change to one shows in `docs/stdlib-api.md`, which `zig build test` checks.
   - [x] make the changes the review called for:
     - `http.respond` takes headers as `string[]`. As one text, a line ending in
       untrusted text could add headers to the answer.
@@ -519,14 +521,25 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
       Removed `build.compile`, `build.compileHost`, `file.renameDir`,
       `http.wsWrite`, `http.wsBuffered`, and the `CloseReason` and `Limit`
       variants of the deferred WebSocket client.
-  - [ ] pass CI on all five targets with these changes
+  - [x] pass CI on all five targets with these changes, at `8745c6a5`
+        ([run 52147293937](https://github.com/mirror-shades/doxa/actions/runs/52147293937))
+  - [x] review `std.math`'s `min`, `max`, `fmin`, `fmax` and `floor`, added after
+        the review. No change needed. They passed CI on all five targets at
+        `4188fa8e`
+        ([run 52367369138](https://github.com/mirror-shades/doxa/actions/runs/52367369138)).
 - [x] Add an automated check that every public stdlib function is documented;
       fill gaps. `zig build test` now fails on any public declaration without a
       comment above it, and names it (`catalog.undocumented`, run by
       `scripts/gen_stdlib_docs.zig --check`). 152 of 267 had none.
-- [ ] Enforce guarantees: no hidden mutable result state; failures returned
+- [x] Enforce guarantees: no hidden mutable result state; failures returned
       as `error.Err`, with a stable `kind` and the native name in `res`, or as
-      `error.Method`; add failure-path tests per module.
+      `error.Method`; add failure-path tests per module. `zig build test` refuses a
+      last-error slot by name (`check std`). Completed 2026-12-28 with the
+      functions no case had seen fail: `std.methods` on every element type, each
+      `std.json` write, `std.http` on an unknown handle and with each verb,
+      `std.process` with a missing program or directory, and `std.io` on standard
+      error and unreadable input. `host.cpu`'s failure still cannot be provoked.
+      No `std.math` function fails; `@int` of a floor with no `int` faults.
 - [x] Implement the TUI decision: `std.tui` remains experimental/headless-only;
       terminal entry returns `error.Err` with `Kind.Unsupported`; test headless and
       unsupported-terminal paths; keep docs/README consistent with no terminal

@@ -144,6 +144,10 @@ entry function main() {
     @print("not a header: {sending("no colon")}\n")
     @print("method: {http.Response.send("BREW", "http://127.0.0.1/", http.Request.new())}\n")
 
+    const plain is http.Request.new()
+    @print("each verb: {http.put("nowhere", plain)} {http.delete("nowhere", plain)} {http.head("nowhere", plain)}\n")
+    @print("each verb: {http.getText("nowhere")} {http.download("nowhere", plain)}\n")
+
     @print("hangs up: {getting("")}\n")
     @print("not HTTP: {getting("what?\r\n\r\n")}\n")
     @print("cut short: {getting("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab")}\n")
@@ -170,6 +174,10 @@ entry function main() {
     @print("listen: {http.listen(70000)}\n")
     @print("limit: {http.setLimit(http.Limit.BodyBytes, -1)}\n")
     @print("handle: {http.close(-1)}\n")
+    @print("no listener: {http.localPort(-1)} {http.accept(-1)} {http.poll(-1, 0)}\n")
+    @print("no connection: {http.readRequest(-1)} {http.upgradeWebSocket(-1)} {http.wsRead(-1)}\n")
+    @print("no connection: {http.wsText(-1, "")} {http.wsBinary(-1, "")} {http.wsPing(-1, "")} {http.wsPong(-1, "")} {http.wsClose(-1)}\n")
+    @print("no connection: {http.respond(-1, 200, [], "")} {http.wsAccept(-1)} {http.isWebSocket(-1)} {http.keepAlive(-1)} {http.wsPending(-1)}\n")
     @print("a line ending in an answer's header: {http.respond(-1, 200, ["X-Lang: en\r\nSet-Cookie: a=1"], "")}\n")
     @print("status: {http.respond(-1, 99, [], "")}\n")
 
