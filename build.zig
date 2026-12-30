@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const manifest = @import("build.zig.zon");
+const guides = @import("src/cli/guides.zig");
 
 const Platform = struct {
     name: []const u8,
@@ -45,6 +46,7 @@ fn installDoxa(
     const prune = Prune.create(b, "std", b.getInstallPath(prefix, "lib/std"));
     prune.step.dependOn(&lib.step);
     step.dependOn(&prune.step);
+    installGuides(b, step, prefix);
     const runtime = b.addInstallDirectory(.{
         .source_dir = b.path("src/runtime"),
         .install_dir = prefix,
@@ -62,6 +64,17 @@ fn installDoxa(
         unpack.addFileArg(platform.zigArchive(b));
         unpack.addArg(b.getInstallPath(prefix, "lib"));
         step.dependOn(&unpack.step);
+    }
+}
+
+/// Installs the pages `doxa docs` shows: `docs/index.md`, and those it lists.
+fn installGuides(b: *std.Build, step: *std.Build.Step, prefix: std.Build.InstallDir) void {
+    const index = b.build_root.handle.readFileAlloc(b.graph.io, "docs/index.md", b.allocator, .limited(1 << 20)) catch |err|
+        std.debug.panic("cannot read docs/index.md: {s}", .{@errorName(err)});
+    step.dependOn(&b.addInstallFileWithDir(b.path("docs/index.md"), prefix, "lib/docs/index.md").step);
+    for (guides.parse(b.allocator, index) catch @panic("OOM")) |guide| {
+        const page = b.addInstallFileWithDir(b.path(b.fmt("docs/{s}", .{guide.path})), prefix, b.fmt("lib/docs/{s}", .{guide.path}));
+        step.dependOn(&page.step);
     }
 }
 

@@ -31,6 +31,7 @@ pub const Command = union(enum) {
     version,
     init: ?[]const u8,
     report: []const []const u8,
+    docs: []const []const u8,
     lsp_stdio: LspOptions,
     lsp_harness: LspHarnessOptions,
     build: BuildCommand,
@@ -66,6 +67,10 @@ pub fn parse(init: std.process.Init) !Command {
 
     if (std.mem.eql(u8, verb, "report")) {
         return .{ .report = args[2..] };
+    }
+
+    if (std.mem.eql(u8, verb, "docs")) {
+        return .{ .docs = args[2..] };
     }
 
     if (std.mem.eql(u8, verb, "--lsp")) {
