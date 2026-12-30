@@ -60,10 +60,15 @@ test "docs: every Doxa snippet does what its page says" {
     var work: Work = .{ .gpa = gpa, .io = io, .doxa = doxa, .snippets = snippets.items, .results = try arena.alloc(Allocating, snippets.items.len) };
     for (work.results) |*result| result.* = .init(gpa);
     defer for (work.results) |*result| result.deinit();
+    // Claimed here, one at a time: on macOS, creating a lock file that another
+    // thread is creating can fail with `FileNotFound`.
+    var slots: std.ArrayList(harness.Slot) = .empty;
+    defer for (slots.items) |slot| slot.release(gpa, io);
+    for (0..@min(4, try std.Thread.getCpuCount())) |_| try slots.append(arena, try .claim(gpa, io, "docs"));
     {
         var group: Io.Group = .init;
         defer group.cancel(io);
-        for (0..@min(4, try std.Thread.getCpuCount())) |_| try group.concurrent(io, Work.run, .{&work});
+        for (slots.items) |slot| try group.concurrent(io, Work.run, .{ &work, slot.path });
         try group.await(io);
     }
     for (work.results) |*result| try problems.writer.writeAll(result.written());
@@ -221,14 +226,12 @@ const Work = struct {
     results: []Allocating,
     next: std.atomic.Value(usize) = .init(0),
 
-    fn run(work: *Work) void {
-        const slot = harness.Slot.claim(work.gpa, work.io, "docs") catch |err| std.debug.panic("no workspace: {t}", .{err});
-        defer slot.release(work.gpa, work.io);
+    fn run(work: *Work, workspace: []const u8) void {
         while (true) {
             const index = work.next.fetchAdd(1, .monotonic);
             if (index >= work.snippets.len) return;
             const w = &work.results[index].writer;
-            work.check(slot.path, work.snippets[index], w) catch |err| w.print("{s}:{d}: {t}\n", .{ work.snippets[index].page, work.snippets[index].line, err }) catch {};
+            work.check(workspace, work.snippets[index], w) catch |err| w.print("{s}:{d}: {t}\n", .{ work.snippets[index].page, work.snippets[index].line, err }) catch {};
         }
     }
 
