@@ -2522,7 +2522,7 @@ const shared_cases = [_]Case{
         .expect_code = 1,
         .expect_stderr = "exit hook\nOut of memory\n",
     },
-    // `std.tui` sessions under a pipe (`plan/terminal.md`, Phase 3): headless,
+    // `std.tui` sessions under a pipe: headless,
     // a session reads a case's input as typed keys and writes its stream to
     // stdout, which the first line pins, up to `leave`.
     .{
@@ -4062,7 +4062,7 @@ const rejected_cases = [_]Case{
         .expect_error = "E1002",
         .expect_stderr = "struct_duplicate_method_error.doxa:10:19: struct 'Pair' already has a member named 'sum'",
         // TODO(declaration poison): a call through the duplicate member is
-        // also checked against it (plan/front-end-invariants.md Step 4).
+        // also checked against it.
         .expect_errors = 2,
     },
     .{
@@ -4072,7 +4072,7 @@ const rejected_cases = [_]Case{
         .expect_error = "E1002",
         .expect_stderr = "struct_duplicate_field_error.doxa:4:12: struct 'Point' already has a member named 'x'",
         // TODO(declaration poison): a literal of the struct is also checked
-        // against the duplicate (plan/front-end-invariants.md Step 4).
+        // against the duplicate.
         .expect_errors = 2,
     },
     .{
@@ -4683,6 +4683,69 @@ const rejected_cases = [_]Case{
         .mode = .reject,
         .expect_error = "E1038",
         .expect_stderr = "an `if` used as a value requires an `else` branch",
+    },
+    .{
+        .name = "an if with a nothing branch may be nothing",
+        .path = "./test/syntax/if_nothing_branch.doxa",
+        .mode = .peek,
+        .expected_peek = &[_]peek_result{
+            .{ .type = "int | >nothing", .value = "nothing" },
+            .{ .type = ">int | nothing", .value = "3" },
+            .{ .type = "int | >nothing", .value = "nothing" },
+            .{ .type = "int | >nothing", .value = "nothing" },
+            .{ .type = ">int | string | nothing", .value = "1" },
+            .{ .type = "int | >nothing", .value = "nothing" },
+            .{ .type = "int", .value = "4" },
+            .{ .type = "int", .value = "2" },
+        },
+    },
+    .{
+        .name = "a block that lifts nothing is no value beside a union",
+        .path = "./test/syntax/if_block_without_lift_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_stderr = "if_block_without_lift_error.doxa:5:14: a `nothing` value cannot be used as (int | string)",
+    },
+    .{
+        .name = "an if that may be nothing does not fit an int",
+        .path = "./test/syntax/if_nothing_into_int_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1003",
+        .expect_stderr = "if_nothing_into_int_error.doxa:4:5: int | nothing is not assignable to type int",
+    },
+    .{
+        .name = "a match arm that leaves adds nothing to the match's type",
+        .path = "./test/syntax/match_leaving_arm.doxa",
+        .expected_print = &.{
+            .{ .value = "1 2" },
+            .{ .value = "four" },
+            .{ .value = "1 2" },
+            .{ .value = "1 3 6 7 2" },
+            .{ .value = "6" },
+            .{ .value = "1 nothing 2" },
+            .{ .value = "1" },
+            .{ .value = "5" },
+            .{ .value = "2" },
+        },
+    },
+    .{
+        .name = "a do's step may be a block",
+        .path = "./test/syntax/do_step_block.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "0" },
+            .{ .value = "2" },
+            .{ .value = "3" },
+            .{ .value = "after 4" },
+            .{ .value = "once" },
+            .{ .value = "own block" },
+        },
+    },
+    .{
+        .name = "a paradoxical operator is not a token",
+        .path = "./test/syntax/paradoxical_not_error.doxa",
+        .mode = .reject,
+        .expect_error = "E2001",
+        .expect_stderr = "paradoxical_not_error.doxa:1:12: unexpected character",
     },
     .{
         .name = "negating a string is an error",

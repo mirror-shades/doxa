@@ -19,6 +19,7 @@ const access = @import("access.zig");
 const SemanticError = infer_type.SemanticError;
 const calls = @import("calls.zig");
 const patterns = @import("../patterns.zig");
+const returns = @import("../returns.zig");
 
 pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo, discarded: bool) SemanticError!void {
     const if_expr = expr.data.If;
@@ -78,7 +79,14 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
         const then_is_peek = if_expr.then_branch.?.data == .Peek;
         const else_is_peek = else_branch.data == .Peek;
 
-        if ((then_is_peek and else_type.base == .Nothing) or (else_is_peek and then_type.base == .Nothing)) {
+        if (!discarded and then_type.base != .Error and else_type.base != .Error and
+            ((then_type.base == .Nothing and givesNothing(if_expr.then_branch.?)) or
+                (else_type.base == .Nothing and givesNothing(else_branch))))
+        {
+            // One branch's value is `nothing`, so it is one of the `if`'s.
+            var members = [_]*ast.TypeInfo{ then_type, else_type };
+            type_info.* = (try unions.createUnionType(self, members[0..])).*;
+        } else if ((then_is_peek and else_type.base == .Nothing) or (else_is_peek and then_type.base == .Nothing)) {
             type_info.* = if (then_is_peek) then_type.* else else_type.*;
         } else if (then_is_peek and else_is_peek) {
             type_info.* = then_type.*;
@@ -98,6 +106,29 @@ pub fn ifExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo
     } else {
         type_info.* = then_type.*;
     }
+}
+
+/// Whether `branch`, typed `nothing`, has `nothing` for its value. One that
+/// leaves instead (`return`, `break`, `@panic`) has none, and neither does a
+/// block that lifts none or a statement such as an assignment.
+fn givesNothing(branch: *const ast.Expr) bool {
+    return switch (branch.data) {
+        .ReturnExpr, .Unreachable, .Break, .Loop, .Assert => false,
+        .Assignment, .FieldAssignment, .IndexAssign, .CompoundAssign => false,
+        .InternalCall => |call| call.method.type != .PANIC and call.method.type != .EXIT,
+        .Grouping => |inner| if (inner) |e| givesNothing(e) else false,
+        .Block => |block| if (block.value) |value| givesNothing(value) else false,
+        .If => |inner| (if (inner.then_branch) |b| givesNothing(b) else false) or
+            (if (inner.else_branch) |b| givesNothing(b) else false),
+        .Cast => |narrowing| if (narrowing.then_branch) |b|
+            givesNothing(b) or (if (narrowing.else_branch) |e| givesNothing(e) else false)
+        else
+            true,
+        .Match => |match_expr| for (match_expr.cases) |case| {
+            if (givesNothing(case.body)) break true;
+        } else false,
+        else => true,
+    };
 }
 
 pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeInfo, discarded: bool) SemanticError!void {
@@ -124,6 +155,9 @@ pub fn matchExpr(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.TypeI
 
         for (match_expr.cases) |*case| {
             const case_type = try self.inferMatchCaseTypeWithNarrow(case.*, subject_type, match_expr.value, discarded);
+            // An arm that leaves (`return`, `break`, `@panic`) has no value to
+            // be one of the match's.
+            if (!discarded and case_type.base != .Error and try returns.neverGivesValue(self, case.body)) continue;
             try union_types.append(case_type);
         }
         if (!discarded) try patterns.checkUnionMatchExhaustive(self, match_expr, subject_type, expr.base.location());

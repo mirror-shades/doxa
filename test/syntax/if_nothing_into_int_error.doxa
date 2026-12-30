@@ -1,0 +1,6 @@
+# An `if` that may be `nothing` does not fit an `int`.
+entry function main() {
+    const n is @length("ab")
+    var x :: int is if n == 1 then nothing else 1
+    x?
+}

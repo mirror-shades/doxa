@@ -1,0 +1,49 @@
+# A `match` arm that leaves (`return`, `break`, `continue`, `@panic`) adds
+# nothing to the match's type. One whose value is `nothing` does.
+function early(n :: int) returns int {
+    var x is match n { 4 then return 1, else 2 }
+    return x
+}
+
+function block(n :: int) returns int {
+    var x is match n {
+        4 then {
+            @print("four\n")
+            return 1
+        },
+        else 2
+    }
+    return x
+}
+
+function nested(n :: int, c :: tetra) returns int {
+    var x is match n {
+        4 then if c then return 1 else return 3,
+        5 then match c { true then return 6, else return 7 },
+        else 2
+    }
+    return x
+}
+
+function checked(n :: int) returns int {
+    return match n { 4 then @panic("four"), else n + 1 }
+}
+
+function sometimes(n :: int, c :: tetra) returns int | nothing {
+    return match n { 4 then if c then return 1 else nothing, else 2 }
+}
+
+entry function main() {
+    @print("{early(4)} {early(5)}\n")
+    @print("{block(4)} {block(5)}\n")
+    @print("{nested(4, true)} {nested(4, false)} {nested(5, true)} {nested(5, false)} {nested(6, true)}\n")
+    @print("{checked(5)}\n")
+    @print("{sometimes(4, true)} {sometimes(4, false)} {sometimes(5, true)}\n")
+    each i in [0, 1, 2, 3, 4] {
+        const doubled is match i { 1 then continue, 3 then break, else i * 2 }
+        @print("{doubled + 1}\n")
+    }
+    const gone :: int | string is "s"
+    const size is match gone { int then return, string then @length(gone) }
+    @print("{size + 1}\n")
+}

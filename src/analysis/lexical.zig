@@ -158,7 +158,6 @@ pub const LexicalAnalyzer = struct {
         try self.keywords.put("↑", .NAND);
         try self.keywords.put("↓", .NOR);
         try self.keywords.put("→", .IMPLIES);
-        try self.keywords.put("⊟", .NOT_PARADOXICAL);
     }
 
     pub fn lexTokens(self: *LexicalAnalyzer) !std.array_list.Managed(Token) {
