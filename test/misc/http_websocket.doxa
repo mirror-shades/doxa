@@ -405,6 +405,26 @@ zig WsFixture {
             return;
         }
 
+        // Binary: the echo is a binary frame too, of bytes that are no UTF-8.
+        if (mode == 15) {
+            const bytes = [_]u8{ 0xFF, 0x00, 0xFE };
+            if (!sendFrame(stream, 0x2, true, &bytes)) {
+                state.results[0].store(-4, .release);
+                return;
+            }
+            var echo: [256]u8 = undefined;
+            if (readFrame(&reader, &echo)) |frame| {
+                const ok = frame.opcode == 0x2 and std.mem.eql(u8, echo[0..frame.len], &bytes);
+                state.results[0].store(if (ok) 1 else -1, .release);
+            } else {
+                state.results[0].store(-5, .release);
+            }
+            const close_payload = [2]u8{ 0x03, 0xE8 };
+            _ = sendFrame(stream, 0x8, true, &close_payload);
+            _ = readFrame(&reader, &echo);
+            return;
+        }
+
         var out: [256]u8 = undefined;
         if (mode == 2) {
             if (!sendOversize(stream)) {
@@ -529,11 +549,11 @@ function serve(listener :: int) returns int {
             } else {
                 # Complete the handshake first, once a full request is buffered.
                 if not std.http.isWebSocket(event.handle) then {
-                    const status is std.http.readRequest(event.handle) as int else -1
-                    if status == 1 then {
+                    const request is std.http.readRequest(event.handle)
+                    request as ServerRequest then {
                         std.http.upgradeWebSocket(event.handle)
-                    } else if status == -1 then {
-                        std.http.close(event.handle)
+                    } else {
+                        request as error.Err then std.http.close(event.handle) else {}
                     }
                 }
                 if std.http.isWebSocket(event.handle) then {
@@ -579,11 +599,11 @@ function servePair(listener :: int, total :: int) returns int {
                 std.http.close(event.handle)
             } else {
                 if not std.http.isWebSocket(event.handle) then {
-                    const status is std.http.readRequest(event.handle) as int else -1
-                    if status == 1 then {
+                    const request is std.http.readRequest(event.handle)
+                    request as ServerRequest then {
                         std.http.upgradeWebSocket(event.handle)
-                    } else if status == -1 then {
-                        std.http.close(event.handle)
+                    } else {
+                        request as error.Err then std.http.close(event.handle) else {}
                     }
                 }
                 if std.http.isWebSocket(event.handle) then {
@@ -623,14 +643,17 @@ function serveSugar(listener :: int) returns int {
             if event.kind == std.http.EventKind.Closed then {
                 std.http.close(event.handle)
             } else {
-                if std.http.wsAccept(event.handle) then {
+                if std.http.wsAccept(event.handle) as tetra else false then {
                     var reading is true
                     while reading and not done {
                         const m is std.http.wsRead(event.handle)
                         m as Message then {
                             const message is m
-                            if message.op == std.http.WsOp.Text or message.op == std.http.WsOp.Binary then {
-                                std.http.wsSend(event.handle, message.op, message.data)
+                            if message.op == std.http.WsOp.Text then {
+                                std.http.wsText(event.handle, message.data)
+                                served += 1
+                            } else if message.op == std.http.WsOp.Binary then {
+                                std.http.wsBinary(event.handle, message.data)
                                 served += 1
                             } else if message.op == std.http.WsOp.Ping then {
                                 std.http.wsPong(event.handle, message.data)
@@ -682,7 +705,7 @@ function serveBurst(listener :: int) returns int {
             if event.kind == std.http.EventKind.Readable then readable += 1
             if event.kind == std.http.EventKind.Closed then {
                 done is true
-            } else if std.http.wsAccept(event.handle) then {
+            } else if std.http.wsAccept(event.handle) as tetra else false then {
                 var reading is true
                 while reading {
                     const m is std.http.wsRead(event.handle)
@@ -779,12 +802,17 @@ std.http.close(partial_listener)
 WsFixture.start(sugar_port, 1)
 const sugar_served is serveSugar(sugar_listener)
 WsFixture.finish()
-std.http.close(sugar_listener)
 @print("sugar echo {WsFixture.resultAt(0)}\n")
 @print("sugar fragmented {WsFixture.resultAt(1)}\n")
 @print("sugar ping {WsFixture.resultAt(2)}\n")
 @print("sugar close {WsFixture.resultAt(3)}\n")
 @print("sugar served {sugar_served}\n")
+
+WsFixture.start(sugar_port, 15)
+const binary_served is serveSugar(sugar_listener)
+WsFixture.finish()
+std.http.close(sugar_listener)
+@print("sugar binary {WsFixture.resultAt(0)} {binary_served}\n")
 
 # A plain request to a WebSocket-only server is answered 426, not left hanging.
 WsFixture.start(plain_port, 12)

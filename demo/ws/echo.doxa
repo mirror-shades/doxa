@@ -23,7 +23,7 @@ while listener != 0 {
             std.http.close(event.handle)
         } else {
             if not std.http.isWebSocket(event.handle) then {
-                if std.http.wsAccept(event.handle) then {
+                if std.http.wsAccept(event.handle) as tetra else false then {
                     @print("client connected\n")
                 }
             }

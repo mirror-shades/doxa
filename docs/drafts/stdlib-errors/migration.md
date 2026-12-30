@@ -220,7 +220,10 @@ The checks in the last column are required before switching each module.
   installed compiler via `DOXA_BIN`. Preserve compiler stderr and avoid
   printing a second diagnostic for a normal nonzero compiler exit.
 - **HTTP.** Keep `readRequest` values 1/0/−1 and `wsNext` values 1/0/2. (The
-  signature review of 2026-12-26 folded `wsNext` into `wsRead`.)
+  signature review of 2026-12-26 folded `wsNext` into `wsRead`. Before the
+  freeze, `readRequest` came to return the request, `nothing` or an `Err`, in
+  place of its codes and `ServerRequest.take`, and `wsAccept` to return
+  `tetra | error.Err`: its `false` hid a bad handle.)
   None can double as a failure. Keep `wsRead`'s `nothing` and `closeReason`.
   Build events in Doxa from the existing parallel arrays only on success.
   Preserve `wsAccept`'s boolean convenience and 426 response for a non-upgrade

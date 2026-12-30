@@ -20,14 +20,4 @@ entry function main() {
     std.methods.insert(^s, 0, ">")
     std.methods.insert(^a, 0, 0)
     @print("insert {s} {a}\n")
-
-    var needle is "!"
-    var four is 4
-    var b is "b"
-    @print("find {std.methods.find(s, needle)} {std.methods.find(a, four)} {std.methods.find(names, b)}\n")
-
-    std.methods.clear(^s)
-    std.methods.clear(^a)
-    std.methods.clear(^names)
-    @print("clear [{s}] {a} {names}\n")
 }

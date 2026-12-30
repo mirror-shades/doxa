@@ -1117,7 +1117,7 @@ public function accept(handle :: int) returns int | error.Err {
 public struct ServerRequest
 ```
 
-A request a client sent to this server.
+A request a client sent to this server, from `readRequest`.
 
 <details>
 <summary>Source</summary>
@@ -1128,16 +1128,6 @@ public struct ServerRequest {
     public target :: string,
     public body_text :: string,
     raw_headers :: string,
-
-    ## The request `readRequest` reported. It stays available until `respond`. ##
-    public function take(connection :: int) returns ServerRequest {
-        return $ServerRequest {
-            verb is HTTP.requestMethod(connection),
-            target is HTTP.requestTarget(connection),
-            body_text is HTTP.requestBody(connection),
-            raw_headers is HTTP.requestHead(connection),
-        }
-    }
 
     ## The path the request is for, without any query string: what a `Router`
        matches. `target` is the whole text as sent. ##
@@ -1174,30 +1164,6 @@ public struct ServerRequest {
         return false
     }
 }
-```
-
-</details>
-
-#### `ServerRequest.take`
-
-```doxa
-public function take(connection :: int) returns ServerRequest
-```
-
-The request `readRequest` reported. It stays available until `respond`.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function take(connection :: int) returns ServerRequest {
-        return $ServerRequest {
-            verb is HTTP.requestMethod(connection),
-            target is HTTP.requestTarget(connection),
-            body_text is HTTP.requestBody(connection),
-            raw_headers is HTTP.requestHead(connection),
-        }
-    }
 ```
 
 </details>
@@ -1296,22 +1262,26 @@ public method hasHeader(name :: string) returns tetra {
 ### `readRequest`
 
 ```doxa
-public function readRequest(connection :: int) returns int | error.Err
+public function readRequest(connection :: int) returns ServerRequest | nothing | error.Err
 ```
 
-Whether a request is waiting on the connection. Returns `1` when one is
-(read it with `ServerRequest.take`), `0` when none has arrived yet (retry on the
-next `Readable` event), and a negative status once the connection has ended.
-A request only appears here complete and valid: a malformed or oversized one
-is answered by the library and the connection reports `Closed`. An unknown
-handle is `InvalidInput`, `InvalidHandle`.
+The request waiting on the connection, or `nothing` when none has arrived yet:
+try again after the next `Readable` event. It is the same request until
+`respond` answers it. A connection that has ended with none waiting is
+`Closed`. A request only appears here complete and valid: a malformed or
+oversized one is answered by the library, which ends the connection. An
+unknown handle is `InvalidInput`, `InvalidHandle`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function readRequest(connection :: int) returns int | error.Err {
-    return HTTP.readRequest(connection)
+public function readRequest(connection :: int) returns ServerRequest | nothing | error.Err {
+    const arrived is HTTP.readRequest(connection) as Arrived else {
+        return arrived
+    }
+    if not arrived.waiting then return nothing
+    return arrived.request
 }
 ```
 
@@ -2157,28 +2127,29 @@ public function getText(url :: string) returns string | error.Err {
 ### `wsAccept`
 
 ```doxa
-public function wsAccept(connection :: int) returns tetra
+public function wsAccept(connection :: int) returns tetra | error.Err
 ```
 
 Complete the handshake if `connection`'s buffered request is a WebSocket
 upgrade. Returns `true` once it is a WebSocket; while it is still `false`,
 call again after the next readable event. A request that is not an upgrade
-is answered `426 Upgrade Required`, so its client is never left waiting.
+is answered `426 Upgrade Required`, so its client is never left waiting. A
+connection that ended before its handshake is `Closed`, and an unknown handle
+`InvalidInput`, `InvalidHandle`.
 
 <details>
 <summary>Source</summary>
 
 ```doxa
-public function wsAccept(connection :: int) returns tetra {
+public function wsAccept(connection :: int) returns tetra | error.Err {
     if isWebSocket(connection) then return true
-    const status is readRequest(connection) as int else {
-        return false
-    }
-    if status != 1 then return false
+    const request is readRequest(connection)
+    request as error.Err then return request else {}
+    request as ServerRequest then {} else return false
     const upgraded is upgradeWebSocket(connection)
     upgraded as error.Err then {} else return true
-    respond(connection, 426, ["Upgrade: websocket", "Sec-WebSocket-Version: 13"], "")
-    return false
+    const refused is respond(connection, 426, ["Upgrade: websocket", "Sec-WebSocket-Version: 13"], "")
+    refused as error.Err then return refused else return false
 }
 ```
 
@@ -5558,79 +5529,6 @@ public function removeStringArray(^collection :: string[], index :: int) returns
 
 </details>
 
-### `clear`
-
-```doxa
-public function clear(^collection :: string | int[] | float[] | byte[] | tetra[] | string[])
-```
-
-Remove every element.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function clear(^collection :: string | int[] | float[] | byte[] | tetra[] | string[]) {
-    match collection {
-        string then { @clear(collection) }
-        int[] then { @clear(collection) }
-        float[] then { @clear(collection) }
-        byte[] then { @clear(collection) }
-        tetra[] then { @clear(collection) }
-        string[] then { @clear(collection) }
-    }
-}
-```
-
-</details>
-
-### `find`
-
-```doxa
-public function find(collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns int
-```
-
-The index of the first element equal to `value`, or of the first occurrence of
-`value` in a string. -1 when there is none, or when `value` is not the
-collection's element type.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function find(collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns int {
-    match collection {
-        string then {
-            const needle is value as string else { return -1 }
-            return @find(collection, needle)
-        }
-        int[] then {
-            const needle is value as int else { return -1 }
-            return @find(collection, needle)
-        }
-        float[] then {
-            const needle is value as float else { return -1 }
-            return @find(collection, needle)
-        }
-        byte[] then {
-            const needle is value as byte else { return -1 }
-            return @find(collection, needle)
-        }
-        tetra[] then {
-            const needle is value as tetra else { return -1 }
-            return @find(collection, needle)
-        }
-        string[] then {
-            const needle is value as string else { return -1 }
-            return @find(collection, needle)
-        }
-    }
-    return -1
-}
-```
-
-</details>
-
 ### `sliceString`
 
 ```doxa
@@ -6569,44 +6467,6 @@ public function minByte() returns byte {
 
 </details>
 
-### `min`
-
-```doxa
-public function min(a :: int, b :: int) returns int
-```
-
-The lesser of `a` and `b`: `@min` of two `int`s.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function min(a :: int, b :: int) returns int {
-    return @min(a, b)
-}
-```
-
-</details>
-
-### `max`
-
-```doxa
-public function max(a :: int, b :: int) returns int
-```
-
-The greater of `a` and `b`: `@max` of two `int`s.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function max(a :: int, b :: int) returns int {
-    return @max(a, b)
-}
-```
-
-</details>
-
 ### `fmin`
 
 ```doxa
@@ -6644,27 +6504,6 @@ first of two equal values, so of `0.0` and `-0.0` too.
 public function fmax(a :: float, b :: float) returns float {
     if b != b then return b
     return @max(b, a)
-}
-```
-
-</details>
-
-### `floor`
-
-```doxa
-public function floor(x :: float) returns float
-```
-
-The greatest whole number not above `x`, as a `float`: `floor(-1.5)` is
-`-2.0`. NaN, an infinity and `-0.0` are their own floor. `@int` of the result
-is an `int`, and faults when no `int` holds it.
-
-<details>
-<summary>Source</summary>
-
-```doxa
-public function floor(x :: float) returns float {
-    return @floor(x)
 }
 ```
 
