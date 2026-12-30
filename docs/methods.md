@@ -32,7 +32,7 @@ const my_value is my_array.@pop()
 
 Intrinsic methods are the fast, unforgiving half of a pair. One does its work in the fewest instructions it can, and takes its arguments to be right: an index out of bounds, a range that leaves the collection, a `@pop` of an empty one, or text that names no number stops the program with a runtime fault (see [Runtime faults](#runtime-faults)). That one check is all there is — nothing is clamped, no error is returned — and the compiler drops it where it proves the argument good. Nothing an intrinsic does is undefined, in any `--opt-mode`.
 
-The standard library is the safe half. [`std.methods`](#standard-library-wrappers) checks first and returns a union with `error.Method`, and `std.math` wraps the numeric intrinsics. Use an intrinsic where the program knows its arguments are good, and the wrapper where a failure must not stop it.
+The standard library is the safe half. [`std.methods`](#standard-library-wrappers) checks first and returns a union with `error.Method`, and `std.math` has `fmin` and `fmax`, which keep a NaN. Use an intrinsic where the program knows its arguments are good, and the wrapper where a failure must not stop it.
 
 ## List of Methods
 
@@ -69,7 +69,7 @@ These are required in value positions (assignment, function arguments, return va
 ### Numbers
 
 - `@min(a, b)` and `@max(a, b)` -> the type of `a + b` — the lesser and the greater of two `int | float | byte`, one compare and one select. When either is NaN the result is `b`; `std.math.fmin` and `fmax` give NaN
-- `@floor(value :: float)` -> `float` — the greatest whole number not above `value`. One instruction where the processor has one, as the machine a native build runs on usually does
+- `@floor(value :: float)` -> `float` — the greatest whole number not above `value`, so it never fails: NaN, an infinity and `-0.0` are their own floor. `@int(@floor(value))` is the `int`, and faults where no `int` holds it; `@int(value)` alone truncates toward zero. For two `int`s, `//` already floors. One instruction where the processor has one, as the machine a native build runs on usually does
 
 All three fold in a [constant expression](math.md), so `@max(4, 8)` can size an array.
 
@@ -160,12 +160,11 @@ point:
 
 - `methods.push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value)` -> `nothing | error.Method`
 - `methods.insert(^collection :: …, index, value)` -> `nothing | error.Method`
-- `methods.clear(^collection :: …)` -> `nothing`
-- `methods.find(collection :: …, value)` -> `int`
 
 The element type is checked at run time: a `methods.push` or `methods.insert`
 value that does not match the collection's element type returns
 `error.Method.Unexpected` and changes nothing. `methods.pop`,
 `methods.remove`, and `methods.slice` stay split per element type because their
-return type *is* the element type (or the collection's own type). See
+return type *is* the element type (or the collection's own type). `@clear` and
+`@find` cannot fail, so they have no wrapper. See
 [stdlib-api.md](stdlib-api.md) for the generated signatures.

@@ -16,13 +16,13 @@ for i while i < 20 do i += 1 {
     const events is std.http.poll(l, 50) as std.http.Event[] else @panic("poll failed")
     each e in events {
         if e.kind == std.http.EventKind.Readable then {
-            const status is std.http.readRequest(e.handle) as int else -1
-            if status == 1 then {
+            const request is std.http.readRequest(e.handle)
+            request as std.http.ServerRequest then {
                 match std.http.respond(e.handle, 200, [], "hello") {
                     nothing then answered += 1,
                     else {},
                 }
-            }
+            } else {}
         }
         if e.kind == std.http.EventKind.Closed then closed += 1
     }

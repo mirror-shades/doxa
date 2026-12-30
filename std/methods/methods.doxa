@@ -209,51 +209,6 @@ public function removeStringArray(^collection :: string[], index :: int) returns
     return @remove(collection, index)
 }
 
-# Remove every element.
-public function clear(^collection :: string | int[] | float[] | byte[] | tetra[] | string[]) {
-    match collection {
-        string then { @clear(collection) }
-        int[] then { @clear(collection) }
-        float[] then { @clear(collection) }
-        byte[] then { @clear(collection) }
-        tetra[] then { @clear(collection) }
-        string[] then { @clear(collection) }
-    }
-}
-
-# The index of the first element equal to `value`, or of the first occurrence of
-# `value` in a string. -1 when there is none, or when `value` is not the
-# collection's element type.
-public function find(collection :: string | int[] | float[] | byte[] | tetra[] | string[], value :: string | int | float | byte | tetra) returns int {
-    match collection {
-        string then {
-            const needle is value as string else { return -1 }
-            return @find(collection, needle)
-        }
-        int[] then {
-            const needle is value as int else { return -1 }
-            return @find(collection, needle)
-        }
-        float[] then {
-            const needle is value as float else { return -1 }
-            return @find(collection, needle)
-        }
-        byte[] then {
-            const needle is value as byte else { return -1 }
-            return @find(collection, needle)
-        }
-        tetra[] then {
-            const needle is value as tetra else { return -1 }
-            return @find(collection, needle)
-        }
-        string[] then {
-            const needle is value as string else { return -1 }
-            return @find(collection, needle)
-        }
-    }
-    return -1
-}
-
 # A copy of the `length` characters from `start` on. A range that does not fit the
 # collection is `OutOfBounds`.
 public function sliceString(collection :: string, start :: int, length :: int) returns string | error.Method {

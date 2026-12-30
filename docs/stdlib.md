@@ -199,17 +199,15 @@ response as std.http.Response then {
   the destination.
 - The server primitives bind only to loopback: `listen(port)` (use `0` for an
   ephemeral port), `localPort(listener)`, `accept(listener)`, `close(handle)`,
-  and the request/response pair `readRequest(connection)` /
-  `ServerRequest.take(connection)` and
+  and the request/response pair `readRequest(connection)` and
   `respond(connection, status, headers, body)`. `readRequest` is
-  **non-blocking**: it returns `1` when a request is ready (read it with
-  `ServerRequest.take`, a `ServerRequest` whose `.verb`, `.target`, and
-  `.body_text` hold the parsed fields, `path()` the target without its query
-  string, and `header(name)` / `hasHeader(name)`
-  reading repeated request headers case-insensitively), `0` when none has
-  arrived yet (retry on the next `Readable` event), and `-1` once the
-  connection has ended; it returns `int | error.Err`, the error being
-  `InvalidInput`, `InvalidHandle` for a handle the library does not know. A
+  **non-blocking** and returns `ServerRequest | nothing | error.Err`: the
+  request when one is ready, `nothing` when none has arrived yet (retry on the
+  next `Readable` event), and an error that is `Closed` once the connection has
+  ended, or `InvalidInput`, `InvalidHandle` for a handle the library does not
+  know. A `ServerRequest`'s `.verb`, `.target`, and `.body_text` hold the parsed
+  fields, `path()` is the target without its query string, and `header(name)` /
+  `hasHeader(name)` read repeated request headers case-insensitively. A
   malformed or oversized request never reaches the program: the library answers
   it (400, 413, 417, or 431) and reports the connection `Closed`. `respond` must
   follow a successfully parsed request (otherwise it is `Other`,
@@ -250,13 +248,12 @@ response as std.http.Response then {
             if event.kind == std.http.EventKind.Closed then {
                 std.http.close(event.handle)
             } else {
-                # 1 = request ready, 0 = wait for more bytes, -1 = ended.
-                const status is std.http.readRequest(event.handle) as int else -1
-                if status == 1 then {
-                    const value is std.http.ServerRequest.take(event.handle)
-                    std.http.respond(event.handle, 200, ["Content-Type: text/plain"], "hello {value.target}")
-                } else if status < 0 then {
-                    std.http.close(event.handle)
+                # A request, nothing until more bytes come, or an error.
+                const request is std.http.readRequest(event.handle)
+                request as std.http.ServerRequest then {
+                    std.http.respond(event.handle, 200, ["Content-Type: text/plain"], "hello {request.target}")
+                } else {
+                    request as std.error.Err then std.http.close(event.handle) else {}
                 }
             }
         }
@@ -316,7 +313,8 @@ response as std.http.Response then {
     - `wsAccept(connection)` completes the handshake once the request is buffered
       and returns `true` once the connection is a WebSocket (it is a no-op after).
       It returns `false` while no request has arrived. A request that is not an
-      upgrade is answered `426 Upgrade Required`.
+      upgrade is answered `426 Upgrade Required`. It fails as `Closed` when the
+      connection ended before its handshake.
     - `wsRead(connection)` returns the next `Message`, or `nothing` when none is
       waiting. It fails as `Closed` once the peer has closed and every message is
       read, and as `Other`, `ProtocolError` on a protocol or size violation.
@@ -334,7 +332,7 @@ response as std.http.Response then {
             const event is events[i]
             if event.kind == std.http.EventKind.Closed then {
                 std.http.close(event.handle)
-            } else if std.http.wsAccept(event.handle) then {
+            } else if std.http.wsAccept(event.handle) as tetra else false then {
                 var reading is true
                 while reading {
                     const m is std.http.wsRead(event.handle)
@@ -434,7 +432,7 @@ match result {
 
 ## Math
 
-`std.math` holds the numeric limits, and `min`, `max` and `floor`. Each limit is
+`std.math` holds the numeric limits, and `fmin` and `fmax`. Each limit is
 a constant expression, so a call folds to its value. Wrapping arithmetic is the `+%`, `-%` and `*%` operators,
 not a library call ([Overflow and wrapping](math.md#overflow-and-wrapping)).
 
@@ -450,17 +448,12 @@ function inRange(x :: int, delta :: int) returns tetra {
   (`0xFF`, `0x00`), `maxFloat()` (the largest finite `float`), `minFloat()`
   (`-maxFloat()`, the lowest finite `float`), and `minNormalFloat()` (the
   smallest positive normal `float`).
-- The functions wrap the intrinsics [`@min`, `@max` and `@floor`](methods.md#numbers),
-  which take any numeric type but leave NaN to the caller.
-- `min(a, b)` and `max(a, b)` are the lesser and the greater of two `int`s. A
-  `byte` widens to an `int`, and the result is an `int`.
-- `fmin(a, b)` and `fmax(a, b)` are the same for two `float`s. If either is NaN
-  the result is NaN. Of two equal values they return the first, so
+- `fmin(a, b)` and `fmax(a, b)` are the lesser and the greater of two `float`s.
+  If either is NaN the result is NaN, where [`@min` and `@max`](methods.md#numbers)
+  give `b`. Of two equal values they return the first, so
   `fmin(0.0, -0.0)` is `0.0` and `fmin(-0.0, 0.0)` is `-0.0`.
-- `floor(x)` is the greatest whole number not above `x`, as a `float`, so it
-  never fails: NaN, an infinity and `-0.0` are their own floor. `@int(floor(x))`
-  is the `int`, and faults where no `int` holds it; `@int(x)` alone truncates
-  toward zero. For two `int`s, `//` already floors.
+- For numbers where NaN does not matter, and for `floor`, use the intrinsics
+  `@min`, `@max` and `@floor`.
 
 ## Methods
 
@@ -476,8 +469,6 @@ wrapper overview.
 - `insert(^collection, index, value)` returns `nothing | error.Method`:
   `OutOfBounds` outside `0..length`, and `Unexpected` when the value's type
   does not match the collection.
-- `clear(^collection)` empties a string or array. `find(collection, value)`
-  returns the first matching index or `-1`.
 - `popString`, `popInt`, `popFloat`, `popByte`, `popTetra`, and
   `popStringArray` return the popped element or `error.Method.EmptyCollection`.
 - `removeString`, `removeInt`, `removeFloat`, `removeByte`, `removeTetra`, and

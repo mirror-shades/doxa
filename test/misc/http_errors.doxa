@@ -10,6 +10,7 @@ zig Peer {
             var server: std.Io.net.Server = undefined;
             var reply: []const u8 = "";
             var thread: std.Thread = undefined;
+            var silent: std.Io.Event = .unset;
         };
     }
 
@@ -80,7 +81,21 @@ zig Peer {
         state().thread = std.Thread.spawn(.{}, webSocket, .{ port, sends, manner != 1 and manner != 2 }) catch return;
     }
 
+    /// Connects and says nothing; `left` hangs up.
+    pub fn dial(port: i64) void {
+        state().silent.reset();
+        state().thread = std.Thread.spawn(.{}, silence, .{port}) catch return;
+    }
+
+    fn silence(port: i64) void {
+        const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(@intCast(port)) };
+        const stream = address.connect(io(), .{ .mode = .stream }) catch return;
+        defer stream.close(io());
+        state().silent.waitUncancelable(io());
+    }
+
     pub fn left() void {
+        state().silent.set(io());
         state().thread.join();
     }
 }
@@ -117,7 +132,7 @@ function closing(label :: string, listener :: int, manner :: int) {
         const events is http.poll(listener, -1) as http.Event[] else return
         each event in events {
             if event.kind == http.EventKind.Closed then ended is true
-            else if http.wsAccept(event.handle) then connection is event.handle
+            else if http.wsAccept(event.handle) as tetra else false then connection is event.handle
         }
     }
     if manner == 0 then {
@@ -132,6 +147,25 @@ function closing(label :: string, listener :: int, manner :: int) {
     if manner == 3 then @print("broken frame: {http.wsRead(connection)}\n")
     @print("{label}: {http.wsClose(connection)}\n")
     Peer.left()
+}
+
+# A client that connects and hangs up without asking for anything. Before it
+# ends there is no request; after, reading and accepting are both `Closed`.
+function unasked(listener :: int) {
+    const port is http.localPort(listener) as int else 0
+    Peer.dial(port)
+    const connection is http.accept(listener) as int else return
+    @print("before a request: {http.readRequest(connection)} {http.wsAccept(connection)} {http.keepAlive(connection)}\n")
+    Peer.left()
+    var ended is false
+    while not ended {
+        const events is http.poll(listener, -1) as http.Event[] else return
+        each event in events {
+            if event.kind == http.EventKind.Closed then ended is true
+        }
+    }
+    @print("no request: {http.readRequest(connection)}\n")
+    @print("no handshake: {http.wsAccept(connection)}\n")
 }
 
 entry function main() {
@@ -173,7 +207,11 @@ entry function main() {
     @print("a line ending in an answer's header: {http.respond(-1, 200, ["X-Lang: en\r\nSet-Cookie: a=1"], "")}\n")
     @print("status: {http.respond(-1, 99, [], "")}\n")
 
+    @print("read a request: {http.readRequest(-1)}\n")
+    @print("accept a socket: {http.wsAccept(-1)}\n")
+
     const sockets is http.listen(0) as int else return
+    unasked(sockets)
     closing("close a client that waits", sockets, 0)
     closing("one that hung up", sockets, 1)
     closing("one that sent Close", sockets, 2)
