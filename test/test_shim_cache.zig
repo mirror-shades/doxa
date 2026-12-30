@@ -1,6 +1,6 @@
 //! An inline-Zig shim object is keyed by the wrapper the compiler generates,
-//! not by the `zig` block's source alone (`plan/inline-zig-structs.md`, step
-//! 1). The wrapper also carries what the program's Doxa declarations fix: here
+//! not by the `zig` block's source alone.
+//! The wrapper also carries what the program's Doxa declarations fix: here
 //! an error set's variant order, which maps each Zig error to its discriminant,
 //! whether the error crosses as the enum or as a struct holding it. Reordering
 //! the enum leaves the block unchanged, so a key over the block alone served

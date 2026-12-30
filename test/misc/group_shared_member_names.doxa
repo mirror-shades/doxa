@@ -1,8 +1,8 @@
 # A group is the union of its members (docs/groups.md 3.1). Members are
 # types, so two that share a bare name (`fs.File.OpenError`, `fs.Dir.OpenError`)
 # join one group; each is named by its own path. A group widens into any group
-# holding all of its members. The shape the std's Zig error sets take
-# (plan/std-errors.md).
+# holding all of its members. The shape Zig's own
+# error sets take.
 module zerr from "./moddata/zerr/zerr.doxa"
 enum Parse { Empty }
 

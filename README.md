@@ -7,19 +7,20 @@
 ### NOT RECOMMENDED FOR PRODUCTION CODE
 
 ## Download the latest release
-[Download page](https://github.com/mirror-shades/doxa/releases#latest)
+[Download page](https://github.com/mirror-shades/doxa/releases/latest)
+
 Install for Linux:
-```
+```sh
 curl -fsSL https://raw.githubusercontent.com/mirror-shades/doxa/master/scripts/install.sh | sh
 ```
 [Installing and using Doxa](docs/cli.md) covers Windows and macOS, the `doxa`
 commands and building projects.
 
-Doxa is high level, statically typed language with automated region-based memory management. It features a highly readable and consistant syntax aimed at reducing cognative load and producing compact and readable code. It features a lexical memory management system based on arena allocation, allowing for users to retain a high level of memory management without the use of allocators or garbage collection. There are no error or optional channels, these can be handled using type union and narrowing. It interfaces directly with Zig, allowing for its first class C interoperability.
+Doxa is a high level, statically typed language with automated region-based memory management. It features a highly readable and consistent syntax aimed at reducing cognitive load and producing compact and readable code. It features a lexical memory management system based on arena allocation, allowing for users to retain a high level of memory management without the use of allocators or garbage collection. There are no error or optional channels; both are handled with type unions and narrowing. It interfaces directly with Zig, and through it with C.
 
 Doxa is inspired by Nagarjuna's four cornered logic, known as Catuṣkoṭi. Doxa does not use bools but instead a novel logical type called a tetra. A tetra (short for tetralemma) has four possible states or corners:
 
-```
+```text
 P (true)
 -¬ P (false)
 -P ∧ ¬ P (both)
@@ -28,13 +29,13 @@ P (true)
 
 ## Native Types
 
-Doxa is based upon a very small number of types with enums, structs, and type unions providing a huge degree of flexibility to how these core types can be used. Exhaustive match statements and union type narrowing allow for extremly simple yet powerful error handling patterns that takes the idea of errors as values very literally.
+Doxa is based upon a very small number of types with enums, structs, and type unions providing a huge degree of flexibility to how these core types can be used. Exhaustive match statements and union type narrowing allow for extremely simple yet powerful error handling patterns that take the idea of errors as values very literally.
 
 ### Scalar
 
 - int (64-bit integer)
 - float (64-bit float)
-- byte (8-bit uint hex literal)
+- byte (8-bit unsigned integer)
 - string
 - enum
 - tetra (four-value logic unit)
@@ -53,16 +54,15 @@ Use Zig 0.16.0 to build from source. The build takes the matching distribution
 from `external/` and strips its versioned top directory directly into
 `lib/zig/`. Unix distributions require `tar` or `bsdtar` with xz support.
 
-compile from source and run a file
+Compile from source and run a file:
 
 ```bash
 zig build run -- run ./path/to/file.doxa
 ```
 
-for consistent results be sure to build before running compiler tests
+Run the compiler's tests, which also check the code in this README and the docs:
 
 ```bash
-zig build
 zig build test
 ```
 
@@ -102,8 +102,8 @@ standard library and editor support matrix.
   outside the beta surface.
 - Client WebSockets (`ws://` / `wss://`) are not available yet; server-side
   WebSockets are supported (see [Standard Library](docs/stdlib.md#http)).
-- WASI-only standard-library gaps and debug-info formats beyond the documented
-  ones are deferred.
+- WASI is not supported: the runtime does not compile for it. Debug-info
+  formats beyond the documented ones are deferred.
 
 ## Roadmap
 
@@ -118,10 +118,8 @@ Deferred to post-beta:
   Windows console/code page/input).
 - Remaining inline-Zig composite and fallible edge cases beyond the documented
   matrix.
-- WASI-only standard-library gaps and additional debug-info formats, including
-  reading `.dSYM` in fault backtraces.
-- Broader standard-library failure-path tests and documentation coverage.
-
+- WASI, and additional debug-info formats, including reading `.dSYM` in fault
+  backtraces.
 
 ## Example
 

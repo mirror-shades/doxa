@@ -3,11 +3,16 @@
 `bf.doxa` runs the Brainfuck program given as its argument, and is the example in
 the main README. From the repository root, with the compiler built (`zig build`):
 
-```
+```sh
 doxa run demo/bf.doxa -- "$(cat demo/tests/hello.bf)"
 ```
 
 This prints `Hello World!`.
+
+# WebSocket echo server
+
+`ws/echo.doxa` serves WebSockets on a port it prints; open `ws/index.html` to try
+it.
 
 # On WebAssembly (WASI)
 
@@ -19,7 +24,7 @@ version and still runs.
 
 From the repository root, with the compiler built (`zig build`):
 
-```
+```sh
 doxa compile demo/bf.doxa -o ./demo/dist/bf.wasm --arch=wasm32 --os=wasi --opt-mode=small
 ```
 
@@ -32,13 +37,13 @@ This wrote `demo/dist/bf.wasm` — **81,980 bytes**.
 `demo/run_wasm.mjs` compiles the module under Node's WASI (preview1) and passes the
 Brainfuck source text as `argv[1]`:
 
-```
+```sh
 node demo/run_wasm.mjs demo/tests/hello.bf
 ```
 
 Expected stdout (exactly 13 bytes, `Hello World!` + newline):
 
-```
+```text
 Hello World!
 ```
 

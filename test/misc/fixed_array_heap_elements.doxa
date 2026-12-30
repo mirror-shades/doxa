@@ -1,4 +1,4 @@
-# A fixed array of heap elements (plan/plain-store-copies.md, container
+# A fixed array of heap elements (container
 # placement): a copy copies the elements too, and what a callee stores into a
 # lent fixed array, directly or through a dynamic ^ parameter, lives where
 # the fixed array does.

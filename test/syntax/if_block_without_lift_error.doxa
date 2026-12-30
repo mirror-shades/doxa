@@ -1,0 +1,7 @@
+# A block with no `lift` gives an `if` no value. Beside a union it was an
+# internal error.
+entry function main() {
+    const n is @length("ab")
+    var x is if n == 1 then { n + 1 } else if n == 2 then 1 else "s"
+    x?
+}

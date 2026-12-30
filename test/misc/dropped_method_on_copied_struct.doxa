@@ -4,7 +4,7 @@
 # placeholder id the constructor path stores), so the call fell through to the
 # builtin path, matched no table, and was dropped without a diagnostic: a
 # value-returning method yielded the receiver itself and a void method did
-# nothing at all. See plan/struct-and-array-representation.md, Finding 1.
+# nothing at all.
 struct Counter {
     value :: int,
 

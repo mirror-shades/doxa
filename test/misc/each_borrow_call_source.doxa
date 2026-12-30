@@ -1,4 +1,4 @@
-# Rejected: an each borrowing a call (plan/plain-store-copies.md step 3).
+# Rejected: an each borrowing a call.
 function make() returns int[] {
     return [1]
 }

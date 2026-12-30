@@ -1,4 +1,4 @@
-## Control Flow
+# Control flow
 
 Doxa unifies conditional branching with a consistent then / else pattern across if, as, and match.
 
@@ -6,19 +6,29 @@ Doxa unifies conditional branching with a consistent then / else pattern across 
 
 Every `then` and `else` branch, and every `match` arm, takes a body in one of three forms:
 
-- **An expression**, ending with a space.
-- **A block**, `{ ... }`, ending without one.
+- **An expression.**
+- **A block**, `{ ... }`.
 - **A bare `return`, `break`, or `continue`.**
 
 The third form is shorthand for the block that contains only that statement, so it
 diverges exactly as `else { continue }` does:
 
+<!-- given
+function maybeInt(s :: string) returns int | nothing {
+    if s == "" then return nothing
+    return @length(s)
+}
+const list is ["a", ""]
+-->
 ```doxa
-const v is maybeInt(s) as int else continue   # same as: else { continue }
-if list[i] != "" then n += 1 else continue
-match tag {
-    "a" then out is 1,
-    else continue
+var total is 0
+each s in list {
+    const v is maybeInt(s) as int else continue   # same as: else { continue }
+    if v > 10 then break
+    match s {
+        "a" then total += v,
+        else continue
+    }
 }
 ```
 
@@ -35,6 +45,9 @@ arm.
 
 Examples:
 
+<!-- given
+const x is 12
+-->
 ```doxa
 if x > 10 then {
     @print("x is greater than 10\n")
@@ -47,82 +60,116 @@ var condition is if true then "true" else "false"
 
 Chaining and statement-style:
 
+<!-- given
+const current is 15
+-->
 ```doxa
-if current % 3 equals 0 and current % 5 equals 0 then @print("fizzbuzz\n")
-else if current % 3 equals 0 then @print("fizz\n")
-else if current % 5 equals 0 then @print("buzz\n")
+if current % 3 == 0 and current % 5 == 0 then @print("fizzbuzz\n")
+else if current % 3 == 0 then @print("fizz\n")
+else if current % 5 == 0 then @print("buzz\n")
 else @print("{current}\n")
 ```
 
 ### as / then / else (type narrowing)
 
 - **else required**, **then optional**.
-- Same body rules: expression bodies end with ` `, block bodies do not.
 - The tested variable is narrowed in both branches: the **then** branch narrows to the target type, the **else** branch narrows to the remainder (union minus target).
 - A struct field narrows the same way, in place: inside `h.val as int then { … }`, reads of `h.val` are `int`. The struct itself keeps its type, so `h` is still a `Holder` there, and a copy of it (`var k is h`) is an ordinary `Holder`.
 
 Examples:
 
+<!-- given
+function maybeNames() returns string[] | nothing { return nothing }
+-->
 ```doxa
-# Inline fallback value
-const n_or_zero is value as int else 0
+function halve(value :: int | float | string) returns int {
+    # Inline fallback value
+    const orZero is value as int else 0
 
-# The fallback is typed by the `as`: `[]` is an empty `string[]`
-const names is maybeNames() as string[] else []
+    # The fallback is typed by the `as`: `[]` is an empty `string[]`
+    const names is maybeNames() as string[] else []
 
-# Block with explicit return (guard pattern)
-const n is value as int else {
-    @print("value is not an int\n")
-    return -1
-}
+    # Block with lift: gives the fallback value and continues
+    const orDefault is value as int else {
+        @print("not an int, using the default\n")
+        lift @length(names)
+    }
 
-# Block with lift (provides fallback value, continues)
-const n is value as int else {
-    @print("value is not an int, using default\n")
-    lift 0
-}
+    # Type narrowing in both branches
+    value as int then {
+        @print("{value + 1}\n")   # value :: int here
+    } else {
+        value?                    # value :: float | string here
+    }
 
-# Type narrowing in both branches
-const val :: int | float | Error is foo()
-val as int then {
-    # val :: int here
-} else {
-    # val :: float | Error here
+    # Block with a return: a guard
+    const n is value as int else {
+        return orZero + orDefault
+    }
+    return n // 2
 }
 ```
 
 **Then block behavior**: when the then branch is a block, it runs for side effects only. The `as` expression's value on the success path is the original narrowed value. When the then branch is an inline expression, its value is used as the result.
 
 ```doxa
-var x is val as int then 20 else 0        # x is 20 (inline then)
-var x is val as int then { work() } else 0 # x is val's int value (block then, side-effects)
+var val :: int | string is 7
+const inline is val as int then 20 else 0                  # 20: the `then` expression
+const kept is val as int then { @print("int\n") } else 0   # 7: the narrowed value
+@print("{inline} {kept}\n")
+```
+
+<!-- prints -->
+```text
+int
+20 7
 ```
 
 ### Block values and `lift`
 
 In `if` and `as` branches, blocks do **not** implicitly return their last expression. The last expression in a block is discarded (side-effect only). To provide a value from a block, use `lift`:
 
+<!-- given
+const cond is @length("a") == 1
+function compute() returns int { return 1 }
+-->
 ```doxa
 # lift provides a value from a block
-var x is if cond then { lift compute() } else { lift 0 }
+var lifted is if cond then { lift compute() } else { lift 0 }
 
 # Without lift, blocks produce nothing — use inline for simple values
-var x is if cond then compute() else 0
+var inline is if cond then compute() else 0
 ```
+
+A branch whose value is `nothing` makes the `if` a union with `nothing`:
+
+```doxa
+function size(text :: string) returns int | nothing {
+    return if text == "" then nothing else @length(text)
+}
+```
+
+A block without a `lift` has no value at all, so an `if` used as a value refuses it (`E1003`).
 
 `lift` terminates the block (code after `lift` is unreachable). It scopes to the immediately enclosing block `{ }`.
 
 `return` always exits the enclosing function. `lift` always provides a value to the enclosing expression. `break` and `continue` always target the innermost enclosing loop.
 
+<!-- given
+function foo() returns int | nothing { return nothing }
+-->
 ```doxa
-var x is foo() as int else {
-    @print("error\n")
-    lift 0               # x gets 0, execution continues after the as expression
-}
+function example() returns int {
+    var x is foo() as int else {
+        @print("error\n")
+        lift 0               # x gets 0, execution continues after the as expression
+    }
 
-var x is foo() as int else {
-    @print("fatal\n")
-    return -1            # function exits, x is never assigned
+    var y is foo() as int else {
+        @print("fatal\n")
+        return -1            # function exits, y is never assigned
+    }
+    return x + y
 }
 ```
 
@@ -143,17 +190,16 @@ In Doxa, if and as both use the then / else pattern, but they invert the emphasi
 
 Examples
 
-```
-# IF: Truth-driven
-if x > 10 then @print("big\n") else @print("small\n")
+```doxa
+function show(x :: int, value :: int | string) {
+    # if: driven by a condition
+    if x > 10 then @print("big\n") else @print("small\n")
 
-# AS: Fallback-driven
-value as int else 0         # If not int, use 0
-value as int then 20 else 0  # If int, use 20  else 0
-
-# Both in action
-if isReady then start() else wait()
-data as string then parse(data) else log("Bad data\n")
+    # as: driven by a type
+    const n is value as int else 0              # if not an int, 0
+    const flag is value as int then 20 else 0   # if an int, 20, else 0
+    @print("{n} {flag}\n")
+}
 ```
 
 ### match (values and union types)
@@ -168,15 +214,16 @@ Arm syntax and delimiters:
 
 - **Pattern arms**: `pattern then BODY`
 - **Else arm**: `else BODY` (no then)
-- **Body**: expression (end with ` `) or block `{ ... }` (no trailing ` `)
+- **Body**: an expression or a block `{ ... }`
+- Arms are separated by a comma or a line break
 
 Match on union types:
 
 ```doxa
-fn kind(value :: int | float) returns(string) {
+function kind(value :: int | float) returns string {
     return match value {
-        int then @print("integer\n")
-        float then @print("float\n")
+        int then "integer",
+        float then "float",
     }
 }
 ```
@@ -186,23 +233,24 @@ Match on enums and values:
 ```doxa
 enum Color { Red, Green, Blue }
 
+const color is Color.Red
 var msg1 is match color {
-    .Red then "It's red"
-    .Blue then "It's blue"
+    .Red then "It's red",
+    .Blue then "It's blue",
     else "It's something else"
 }
 
 const x is 5
 var msg2 is match x {
-    0 then "It's zero"
-    5 then "It's five"
+    0 then "It's zero",
+    5 then "It's five",
     else "It's something else"
 }
 
 const s is "big"
 var msg3 is match s {
-    "big" then "It's big"
-    "small" then "It's small"
+    "big" then "It's big",
+    "small" then "It's small",
     else "It's something else"
 }
 ```
@@ -236,12 +284,16 @@ subject never holds (`E1003`).
 
 Block arms in match:
 
+<!-- given
+enum Color { Red, Green, Blue }
+const color is Color.Red
+-->
 ```doxa
 var msg is match color {
-    # semicolons can be used to represent line breaks
-    .Red then { @print("stop\n"); "red"}
-    .Green then { @print("go\n"); "green"
-    else { @print("caution\n"); "yellowish"}
+    # a semicolon stands for a line break
+    .Red then { @print("stop\n"); "red" },
+    .Green then { @print("go\n"); "green" },
+    else { @print("caution\n"); "yellowish" }
 }
 ```
 
@@ -249,7 +301,39 @@ Notes:
 
 - **Narrowing**: a single-pattern arm narrows the subject to the member that arm selected, so its fields, arithmetic and later casts read as that member — the same contract `as` gives its branches. The subject may be a variable or a struct field (`match h.val { int then h.val + 1, … }`). An `else` arm narrows nothing (any member may have arrived) and an arm listing several patterns is not narrowed (any of them could have selected it).
 - **Exhaustiveness**: A match on an enum or a group covers every variant or member, or ends in `else` (E1033). A match on a union whose value is used covers every member or ends in `else`, since an uncovered member would leave it without a value; as a statement, it may cover only the members it needs.
-- **Result type**: All arms must produce a compatible result type. For block arms, the last expression is the arm's value.
+- **Result type**: All arms must produce a compatible result type. For block arms, the last expression is the arm's value. An arm that leaves (`return`, `break`, `continue`, `@panic`) has no value and adds nothing to the match's type.
+
+### defer
+
+`defer` runs a statement, or a block, when the block it is written in ends:
+at its `}`, or at a `return`, `break` or `continue` that leaves it. Several run
+last first.
+
+```doxa
+function work(n :: int) returns int {
+    defer @print("closed\n")
+    defer { @print("flushed\n") }
+    if n > 1 then {
+        defer @print("checked\n")
+        @print("big\n")
+    }
+    return n * 2
+}
+
+@print("{work(2)}\n")
+```
+
+<!-- prints -->
+```text
+big
+checked
+flushed
+closed
+4
+```
+
+In a loop's body it runs at the end of every iteration. At the top level of the
+entry file it runs after the `entry` function returns.
 
 ### Quick reference
 

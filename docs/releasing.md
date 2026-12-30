@@ -18,6 +18,10 @@ five archive tests pass, the workflow publishes the tested files and
 `SHA256SUMS` with generated notes. Tags with a suffix such as `-alpha.1`
 create GitHub prereleases.
 
+Every release, prereleases included, then publishes the
+[docs site](https://mirror-shades.github.io/doxa/) from the tagged commit, so the
+site describes the latest release and not `master`.
+
 To build the same packages locally, use an empty output directory and
 Python 3.11 or newer for compression. This command writes archives under
 `release-out/dist/` and makes no changes to GitHub.

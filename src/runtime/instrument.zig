@@ -1,5 +1,5 @@
-//! The instrumented runtime (`--instrument=`, `plan/diagnostics-and-observability.md`
-//! step 4). An instrumented build's generated root declares `doxa_instrument`,
+//! The instrumented runtime (`--instrument=`, `docs/debugging.md`).
+//! An instrumented build's generated root declares `doxa_instrument`,
 //! the members it was built with. That declaration is part of the root source,
 //! so each set of members is its own runtime object, and an uninstrumented
 //! runtime carries none of this.

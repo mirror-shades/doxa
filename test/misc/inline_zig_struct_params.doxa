@@ -1,5 +1,5 @@
-# A Doxa struct crosses into Zig as a parameter (plan/inline-zig-structs.md,
-# plan/c-header-wrapping.md step 3): the emitter reads each leaf field, the
+# A Doxa struct crosses into Zig as a parameter
+# (docs/zig.md): the emitter reads each leaf field, the
 # wrapper reassembles the Zig mirror, and every leaf is borrowed for the call.
 enum Level { Low, High }
 

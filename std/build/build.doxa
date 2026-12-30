@@ -280,8 +280,8 @@ function compileArtifact(compiler :: string, c :: Context, art :: Executable) re
 # and reported success while leaving a stale binary in place — including when the
 # program no longer compiled at all. Re-deriving the module closure in this layer
 # would mean duplicating the compiler's import resolution, so the check is the
-# driver's alone; `plan/incremental-builds.md` tracks the whole-unit manifest
-# that will make the driver able to answer this content-accurately.
+# driver's alone. The driver compares the content of what it was given, so an
+# unchanged program is quick to build again.
 public function run(c :: Context) returns process.Term | error.Err {
     # A cross target must name its OS; an empty OS is never silently resolved to
     # the host.

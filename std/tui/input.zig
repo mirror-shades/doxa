@@ -1,7 +1,7 @@
 //! Input: the decoder from the bytes a terminal sends to the events a
 //! program reads.
 //!
-//! One decoder serves every platform (`plan/terminal.md`, Decoder). The
+//! One decoder serves every platform. The
 //! POSIX backends feed it what `read` returns, the Windows backend the
 //! characters its key records carry, and a headless session the bytes of
 //! stdin. It reads the xterm dialect: CSI and SS3 keys with xterm modifiers,

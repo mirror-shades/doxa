@@ -1,5 +1,5 @@
 //! Debug information beside an ELF binary, not in it, as Windows keeps a
-//! `.pdb` (`plan/diagnostics-follow-up.md` step 2). Zig's `objcopy` cannot
+//! `.pdb`. Zig's `objcopy` cannot
 //! rewrite an ELF executable yet, so the compiler does it here.
 //!
 //! The linked binary itself becomes `<binary>.debug`: an unstripped binary

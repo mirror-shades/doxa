@@ -1,0 +1,34 @@
+# An `if` with a branch whose value is `nothing` may be `nothing`, as a `match`
+# may. A branch that leaves instead adds nothing to the type.
+function size(s :: string) returns int | nothing {
+    return if s == "" then nothing else @length(s)
+}
+
+function none() {}
+
+function early(n :: int) returns int {
+    var x is if n == 0 then return 4 else n
+    var y is if n < 0 then @panic("negative") else x
+    return x + y
+}
+
+entry function main() {
+    const n is @length("ab")
+    size("")?
+    size("abc")?
+    var a is if n == 2 then none() else 1
+    a?
+    var b is if n == 2 then { lift nothing } else { lift 1 }
+    b?
+    # This was an internal error.
+    var c is if n == 1 then nothing else if n == 2 then 1 else "s"
+    c?
+    var d :: int | nothing is 3
+    d is if n == 1 then 5 else nothing
+    d?
+    early(0)?
+    each i in [1, 2] {
+        const e is if i == 1 then continue else i
+        e?
+    }
+}

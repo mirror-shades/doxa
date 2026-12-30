@@ -5,8 +5,7 @@
 //! terminal shows. `present` compares them and appends to one byte buffer
 //! the cursor moves, style changes and clusters that turn front into back,
 //! inside synchronized output, then makes front a copy of back. A present
-//! that changes no cell and no cursor appends nothing (`plan/terminal.md`,
-//! Present).
+//! that changes no cell and no cursor appends nothing.
 //!
 //! Pure: no I/O and no global state. The session owns a `Screen`, writes
 //! what `present` appends in one write, and tells it when the terminal's

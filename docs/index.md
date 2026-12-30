@@ -1,6 +1,6 @@
 # Doxa
 
-```
+```text
 Everything is real and is not real,
 Both real and not real,
 Neither real nor not real.
@@ -10,7 +10,7 @@ This is Lord Buddha’s teaching.
     Verses on the Middle Way (2nd–3rd century CE)
 ```
 
-Doxa is a simple to write, highly readible language based on four corned logical values inspired by the logic of Nagarjuna. In Doxa there are no booleans. Doxa instead uses a four cournered logical unit called a tetra. Tetras can represent true and false, which act as you would expect them to in a traditional programing language.
+Doxa is a simple to write, highly readable language with four-cornered logical values, inspired by the logic of Nagarjuna. In Doxa there are no booleans. Doxa instead uses a four-cornered logical unit called a tetra. Tetras can represent true and false, which act as you would expect them to in a traditional programming language.
 
 ## Documentation
 
@@ -21,7 +21,7 @@ Doxa is a simple to write, highly readible language based on four corned logical
 - [Arithmetic](math.md) — operators, type promotion, division semantics
 - [Alias parameters](alias.md) — `^` parameters for explicit, stack-bound caller mutation
 - [Arrays](arrays.md) — dynamic, fixed, and const array storage
-- [Control flow](control.md) — `if`, `match`, `as`, and related branching
+- [Control flow](control.md) — `if`, `match`, `as`, `defer`, and related branching
 - [Loops](loops.md) — composable `for` / `while` / `do` loop forms
 - [Memory management](memory.md) — arena scopes and how allocation is tied to blocks
 - [Methods and intrinsics](methods.md) — `@` intrinsics

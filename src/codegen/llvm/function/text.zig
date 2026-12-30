@@ -9,7 +9,7 @@ const ValueId = ir.ValueId;
 // ── Text ──
 
 /// `values`, the parts of a concatenation, as an array of `%DoxaValue`: what
-/// `doxa_str_concat` and `doxa_str_append` read (`plan/strings.md`, Phase 3).
+/// `doxa_str_concat` and `doxa_str_append` read.
 /// A string is its pointer and length; a scalar is its bits under its tag.
 /// The array's address.
 pub fn parts(self: *FunctionEmitter, values: []const ValueId) Error![]const u8 {

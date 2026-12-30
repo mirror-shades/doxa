@@ -1,4 +1,4 @@
-# A Zig function returns a Doxa struct (plan/inline-zig-structs.md): the
+# A Zig function returns a Doxa struct: the
 # wrapper declares its Zig mirror from the Doxa declaration, hands each field
 # back, and the struct is built in the caller's arena.
 enum Level { Low, High }

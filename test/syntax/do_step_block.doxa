@@ -1,0 +1,18 @@
+# The step of a `do` may be a block, with or without a `for` or `while` before
+# it. A block on the next line is a statement of its own.
+entry function main() {
+    var n is 0
+    do { n += 1 } {
+        if n == 1 then continue
+        if n > 3 then break
+        @print("{n}\n")
+    }
+    @print("after {n}\n")
+    do {
+        @print("once\n")
+        break
+    }
+    {
+        @print("own block\n")
+    }
+}

@@ -1,4 +1,4 @@
-# String variables are buffers (plan/strings.md, Phase 1): each append form
+# String variables are buffers: each append form
 # grows the variable in place, and every value taken from it before an append
 # keeps showing what it held.
 

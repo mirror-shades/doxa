@@ -7,7 +7,7 @@
 //! takes finished results from the mailbox with `poll` and never touches a
 //! socket.
 //!
-//! Rules every part of this file keeps (plan/http-robustness.md):
+//! Rules every part of this file keeps:
 //!
 //! - **Main-thread confinement.** Tasks never call into the Doxa runtime and
 //!   never touch arena memory. Every `pub fn` here is called by the Doxa

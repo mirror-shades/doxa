@@ -8,7 +8,7 @@ already have. It ships no debugger of its own.
 Every `run` and `compile` carries debug information unless you pass
 `--strip`:
 
-```
+```sh
 doxa compile main.doxa -o bin/main          # with debug info
 doxa compile --strip main.doxa -o bin/main  # without
 ```
@@ -71,7 +71,7 @@ What a debugger sees:
 A program follows a [runtime fault](methods.md#runtime-faults)'s line with the
 Doxa frames that led to it, innermost first:
 
-```
+```text
 Index out of bounds at b.doxa:2:12: index 7, length 3
   in get at b.doxa:2:12
   in outer at b.doxa:6:5
@@ -93,7 +93,7 @@ alone.
 A trace shows at most 64 frames. A run of one frame, as deep recursion makes,
 prints once and then its count, and a trace cut short says so:
 
-```
+```text
 Stack overflow
   in walk at t.doxa:1:61
   in walk at t.doxa:1:72
@@ -110,7 +110,7 @@ frames that led to it, and the program ends with the platform's crash status
 (an access violation on Windows, a signal elsewhere), as a native program
 would:
 
-```
+```text
 Invalid memory access at address 0x10
   in main at crash.doxa:9:5
 ```
@@ -139,12 +139,12 @@ optimized build (`--opt=2`): it measures the program you ship.
 
 A sampler answers *how long*. To learn *how often*, instrument the build:
 
-```
+```sh
 doxa run fib.doxa --instrument=calls
 doxa report fib.doxa
 ```
 
-```
+```text
 ==========================================
 Calls
 ==========================================
@@ -178,7 +178,7 @@ row of their own.
 `--emit-complexity` asks the compiler what each loop repeats, without running
 anything:
 
-```
+```sh
 doxa run loops.doxa --emit-complexity
 doxa report loops
 ```

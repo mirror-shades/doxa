@@ -1,5 +1,5 @@
-//! The borrow `each n in ^path` takes (`docs/loops.md`, plan/plain-store-copies.md
-//! step 3). The body may change the elements through `n`, so nothing else in
+//! The borrow `each n in ^path` takes (`docs/loops.md`).
+//! The body may change the elements through `n`, so nothing else in
 //! it may write or lend the path, a prefix of it, or anything under it. A
 //! method that writes its receiver writes the path it is called on.
 //!

@@ -116,7 +116,7 @@ fn structLeafArgs(self: *FunctionEmitter, object: []const u8, id: ir.StructId) E
 // struct's fields in turn, depth-first in declaration order) through an
 // out-parameter of its own, the order `inline_zig.appendStructLeaves` writes
 // them in. The struct is built here, the way a struct literal is, so its
-// layout stays the emitter's alone (`plan/inline-zig-structs.md`).
+// layout stays the emitter's alone.
 
 /// The slot a leaf comes back through: a string's is a `(ptr, len)` pair.
 const LeafSlot = struct { at: []const u8, len: ?[]const u8 = null };

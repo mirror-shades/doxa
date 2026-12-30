@@ -1,4 +1,4 @@
-# `each n in ^path` (plan/plain-store-copies.md step 3): the body changes the
+# `each n in ^path`: the body changes the
 # elements through `n`. A plain `each n in arr` binds a copy of each element.
 struct P {
     public x :: int,

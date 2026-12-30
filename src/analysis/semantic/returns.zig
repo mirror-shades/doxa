@@ -184,12 +184,26 @@ pub fn checkBareReturn(self: *SemanticAnalyzer, location: Location) void {
 /// the function on every path. A `break` or `continue` ends the list without
 /// leaving it.
 pub fn statementsLeave(self: *SemanticAnalyzer, statements: []const ast.Stmt) ErrorList!bool {
+    return statementsEscape(self, statements, .function);
+}
+
+/// Whether evaluating `expr` never comes to a value: every path leaves the
+/// function, or goes on to somewhere else in it by a `break` or `continue`.
+pub fn neverGivesValue(self: *SemanticAnalyzer, expr: *ast.Expr) ErrorList!bool {
+    return expressionEscapes(self, expr, .expression);
+}
+
+/// What control has to leave: the function, or only the expression it is in,
+/// which a `break` or `continue` leaves too.
+const Escape = enum { function, expression };
+
+fn statementsEscape(self: *SemanticAnalyzer, statements: []const ast.Stmt, escape: Escape) ErrorList!bool {
     for (statements) |stmt| {
         switch (stmt.data) {
             .Return => return true,
-            .Break, .Continue => return false,
+            .Break, .Continue => return escape == .expression,
             .Expression => |expr| if (expr) |e| {
-                if (try expressionLeaves(self, e)) return true;
+                if (try expressionEscapes(self, e, escape)) return true;
             },
             else => {},
         }
@@ -197,31 +211,32 @@ pub fn statementsLeave(self: *SemanticAnalyzer, statements: []const ast.Stmt) Er
     return false;
 }
 
-/// Whether evaluating `expr` leaves the function on every path: by a
-/// `return`, `unreachable`, `@panic` or `@exit`, by branches that all leave,
-/// or by a loop that never ends.
-fn expressionLeaves(self: *SemanticAnalyzer, expr: *ast.Expr) ErrorList!bool {
+/// Whether evaluating `expr` escapes on every path: by a `return`,
+/// `unreachable`, `@panic` or `@exit`, by branches that all escape, or by a
+/// loop that never ends.
+fn expressionEscapes(self: *SemanticAnalyzer, expr: *ast.Expr, escape: Escape) ErrorList!bool {
     return switch (expr.data) {
         .ReturnExpr, .Unreachable => true,
+        .Break => escape == .expression,
         .InternalCall => |call| call.method.type == .PANIC or call.method.type == .EXIT,
-        .Grouping => |inner| if (inner) |e| expressionLeaves(self, e) else false,
-        .Block => |block| statementsLeave(self, block.statements),
+        .Grouping => |inner| if (inner) |e| expressionEscapes(self, e, escape) else false,
+        .Block => |block| statementsEscape(self, block.statements, escape),
         .If => |branch| {
             const then_branch = branch.then_branch orelse return false;
             const else_branch = branch.else_branch orelse return false;
-            return try expressionLeaves(self, then_branch) and try expressionLeaves(self, else_branch);
+            return try expressionEscapes(self, then_branch, escape) and try expressionEscapes(self, else_branch, escape);
         },
         // Without a `then`, the narrowed value goes on past the `as`.
         .Cast => |narrowing| {
             const then_branch = narrowing.then_branch orelse return false;
             const else_branch = narrowing.else_branch orelse return false;
-            return try expressionLeaves(self, then_branch) and try expressionLeaves(self, else_branch);
+            return try expressionEscapes(self, then_branch, escape) and try expressionEscapes(self, else_branch, escape);
         },
         .Match => |match_expr| {
             const subject_type = self.getCachedExprType(match_expr.value) orelse return false;
             if (!try patterns.matchCovers(self, match_expr, subject_type)) return false;
             for (match_expr.cases) |case| {
-                if (!try expressionLeaves(self, case.body)) return false;
+                if (!try expressionEscapes(self, case.body, escape)) return false;
             }
             return true;
         },

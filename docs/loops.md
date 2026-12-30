@@ -1,19 +1,16 @@
 # Loops
 
-Doxa takes a unique approach to loops. The best way to think about it is that the loop syntax is fully composible. The structure of the full loop will be similar to anyone familiar to C style loops:
+A Doxa loop is built from up to three parts, each with its own keyword. A loop
+with all three reads like C's `for (int x = 0; x < 10; x++)`:
 
-```
-# doxa
+```doxa
 for x while x < 10 do x += 1 {
-  ...
-}
-# c
-for(int x, x < 10; x++) {
-
+    @print("{x}\n")
 }
 ```
 
-Each section of the above the for loop works the same, the key difference being each section is marked by its own keyword. This main advantage this provides is that each section of the for loop becomes decomposable. Doxa allows you to use any combination of loop constructs to add functionality to the loop as needed. Regardless of which construct you use, it will always follow the syntactical precedent of C loops: for -> while -> do.
+Each part is optional, so any combination is a loop. They always come in C's
+order: `for`, then `while`, then `do`.
 
 ## Loop Lifetimes
 
@@ -30,14 +27,23 @@ primitive values or borrows does not emit runtime arena operations at all.
 
 ### For Loops
 
-**Purpose**: Loop which has a scope-level int which persists between loops. The variable is always an int will be defaulted to 0 if not initialized.
+**Purpose**: A loop with an `int` of its own, which lasts from one iteration to
+the next. It starts at 0 unless given a value (`for x is 5`).
 
-```
+<!-- given
+function drawCard() returns int { return 6 }
+-->
+```doxa
 for hand {
-  hand += draw_card();
-  if hand > 21 then bust();
-  else if hand > 17 then hold();
-  else hit();
+    hand += drawCard()
+    if hand > 21 then {
+        @print("bust\n")
+        break
+    }
+    if hand > 17 then {
+        @print("hold at {hand}\n")
+        break
+    }
 }
 ```
 
@@ -45,17 +51,20 @@ for hand {
 
 **Purpose**: Condition-based loop that executes while a condition is true.
 
-```doxa
+```text
 while <condition> { ... }
 ```
 
-**Examples**:
-
+<!-- given
+var left is [3, 0, 5]
+function hasNext() returns tetra { return @length(left) > 0 }
+function next() returns int { return @remove(left, 0) }
+-->
 ```doxa
 # With early exit
-while has_next() {
-  const item is next()
-  if item == 0 then break
+while hasNext() {
+    const item is next()
+    if item == 0 then break
 }
 ```
 
@@ -63,41 +72,40 @@ while has_next() {
 
 **Purpose**: Step-focused loop that executes a step following each iteration. Following C traditions, steps always execute after each iteration of the loop body, before the next condition check.
 
-```doxa
+```text
 do <step> { ... }
 ```
 
-**Examples**:
-
+<!-- given
+import time from @std()
+const deadline is time.unix()
+-->
 ```doxa
-# Basic do loop
-const the_time is getTheTime()
-do the_time is getTheTime() {
-  if the_time > expiration_time then break
-}
-
-# complex do block
-do {
-  if getTheTime() > the_time + 100 then {
-    the_time is getTheTime()
-  } else log_too_early()
-} {
-
-  if the_time > expiration_time then {
-    break
-  } else {
-    log_loop()
-  }
+var now is time.unix()
+do now is time.unix() {
+    if now > deadline then break
 }
 ```
+
+The step may be a block of its own, followed by the body on the same line:
+
+```doxa
+var n is 0
+do { n += 1 } {
+    if n > 3 then break
+    @print("{n}\n")
+}
+```
+
+With one block, `do { ... }` has no step: the block is the body.
 
 ## Infinite Loops
 
 You can use `while true` or just `do` for infinite loops:
 
-```doxa
-while true { ... }  # Traditional infinite loop
-do { ... }          # Cleaner do-based infinite loop
+```text
+while true { ... }
+do { ... }
 ```
 
 ## Loop Combinations
@@ -110,18 +118,20 @@ var countdown is 10
 while countdown > 0 do {
     countdown -= 1
 } {
-    "T-minus " + countdown + " seconds"?
+    @print("T-minus {countdown} seconds\n")
 }
-"Liftoff!"?
+@print("Liftoff!\n")
 ```
 
 ### For Do Loop
 
+<!-- given
+function getReading() returns int { return 9 }
+-->
 ```doxa
-var sensor_reading is 0
-for reading do reading is get_reading() {
+for reading do reading is getReading() {
     if reading > 7 then {
-        @print("Warning: reading is too high!")
+        @print("Warning: reading is too high!\n")
         break
     }
 }
@@ -132,9 +142,8 @@ for reading do reading is get_reading() {
 ```doxa
 # Default initialization: process tasks until done
 var tasks is ["Write report", "Submit assignment", "Attend meeting"]
-var index is 0  # we start at index 0
-for index while index < tasks.length do index += 1 {
-    "Task: " + tasks[index]?
+for index while index < @length(tasks) do index += 1 {   # index starts at 0
+    @print("Task: {tasks[index]}\n")
 }
 
 # Explicit initialization with complex do block
@@ -143,31 +152,21 @@ for i is 0 while i < @length(tasks) do {
     i += 1
     @print("Progress: {i} / {@length(tasks)}\n")
 } {
-    @print("Now doing: tasks[i]\n")
+    @print("Now doing: {tasks[i]}\n")
 }
 ```
 
 ## Loop Table
 
-Here are all the possible combinations for loops using these constructs. Notice that regardless of which constructs you choose, they will be ordered for -> while -> do.
-
-Loops with an int exposed:
-`for x`
-
-Loops while a given condition met  
-`while y`
-
-Loops using a given step  
-`do z`
-
-Loops while a given condition met using a given step  
-`while y do z`
-
-Loops with an index using a given step  
-`for x do z`
-
-Loops with an int exposed while a given condition met using a given step  
-`for x while y do z`
+| Loop | What it adds |
+| --- | --- |
+| `for x` | An `int` |
+| `while y` | A condition |
+| `do z` | A step |
+| `for x while y` | An `int` and a condition |
+| `for x do z` | An `int` and a step |
+| `while y do z` | A condition and a step |
+| `for x while y do z` | All three |
 
 ## Collection Iteration
 
@@ -175,20 +174,26 @@ Loops with an int exposed while a given condition met using a given step
 
 `each` provides syntactic sugar for iterating over collections:
 
+<!-- given
+var numbers is [10, 20]
+-->
 ```doxa
-each item in collection { ... }
-each item at index in collection { ... }
-each item in ^collection { ... }   # the body changes the elements
+each item in numbers { @print("{item}\n") }
+each item at index in numbers { @print("{index}: {item}\n") }
+each item in ^numbers { item += 1 }   # the body changes the elements
 ```
 
-**Expands to**, except that `collection` is evaluated once, before the first iteration (as is a range's end):
+The second is this loop, except that the collection (or a range's end) is
+evaluated once, before the first iteration:
 
+<!-- given
+var numbers is [10, 20]
+-->
 ```doxa
-for i while i < @length(collection) do i += 1 {
-  item is collection[i]
-  # or with index:
-  const index is i
-  ...
+for i while i < @length(numbers) do i += 1 {
+    const item is numbers[i]
+    const index is i
+    @print("{index}: {item}\n")
 }
 ```
 

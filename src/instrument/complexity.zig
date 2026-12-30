@@ -1,5 +1,5 @@
 //! Static complexity findings (`--emit-complexity`,
-//! `plan/diagnostics-and-observability.md` step 6): what each loop repeats,
+//! `docs/debugging.md`): what each loop repeats,
 //! read off the register HIR after the arena pass, the HIR that ships. The
 //! loops are the ones lowering recorded and the arenas the ones the arena pass
 //! kept (`loops.zig`); nothing is re-derived.

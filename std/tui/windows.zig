@@ -1,5 +1,5 @@
-//! The Windows backend: stdin and stdout through kernel32
-//! (`plan/terminal.md`, Platform backends). Zig's standard library declares
+//! The Windows backend: stdin and stdout through kernel32.
+//! Zig's standard library declares
 //! no console call, so the calls are declared here, as the runtime declares
 //! its own (`src/runtime/win32.zig`).
 //!

@@ -28,7 +28,7 @@ var x is 10
 A placeholder holds exactly one expression: `"{x y}"` is an error at the `y` (E2023), never
 `"{x}"` with the rest dropped.
 
-Interpolation works wherever a string literal is accepted: in `@print` / `@println` calls,
+Interpolation works wherever a string literal is accepted: in `@print` and `std.io.println` calls,
 variable initialisers, function arguments, and so on. A module path and a `match` pattern
 are constants, so a string there holds no placeholder.
 
@@ -81,6 +81,9 @@ plus room to grow. Appending to it writes into that room, and when the room runs
 the variable moves to a buffer twice the size. Building a string in a loop therefore
 costs time and memory in proportion to its length:
 
+<!-- given
+const words is ["a", "b"]
+-->
 ```doxa
 var out is ""
 each word in words {
@@ -102,11 +105,11 @@ purpose — rewriting a byte would make every string store a copy.
 ## Underlying u8 array
 
 Strings are stored as an array of unsigned 8-bit bytes. This means you can bridge between
-strings and byte data with `pack` and `unpack`:
+strings and byte data with `@pack` and `@unpack`:
 
 | Builtin                | Signature                | Description                          |
 |------------------------|--------------------------|--------------------------------------|
-| `@pack(bytes)`         | `byte[]` → `string`      | Interpret each byte as a u8 codepoint |
+| `@pack(bytes)`         | `byte[]` → `string`      | Make a string of these bytes |
 | `@unpack(string)`      | `string` → `byte[]`      | Decompose a string into byte values  |
 
 ```doxa
@@ -124,12 +127,12 @@ same way as any other `byte` context. `@unpack` decomposes a string byte-for-byt
 | Expression                    | Result              |
 |-------------------------------|---------------------|
 | `"abc" + "def"`               | `"abcdef"`          |
-| `length("hello")`             | `5`                 |
+| `@length("hello")`             | `5`                 |
 | `"hello"[0]`                  | `"h"` (a 1-byte string) |
 | `"こんにちは"[0]`             | the leading byte of the first character, as a string |
-| `string(42)`                  | `"42"`              |
-| `string(3.14)`                | `"3.14"`            |
-| `type("hello")`               | `"string"`          |
+| `@string(42)`                  | `"42"`              |
+| `@string(3.14)`                | `"3.14"`            |
+| `@type("hello")`               | `"string"`          |
 
 A `string` and a `byte[]` do not share elements. Indexing, `@pop`, `@remove`, and
 `@slice` on a `string` produce `string`s; the same operations on a `byte[]` produce

@@ -1,5 +1,5 @@
 //! The static memory report (`--emit-memory`,
-//! `plan/diagnostics-and-observability.md` step 9): where every allocation
+//! `docs/memory.md`): where every allocation
 //! lives and when its arena is reclaimed, and every copy the compiler placed,
 //! kept or removed, with what it was for. It reads the HIR that ships (what
 //! the arena pass kept) and the pass's own record of what it removed

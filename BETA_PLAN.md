@@ -9,7 +9,7 @@ New language features go to the post-beta list. Anything unfinished must be
 finished or explicitly marked experimental/deferred and removed from beta
 promises.
 
-**Phases 0, 2 and 4 complete, Phases 1 and 3 in progress** · Last updated 2026-12-24
+**Phases 0, 2 and 4 complete, Phases 1, 3 and 5 in progress** · Last updated 2026-12-30
 
 - Verified cutoff: [`d67ef634a4de7e76d6e58553ab14f2dadd98f5bb`](https://github.com/mirror-shades/doxa/commit/d67ef634a4de7e76d6e58553ab14f2dadd98f5bb) (master, Zig 0.16.0).
 - History after `39a577b0` was rewritten by 2026-12-24 to change commit emails.
@@ -157,9 +157,9 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 
 | Location | Item | Action |
 | --- | --- | --- |
-| `src/runtime/print.zig:291` | "render Nothing with proper textual payload" | `nothing` is the documented rendering; remove the TODO |
-| 40 references to `plan/*.md` in `src/` and `std/`, 43 in `test/` | The `plan/` directory is not in the repo (13 distinct files, most often `plan/strings.md` and `plan/plain-store-copies.md`) | Rewrite each as a self-contained comment or point it at `docs/`; or check the plan files in if they are meant to stay |
-| `test/misc/group_equals_member.doxa:7` | Stale B015 comment about equal indexes | `test/misc/group_through_union.doxa` already checks distinct members with the same index |
+| `src/runtime/print.zig:291` | "render Nothing with proper textual payload" | `nothing` is the documented rendering. Removed 2026-12-30 |
+| References to `plan/*.md` in `src/`, `std/`, `test/`, `build.zig` and `docs/` | The `plan/` directory is not in the repo, and its files are outdated | Each comment now stands on its own or points at `docs/`. Done 2026-12-30 |
+| `test/misc/group_equals_member.doxa:7` | Stale B015 comment about equal indexes | `test/misc/group_through_union.doxa` already checks distinct members with the same index. Removed 2026-12-30 |
 | `plan.md` (repo root, ignored by `.gitignore`) | Historical array-storage notes that describe a superseded lowering | Keep the supported behavior in the array guide. The local file is outside the cutoff |
 
 **Docs stubs:** none. Every section in `docs/` and `docs/getstarted/` has
@@ -418,6 +418,16 @@ Split into three independently verifiable tracks.
       It named no file or line, and in a `zig` block it named the block. Both now
       point at the second function and note the first
       (`zig_file_duplicate_function_error.doxa`, `zig_duplicate_function_error.doxa`).
+- [x] Found while checking the docs, 2026-12-30:
+  - [x] `if c then nothing else 1` was refused where `int | nothing` was
+        expected, and beside a second type it was an internal error
+        (`if_nothing_branch.doxa`, `if_block_without_lift_error.doxa`).
+  - [x] A `match` arm that leaves, as in `match n { 4 then return 1, else 2 }`,
+        added `nothing` to the match's type (`match_leaving_arm.doxa`).
+  - [x] `do { step } { body }` with no `for` or `while` took the step as the body
+        (`do_step_block.doxa`).
+  - [x] Removed the unfinished `⊟` operator, whose error named a compiler
+        internal (`paradoxical_not_error.doxa`).
 - [x] Unused warnings name an unused struct, enum or group a "type" and come
       out in source order within each scope (`test/test_cli.zig`).
 
@@ -595,20 +605,38 @@ malformed/large input does not crash or hang the server.
 
 ## Phase 5 — Documentation, examples, and performance baseline
 
-- [ ] README Known limitations/Roadmap match actual behavior; remove stale
+- [x] README Known limitations/Roadmap match actual behavior; remove stale
       internal references and completed items.
-- [ ] Verify docs navigation/links: `mkdocs.yml` includes all intended pages.
-- [ ] `docs/arrays.md`, `docs/debugging.md`, `docs/zig.md`,
+- [x] Verify docs navigation/links: `mkdocs.yml` includes all intended pages.
+      `docs/drafts` is left out of the site.
+- [x] `docs/arrays.md`, `docs/debugging.md`, `docs/zig.md`,
       `docs/supported-surface.md` match implementation; document deferred
-      limitations explicitly (e.g. macOS dSYM backtrace).
-- [ ] Run all examples and README snippets in CI or archive them with a
-      verification note.
+      limitations explicitly (e.g. macOS dSYM backtrace). Checked by running
+      what they claim on Linux x64, 2026-12-30. The macOS and Windows parts of
+      `docs/debugging.md` were read, not run.
+- [x] Run all examples and README snippets in CI or archive them with a
+      verification note. `test/test_docs.zig`, in `zig build test`, compiles every
+      `doxa` block in README.md, demo/README.md and docs/, checks the errors
+      and output a page promises, runs `demo/bf.doxa` and compiles
+      `demo/ws/echo.doxa`. When it was written, 67 of the blocks failed.
+      The WASI build in demo/README.md is noted there as failing.
+  - [ ] pass CI on all five targets with it
 - [x] `demo/compiler` is a self-hosting prototype, not a demo. It is not part
       of the beta and is not expected to compile.
-- [ ] Run docs build in CI and verify no broken links.
+- [ ] Run docs build in CI and verify no broken links. The Linux x64 job now runs
+      `mkdocs build --strict`, which passes locally; not yet run in CI.
+- [ ] Publish the docs site on each release, pre-releases included. The `docs` job
+      in `release.yml` does it after the archives are published. Rehearsed against
+      a local copy of the repo; the first real run is the next release tag.
 - [x] Confirm `last_diagnostics.log` and `o.bin` are absent from tracked files.
-- [ ] Review scratch `.doxa` files and ignore rules for generated artifacts.
+- [x] Review scratch `.doxa` files and ignore rules for generated artifacts.
+      `.gitignore` ignores everything it does not list, and no tracked file
+      matches an ignore rule (2026-12-30). Deleted `scripts/build.doxa`, which
+      did not compile and which nothing used.
 - [x] Run the Linux benchmark comparison in CI (`zig build benchmark -- --runs 1`).
+- [x] Condense `docs/performance.md` to the model, what the compiler does today,
+      what is left and how to measure. The September table, which predates checked
+      overflow, is gone; the snapshot below takes its place.
 - [ ] Record a performance snapshot on the cutoff tree: run
       `doxa run test/benchmark/suite.doxa -- --runs 10 --write` (per
       `docs/performance.md`), store the raw results and methodology in
@@ -664,4 +692,5 @@ cross-platform CI, and a tested release candidate.
   headers for unsized const literals and hoisting fixed buffers.
 - Unsupported targets (WASI, big-endian debug info, `.dSYM` backtraces).
 - Warnings for a duplicated match arm and for arms after `else`.
+- Paradoxical operators, such as `⊟`.
 - New language features of any kind.

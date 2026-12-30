@@ -1,3 +1,5 @@
+# Zig blocks
+
 `zig` blocks are embedded Zig modules.
 
 Zig can be brought into a Doxa program two ways, both subject to the same rules below:
@@ -9,6 +11,11 @@ Both forms are validated by the same extractor and lower to the same code genera
 
 ## File imports
 
+<!-- given mathutil.zig
+pub fn double(x: i64) i64 {
+    return x * 2;
+}
+-->
 ```doxa
 module Math from "mathutil.zig"
 
@@ -30,6 +37,12 @@ const n is Math.double(21)
 Both forms may `@import` other `.zig` files and call into them. An inline block
 imports a file beside the `.doxa` file that declares it:
 
+<!-- given calc/engine.zig
+pub fn twice(x: i64) error{Negative}!i64 {
+    if (x < 0) return error.Negative;
+    return x * 2;
+}
+-->
 ```doxa
 enum Fail { Negative }
 

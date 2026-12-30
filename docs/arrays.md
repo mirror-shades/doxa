@@ -3,8 +3,8 @@
 Arrays are dynamic by default. They are declared by adding square brackets after the type. Nested arrays are declared by using multiple brackets. By default arrays are stored on the heap.
 
 
-```
-var arr :: int [] is [1, 2, 3, 4]
+```doxa
+var arr :: int[] is [1, 2, 3, 4]
 var n_arr :: int[][] is [[1, 2], [3, 4]]
 
 @print("{arr[1]}") # 2
@@ -75,7 +75,7 @@ An array literal assigned to a union takes the type of the union's array member,
 var dyn_arr is [1, 2, 3]
 var fixed_arr :: int[3] is dyn_arr
 const snapshot is fixed_arr
-fixed_arr[0] is 9 # dyn_arr[0] and snapshot[0] are still 1
+fixed_arr[0] is 9   # dyn_arr[0] and snapshot[0] are still 1
 ```
 
 ### Concatenation
@@ -88,9 +88,9 @@ An array literal takes its element type from the array beside it, and each of it
 var floats :: float[] is [1.5]
 var ints :: int[] is [1, 2]
 floats + [1, 2]                       # [1.5, 1.0, 2.0]
-floats + ints                         # error: float[] and int[]
-[1] + [2.5]                           # error: int[] and float[]
-var both :: float[] is [1] + [2.5]    # [1.0, 2.5]
+floats + ints                         # ✗ E1003: float[] and int[]
+[1] + [2.5]                           # ✗ E1003: int[] and float[]
+var joined :: float[] is [1] + [2.5]    # [1.0, 2.5]
 ```
 
 ### Performance

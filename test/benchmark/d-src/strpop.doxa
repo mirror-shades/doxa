@@ -1,6 +1,6 @@
 module std from @std()
 
-# Pop a string to empty (plan/strings.md, Phase 0), counting the bytes that are
+# Pop a string to empty, counting the bytes that are
 # "a". The text cycles through "abc", built in a byte array before the timer.
 public entry function main() {
     const size is 10_000

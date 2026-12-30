@@ -70,8 +70,7 @@ pub const Emitter = struct {
         /// and the runtime's backtrace walk the frame-pointer chain. Clang
         /// sets the same for C there. Linux arm64 needs the chain for
         /// overflow reports. Elsewhere it is off: it cost a
-        /// call-bound benchmark about 5% (`plan/diagnostics-follow-up.md`
-        /// step 7).
+        /// call-bound benchmark about 5%.
         frame_pointers: bool,
         /// The program can read a return address (`llvm.returnaddress`),
         /// which `__doxa_enter` records so a backtrace stops at the entry.

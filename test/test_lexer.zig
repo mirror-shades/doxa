@@ -111,7 +111,7 @@ test "lexer: int literal above i64 max reports a compile error" {
     try testing.expect(reporter.hasCompileErrors());
 }
 
-// ── String literals: one scanner (plan/front-end-invariants.md Step 3) ──
+// ── String literals: one scanner ──
 
 const StringSegment = @import("../src/types/types.zig").StringSegment;
 

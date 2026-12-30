@@ -68,7 +68,6 @@ pub const TokenType = enum {
     IN, // in
     AT, // at
     XOR, // xor
-    NOT_PARADOXICAL, // ⊖
     EXISTS, // exists ∃
     FORALL, // forall ∀
     FROM, // from import

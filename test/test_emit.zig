@@ -857,7 +857,7 @@ test "emit: a constant reached through a binding is still a constant" {
 // Descriptor skip
 // ---------------------------------------------------------------------------
 
-// B2/B3-lite (plan/performance-upgrades.md): a scalar-only struct that is never
+// A scalar-only struct that is never
 // reflected and never crosses a container or function boundary is
 // descriptor-free. It is allocated as its bare words, with no header naming a
 // descriptor (`doxa_struct_new`), and a store that crosses a scope boundary
@@ -1273,8 +1273,7 @@ test "param effects: an argument is copied by a call that can write it, and by n
 }
 
 // A struct argument to Zig crosses as its leaf fields, read where it lives:
-// the call copies nothing and hands the bridge no pointer into the struct
-// (`plan/inline-zig-structs.md`, struct parameters).
+// the call copies nothing and hands the bridge no pointer into the struct.
 const zigStructParamSource =
     \\struct Inner { public x :: int, public y :: float }
     \\struct Pair { public left :: Inner, public name :: string }
@@ -2648,7 +2647,7 @@ test "memory: where allocations live, the copies kept and removed, the arenas dr
     defer allocator.free(text);
 
     // The template `name` returns is built where it goes, in its caller's
-    // arena (`plan/strings.md`, Phase 3), so returning it copies nothing.
+    // arena, so returning it copies nothing.
     try expectContains(text, "  mem.doxa:10:5\tname\tstring\tin the caller's arena; reclaimed when the caller returns\n");
     try expectContains(text, "  mem.doxa:10:5\tname\tstring\tthe value itself, which already lives there: returned\n");
     // Copies: one stored from a loop into a string variable that outlives
@@ -2702,7 +2701,7 @@ test "string buffers: a push loop appends in place, with no copy and no loop are
     const ir_text = try emitIrFor(allocator, &tmp, stringPushSource, "--opt=0");
     defer allocator.free(ir_text);
     const body = functionBody(ir_text, "build") orelse return error.FunctionNotEmitted;
-    // `s` is a buffer the push grows (`plan/strings.md`): nothing builds a
+    // `s` is a buffer the push grows: nothing builds a
     // new string, nothing copies one out of the loop, and the loop's arenas
     // hold nothing, so they are gone. `const t is s` shares the bytes.
     try testing.expect(std.mem.indexOf(u8, body, "call void @doxa_str_append_string(") != null);
@@ -2744,7 +2743,7 @@ test "string views: a slice or an index allocates nothing; one kept longer is co
     const ir_text = try emitIrFor(allocator, &tmp, stringViewSource, "--opt=0");
     defer allocator.free(ir_text);
     // `@slice` and `s[i]` are views of the parameter's bytes, so `window`
-    // allocates nothing and drops its arena (`plan/strings.md`, Phase 2).
+    // allocates nothing and drops its arena.
     const window = functionBody(ir_text, "window") orelse return error.FunctionNotEmitted;
     // Both are inline: no call at all.
     // The slice is one check and an address: nothing clamps its range.
@@ -2840,7 +2839,7 @@ test "string joins: an interpolation is one allocation; @pack of a fresh array k
     const ir_text = try emitIrFor(allocator, &tmp, stringJoinSource, "--opt=0");
     defer allocator.free(ir_text);
     // The int and the float are written into the one string the template
-    // makes; no piece is a string of its own (`plan/strings.md`, Phase 3).
+    // makes; no piece is a string of its own.
     const line = functionBody(ir_text, "line") orelse return error.FunctionNotEmitted;
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, line, "call void @doxa_str_concat("));
     try testing.expect(std.mem.indexOf(u8, line, "@doxa_int_to_string") == null);
@@ -2969,7 +2968,7 @@ test "retention: what a loop makes that no iteration reclaims, and what it grew 
     try expectContains(text, "  ret.doxa:5:9\trecord\tstring\tin the loop at ret.doxa:4:5: escapes into global `log`, kept until the program ends\n");
     // An append to a string variable grows its buffer in the function's
     // arena: an allocation, not something every iteration makes and keeps
-    // (B034, `plan/strings.md`).
+    // (B034).
     try expectContains(text, "  ret.doxa:12:9\tjoined\tstring\tin joined's arena; reclaimed when it returns (line 14)\n");
     try testing.expect(std.mem.indexOf(u8, text, "\tjoined\tstring\tin the loop at") == null);
     // What a block in the loop allocates is reclaimed every iteration.

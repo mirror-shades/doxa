@@ -1,4 +1,4 @@
-# Rejected: resizing the path an each borrows (plan/plain-store-copies.md step 3).
+# Rejected: resizing the path an each borrows.
 entry function main() {
     var xs is [1, 2]
     each n in ^xs {

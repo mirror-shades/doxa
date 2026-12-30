@@ -776,7 +776,7 @@ const TypeAuthority = struct {
     }
 };
 
-/// `plan/strings.md` rule 4: the runtime never frees, shrinks or rewrites
+/// The runtime never frees, shrinks or rewrites
 /// arena bytes before the arena resets, because a string value may still show
 /// bytes its buffer has grown out of. Only `scope_arena.zig`, the allocator
 /// itself, calls an allocator's free, resize or remap.
@@ -819,7 +819,7 @@ const ArenaBytes = struct {
                 const text = source[token.loc.start..token.loc.end];
                 for (verbs) |verb| {
                     if (!std.mem.eql(u8, text, verb)) continue;
-                    try step.addError("{s}: calls `.{s}`; only `scope_arena.zig` gives memory back, and only on a reset or exit (`plan/strings.md`, rule 4)", .{ path, text });
+                    try step.addError("{s}: calls `.{s}`; only `scope_arena.zig` gives memory back, and only on a reset or exit, since a string may still show the bytes", .{ path, text });
                 }
             }
         }
@@ -827,7 +827,7 @@ const ArenaBytes = struct {
     }
 };
 
-/// `plan/std-errors.md`: no std function returns a result through state a
+/// No std function returns a result through state a
 /// later call reads. A second result is a struct field and an error is the
 /// returned union, so no `std/` file may name a "last error" or status slot.
 /// Win32's own `GetLastError`, which a Windows backend reads right after the
@@ -864,7 +864,7 @@ const StdResults = struct {
                 var from: usize = 0;
                 while (std.mem.indexOfPos(u8, source, from, name)) |at| : (from = at + name.len) {
                     if (inSystemSlot(source, at, name)) continue;
-                    try step.addError("{s}: names `{s}`; return a second result as a struct field and an error as the returned union (`plan/std-errors.md`)", .{ path, name });
+                    try step.addError("{s}: names `{s}`; return a second result as a struct field and an error as the returned union", .{ path, name });
                     break;
                 }
             }

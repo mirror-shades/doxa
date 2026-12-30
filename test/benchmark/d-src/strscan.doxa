@@ -1,6 +1,6 @@
 module std from @std()
 
-# Byte scanning (plan/strings.md, Phase 0): indexing a local, a parameter and a
+# Byte scanning: indexing a local, a parameter and a
 # struct field, then `@find` over `@slice` windows. The text cycles through
 # "acebd", built in a byte array before the timer.
 

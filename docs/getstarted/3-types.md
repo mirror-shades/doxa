@@ -12,7 +12,7 @@ When we talk about **size** below, we mean what a value of that type *occupies a
 | `float` | 64-bit IEEE binary float | `0.0` |
 | `byte` | 8-bit unsigned integer | `0` (`0x00`) |
 | `string` | Reference to UTF-8 text elsewhere | `""` |
-| `tetra` | 2-bit unsigned integer | `false` |
+| `tetra` | One of four truth values | `false` |
 | `enum` | **Discriminant** as an integer index | Explicit initializer required (`E1030`) |
 | `nothing` | No payload  | `nothing` |
 
@@ -27,7 +27,7 @@ Arrays are strictly typed, you must provide a single type for an array. Arrays o
 
 **Structs** are named records with fields, functions, and methods. Doxa has **no classes and no inheritance**—you model “is-a” relationships by **composition** (a struct field whose type is another struct). Fields and callables are **private** unless marked `public`.
 
-Struct literals **must** use the **`$`** prefix: `$MyStruct { ... }`. An identifier immediately followed by `{` is **not** a struct literal; it is parsed as an implicit `match` pattern, so forgetting `$` is a common early mistake. Struct values are allocated from the **current scope’s arena**. See [Structs](../struct.md) for construction, methods, and performance notes.
+Struct literals **must** use the **`$`** prefix: `$MyStruct { ... }`. Forgetting the `$` is a common early mistake. Struct values are allocated from the **current scope’s arena**. See [Structs](../struct.md) for construction, methods, and performance notes.
 
 ### Group
 
@@ -37,7 +37,7 @@ A **group** is a **nominal** umbrella over existing `enum`, `struct`, and other 
 
 **Typed unions** are written with **`|`** between types, for example `int | float` or `string | nothing` for an optional string. A union variable holds **one** member type at a time; if you do not initialize it, it defaults to the **first** type in the union with that type’s default value.
 
-To react to which member is active, use **`match`** (exhaustive branches narrow the type), **`value as T else { ... }`** for a single-arm cast with a fallback, or **`@istype`** in `if` / `else if` chains when you need imperative style. See [Typed unions](../unions.md) for patterns, including error-style returns.
+To react to which member is active, use **`match`** (exhaustive branches narrow the type), **`value as T else { ... }`** for a single type with a fallback. See [Typed unions](../unions.md) for patterns, including error-style returns.
 
 ## Numeric conversions
 
@@ -54,19 +54,22 @@ Numeric types (`int`, `float`, `byte`) convert implicitly in some contexts and r
 
 **Value positions** (assignment, function arguments, return values, struct fields) allow widening only when the right-hand side is a literal written directly in source. Named constants and runtime variables must use the explicit intrinsic.
 
+<!-- given
+function takesFloat(value :: float) { value? }
+-->
 ```doxa
-var f :: float is 10          # allowed — literal 10 widens to 10.0
-takesFloat(10)                # allowed — literal 10 widens to 10.0
-float[] is [1, 2, 3]         # allowed — each element is a literal
+var f :: float is 10          # allowed: the literal 10 widens to 10.0
+takesFloat(10)                # allowed
+var fs :: float[] is [1, 2]   # allowed: each element is a literal
 
 const LIT is 10
-takesFloat(LIT)               # error — use @float(LIT)
+takesFloat(LIT)               # ✗ E1003: use @float(LIT)
 
 var i :: int is 10
-takesFloat(i)                 # error — use @float(i)
+takesFloat(i)                 # ✗ E1003: use @float(i)
 
 var b :: byte is 200
-var i2 :: int is b            # allowed — byte → int is always lossless
+var i2 :: int is b            # allowed: every byte is an int
 ```
 
 Conversion intrinsics: `@float()`, `@int()`, `@byte()`, `@string()`. See [Intrinsic Methods](../methods.md).

@@ -1,6 +1,6 @@
 # A 10,000-byte string built in a byte array, packed once, then scanned byte by
 # byte with `each`. Each byte is a one-byte string, so the bytes asked for grow
-# with the length, never with its square (plan/strings.md, the memory gate).
+# with the length, never with its square.
 
 entry function main() {
     var bytes :: byte[] is []

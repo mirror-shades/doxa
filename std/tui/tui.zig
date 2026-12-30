@@ -1,5 +1,4 @@
-//! The `std.tui` engine: the terminal session, one per process
-//! (`plan/terminal.md`).
+//! The `std.tui` engine: the terminal session, one per process.
 //!
 //! While a session is open it owns stdin and stdout. Drawing goes into the
 //! back buffer of a `Screen` (`screen.zig`), and `present` writes what changed
@@ -246,8 +245,8 @@ fn decodeColor(code: i64) screen.Color {
 }
 
 // ---------------------------------------------------------------------------
-// Text, measured as the session's terminal draws it: by code point until the
-// cluster widths of Phase 7.
+// Text, measured as the session's terminal draws it: by code point, not yet
+// by cluster.
 // ---------------------------------------------------------------------------
 
 pub fn width(s: []const u8) i64 {

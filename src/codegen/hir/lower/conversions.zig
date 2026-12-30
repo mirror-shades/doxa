@@ -63,6 +63,14 @@ pub fn writtenAs(l: *Lowering, e: *ast.Expr, ty: HIRType, fixed: HIRType, into: 
 /// a compiler bug.
 pub fn convert(self: *Lowering, value: ValueId, from: HIRType, to: HIRType) Error!ValueId {
     if (from.eql(to)) return value;
+    if (from == .Nothing and !holdsNothing(to)) {
+        const no_names = ir.Program{ .functions = &.{}, .function_names = &.{}, .zig_functions = &.{}, .zig_function_names = &.{}, .globals = &.{}, .struct_fields = &.{}, .group_members = &.{} };
+        var to_text = std.Io.Writer.Allocating.init(self.g.alloc);
+        hir_print.writeHIRType(&to_text.writer, &no_names, to) catch {};
+        const at = self.location orelse Location{ .file = "?", .file_uri = null, .range = .{ .start_line = 0, .start_col = 0, .end_line = 0, .end_col = 0 } };
+        self.g.report(at, ErrorCode.TYPE_MISMATCH, "a `nothing` value cannot be used as {s}", .{to_text.written()});
+        return ErrorList.TypeMismatch;
+    }
     if (to.isBoxed()) {
         // Array payloads are always headers, including when a fixed
         // array supplies a dynamic member of a union.
@@ -90,14 +98,6 @@ pub fn convert(self: *Lowering, value: ValueId, from: HIRType, to: HIRType) Erro
         const dynamic = try self.dynamicOf(from);
         if (to.hasDynamicForm(dynamic)) return self.convert(try self.convert(value, from, dynamic), dynamic, to);
     }
-    if (from == .Nothing and to != .Nothing) {
-        const no_names = ir.Program{ .functions = &.{}, .function_names = &.{}, .zig_functions = &.{}, .zig_function_names = &.{}, .globals = &.{}, .struct_fields = &.{}, .group_members = &.{} };
-        var to_text = std.Io.Writer.Allocating.init(self.g.alloc);
-        hir_print.writeHIRType(&to_text.writer, &no_names, to) catch {};
-        const at = self.location orelse Location{ .file = "?", .file_uri = null, .range = .{ .start_line = 0, .start_col = 0, .end_line = 0, .end_col = 0 } };
-        self.g.report(at, ErrorCode.TYPE_MISMATCH, "a `nothing` value cannot be used as a {s}", .{to_text.written()});
-        return ErrorList.TypeMismatch;
-    }
     const no_names = ir.Program{ .functions = &.{}, .function_names = &.{}, .zig_functions = &.{}, .zig_function_names = &.{}, .globals = &.{}, .struct_fields = &.{}, .group_members = &.{} };
     var from_text = std.Io.Writer.Allocating.init(self.g.alloc);
     var to_text = std.Io.Writer.Allocating.init(self.g.alloc);
@@ -106,6 +106,13 @@ pub fn convert(self: *Lowering, value: ValueId, from: HIRType, to: HIRType) Erro
     const at = self.location orelse Location{ .file = "?", .file_uri = null, .range = .{ .start_line = 0, .start_col = 0, .end_line = 0, .end_col = 0 } };
     self.g.reporter.reportInternal("cannot convert a {s} to a {s} at {s}:{d}:{d}. This is a compiler bug, not an error in the program", .{ from_text.written(), to_text.written(), at.file, at.range.start_line, at.range.start_col }, @src());
     return ErrorList.TypeMismatch;
+}
+
+/// Whether a value of type `t` may be `nothing`. A group never holds it.
+fn holdsNothing(t: HIRType) bool {
+    if (t != .Union) return false;
+    for (t.Union.members) |member| if (member.* == .Nothing) return true;
+    return false;
 }
 
 /// Lower `e` and bring it to `to`; null when control leaves it. An array
@@ -145,7 +152,7 @@ pub fn builtInPlace(self: *Lowering, e: *ast.Expr, to: HIRType) Error!bool {
         .StructLiteral => (try self.g.typeOf(e)).eql(to),
         .Array => try literalAs(self, e, to) != null,
         // A template or a `+` of strings is one allocation, made where
-        // its value goes (`plan/strings.md`, Phase 3).
+        // its value goes.
         .InterpolatedString => to == .String,
         .Binary => to == .String and strings.isStringSum(self, e),
         else => false,

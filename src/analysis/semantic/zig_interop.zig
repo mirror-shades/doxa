@@ -185,7 +185,7 @@ fn structSpelling(type_info: *const ast.TypeInfo) ?[]const u8 {
     };
 }
 
-/// The struct rules of an inline-Zig signature (`plan/inline-zig-structs.md`):
+/// The struct rules of an inline-Zig signature (`docs/zig.md`):
 /// a `DoxaStruct_<path>`, as a parameter or a result, names a struct, and
 /// that struct is plain data the wrapper can read or fill.
 fn checkZigStructs(

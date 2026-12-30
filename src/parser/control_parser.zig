@@ -38,6 +38,9 @@ pub fn doExpr(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*ast.Expr 
             } else {
                 body = (try parseExpression(self)) orelse return error.ExpectedExpression;
             }
+        } else if (self.peek().type == .LEFT_BRACE) {
+            step_expr = first_block;
+            body = (try Parser.block(self, null, .NONE)) orelse return error.ExpectedLeftBrace;
         } else {
             body = first_block;
         }

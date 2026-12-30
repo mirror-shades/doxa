@@ -1,6 +1,6 @@
 //! `doxa report <binary>`: the one command that reads the side files a build
-//! leaves beside its binary (`plan/diagnostics-and-observability.md` steps
-//! 4-6). It joins the `.profmap` an instrumented build wrote with the
+//! leaves beside its binary (`docs/debugging.md`).
+//! It joins the `.profmap` an instrumented build wrote with the
 //! `.profdata` the binary wrote when it ran, and renders the `.complexity`
 //! findings of `--emit-complexity` and the `.memory` rows of `--emit-memory`. The site table is the one the emitter
 //! placed the counters from, and the findings the compiler's own records; the

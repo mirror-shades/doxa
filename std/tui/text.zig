@@ -5,7 +5,7 @@
 //! A cluster is what one cell holds and what an edit moves by. Its width is
 //! what the terminal advances for it, which is not always what Unicode says:
 //! a terminal that has not confirmed mode 2027 advances by the sum of a
-//! cluster's code points' widths (`plan/terminal.md`, Text), and this file
+//! cluster's code points' widths, and this file
 //! measures the same way.
 //!
 //! A cluster is a code point and the zero-width code points after it, so an
@@ -14,8 +14,8 @@
 //! never drawn; so is CR LF. Bytes that are not UTF-8 are a cluster of their
 //! own, drawn as U+FFFD, one column wide.
 //!
-//! TODO: Phase 7 replaces the compact tables below with ones generated from
-//! the Unicode data, and segments by UAX #29.
+//! TODO (after the beta): replace the compact tables below with ones generated
+//! from the Unicode data, and segment by UAX #29.
 
 const std = @import("std");
 
