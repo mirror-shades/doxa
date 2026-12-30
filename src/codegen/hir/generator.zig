@@ -938,7 +938,7 @@ pub const Lowering = struct {
     /// Bind a new local of `ty`, initialized to `value`, in the innermost
     /// arena. A string variable (`variable`: a `var` or a parameter) and a
     /// local lent as `^` are slots; any other is an SSA variable. A string
-    /// slot is a buffer (`plan/strings.md`): the value starts with no spare
+    /// slot is a buffer (`docs/strings.md`): the value starts with no spare
     /// room. A `name` is one a debugger shows; a null one is a desugaring's
     /// binding. `arg` is the parameter it is, or 0 (`LocalInfo.arg`).
     pub fn declareLocal(self: *Lowering, storage: u32, name: ?[]const u8, ty: HIRType, value: ValueId, arg: u32, variable: bool) Error!void {
@@ -1065,8 +1065,8 @@ pub const Lowering = struct {
         return self.rehome(into, value, ty);
     }
 
-    /// Whether storing `source`'s value, of `ty`, must copy it (B: plain
-    /// stores copy; only `^` shares, `plan/plain-store-copies.md`): the value
+    /// Whether storing `source`'s value, of `ty`, must copy it (plain
+    /// stores copy; only `^` shares, `docs/memory.md`): the value
     /// can be changed in place, and it is one a binding already holds. A
     /// fresh value (a literal, a call's result) is moved, with no copy.
     pub fn mustCopy(self: *Lowering, source: *ast.Expr, ty: HIRType) bool {

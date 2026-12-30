@@ -19,8 +19,7 @@ pub fn assignment(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const slot_type = try l.g.lowerType(target.slot);
     if (leadingRead(l, target, assign.value.?)) |lead| if (try l.bufferOf(target, assign.name.lexeme)) |buffer| {
         // `s is s + a` or `s is "{s}a"`: `s` is read first, as before, then
-        // what follows it, then appended (`plan/strings.md`, "The leading
-        // read").
+        // what follows it, then appended.
         const from = try lower_expr.readName(l, lead.read) orelse return null;
         var parts: strings.Parts = .empty;
         defer parts.deinit(l.g.alloc);

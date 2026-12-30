@@ -1,6 +1,6 @@
 # An interpolation built once per iteration and dropped. Each line is built in
 # the loop's arena, so the bytes asked for grow with the number of lines, never
-# with their square (plan/strings.md, the memory gate).
+# with their square.
 
 entry function main() {
     const a is "left"

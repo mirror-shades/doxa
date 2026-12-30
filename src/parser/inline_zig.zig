@@ -345,7 +345,7 @@ fn parseAllowedType(allocator: std.mem.Allocator, ts: *Tokenizer, which: TypeWhi
         // `DoxaStruct_<path>` names a Doxa struct, typed as Doxa types a
         // declared struct (`.Custom`, resolved in analysis through the
         // declaring file's bindings). It parses in either position so analysis
-        // can say why a parameter is refused (`plan/inline-zig-structs.md`).
+        // can say why a parameter is refused.
         if (std.mem.startsWith(u8, tok.lexeme, "DoxaStruct_")) {
             return .{ .base = .Custom, .is_mutable = false, .custom_type = .{ .written = tok.lexeme["DoxaStruct_".len..] } };
         }

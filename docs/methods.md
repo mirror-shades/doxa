@@ -8,22 +8,24 @@ Is this a user level method defining the length of the snake, or a compiler leve
 
 `length(pet_snake)`
 
-Mixing compiler level syntax and user level syntax is too ambigious. Doxa solves this by prefixing all compiler level methods with `@`
+Mixing compiler level syntax and user level syntax is too ambiguous. Doxa solves this by prefixing all compiler level methods with `@`
 
 `@length(pet_snake)`
 
-Wherever you see and @ you know this is not a user space functions. This also allows for a second advantage, that of method collision. If you want to define a length method for your pet snake struct, you can do so without risk of collision with the builtin length method. 
+Wherever you see an `@` you know this is not a user space function. This also allows for a second advantage, that of method collision. If you want to define a length method for your pet snake struct, you can do so without risk of collision with the builtin length method.
 
 All methods are function level, including ones you may not be used to seeing at the function level:
 
-```
+```doxa
+var my_array is [1, 2]
 @push(my_array, 42)
 const my_value is @pop(my_array)
 ```
 
 If you would prefer using an intrinsic method post fix, you can do so using `.` and the value will be passed as the first argument:
 
-```
+```doxa
+var my_array is [1, 2]
 my_array.@push(42)
 const my_value is my_array.@pop()
 ```
@@ -51,7 +53,7 @@ are the only bridge between the two. String positions (an index, `@slice`, `@fin
 - `@clear(collection :: string | array)` -> `nothing`
 - `@find(collection :: string | array, value :: string | element)` -> `int` — the first index, or -1. Array elements are compared by their bits, so `-0.0` does not find `0.0`, and an array, struct or function finds only itself
 - `@slice(collection :: string | array, start :: int, length :: int)` -> the same collection type
-- `@pack(bytes :: byte[])` -> `string` — interprets each byte as a u8 codepoint
+- `@pack(bytes :: byte[])` -> `string` — makes a string of these bytes
 - `@unpack(word :: string)` -> `byte[]` — decomposes a string into its byte values
 
 ### Type / Conversion

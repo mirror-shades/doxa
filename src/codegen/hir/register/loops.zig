@@ -1,8 +1,8 @@
 //! Where the work a loop repeats lands: the join of `SrcSpan.loop`, the loops
 //! lowering recorded (`Function.loops`), and the verifier's arena facts.
-//! `--emit-complexity` reads it (`src/instrument/complexity.zig`), and memory
-//! retention (`plan/diagnostics-and-observability.md`, steps 9 and 13) is to read the same
-//! join rather than build its own. Nothing here re-derives a loop or an
+//! `--emit-complexity` reads it (`src/instrument/complexity.zig`), and the
+//! memory report (`src/instrument/memory.zig`) reads the same
+//! join rather than building its own. Nothing here re-derives a loop or an
 //! arena: both are the decisions lowering and the arena pass made.
 
 const std = @import("std");

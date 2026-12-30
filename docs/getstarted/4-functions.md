@@ -24,6 +24,22 @@ is valid only when the return type includes `nothing`; a function without
 [Function return types](../syntax.md#function-return-types) and
 [Control flow](../control.md).
 
+## Default values
+
+A parameter may have a default, written with `is`. Every argument still has its
+place in the call: `~` stands for the default.
+
+```doxa
+function repeat(text :: string, times :: int is 2) {
+    for i while i < times do i += 1 { @print(text) }
+    @print("\n")
+}
+
+repeat("ab", 3)
+repeat("ab", ~)
+repeat("ab")      # ✗ E5006: too few arguments
+```
+
 ## Parameters and mutation
 
 Parameters are passed by value unless marked with `^` (alias). An alias

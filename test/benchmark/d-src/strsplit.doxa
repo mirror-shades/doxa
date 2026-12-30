@@ -1,6 +1,6 @@
 module std from @std()
 
-# Split a text on commas, then join it back (plan/strings.md, Phase 0). `std`
+# Split a text on commas, then join it back. `std`
 # has no split function, so the workload writes its own. The text is built in a
 # byte array before the timer.
 

@@ -42,6 +42,17 @@ markdown_extensions:
 plugins:
   - search
 
+# Design drafts are for contributors, on GitHub.
+exclude_docs: |
+  drafts/
+
+# With `mkdocs build --strict`, as CI runs it, each of these fails the build.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
 nav:
   - Home: index.md
   - Beta Support: supported-surface.md

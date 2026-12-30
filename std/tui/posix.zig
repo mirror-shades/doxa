@@ -1,5 +1,5 @@
-//! The Linux and macOS backend: stdin and stdout as file descriptors 0 and 1
-//! (`plan/terminal.md`, Platform backends). Every program links libc, so the
+//! The Linux and macOS backend: stdin and stdout as file descriptors 0 and 1.
+//! Every program links libc, so the
 //! calls Zig's standard library no longer wraps are libc's.
 //!
 //! TODO: Phase 4 adds the terminal: termios, `TIOCGWINSZ`, and the wakeup

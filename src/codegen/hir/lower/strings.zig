@@ -14,7 +14,7 @@ pub fn interpolated(l: *Lowering, e: *ast.Expr) Error!?ValueId {
 }
 
 /// The text of `e`, a template or a `+` of strings, built in `arena` with one
-/// allocation (`plan/strings.md`, Phase 3).
+/// allocation.
 pub fn textIn(l: *Lowering, e: *ast.Expr, arena: ValueId) Error!?ValueId {
     var parts: Parts = .empty;
     defer parts.deinit(l.g.alloc);

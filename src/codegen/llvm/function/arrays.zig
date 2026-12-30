@@ -277,7 +277,7 @@ pub fn arrayRemove(self: *FunctionEmitter, inst: *const ir.Inst, array: ValueId,
 }
 
 /// `@pack` of a fresh `byte[]`, which nothing else holds: its own bytes, now a
-/// string's, never written again (`plan/strings.md`, Phase 4).
+/// string's, never written again.
 pub fn bytesView(self: *FunctionEmitter, inst: *const ir.Inst, bytes: ValueId) Error!void {
     const array = self.name(bytes);
     const slot = try self.tmp("getelementptr inbounds %ArrayHeader, ptr {s}, i32 0, i32 0", .{array});

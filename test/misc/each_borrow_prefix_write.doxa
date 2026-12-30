@@ -1,4 +1,4 @@
-# Rejected: a write to a prefix of the path an each borrows (plan/plain-store-copies.md step 3).
+# Rejected: a write to a prefix of the path an each borrows.
 struct G {
     public items :: int[],
 }

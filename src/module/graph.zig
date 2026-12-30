@@ -378,7 +378,7 @@ pub const ZigUnit = struct {
     error_sets: []const ZigErrorSet = &.{},
     /// Every struct a signature returns, and every struct one of those holds,
     /// filled in by the analyzer's Types stage once each is checked to cross
-    /// (`plan/inline-zig-structs.md`). A struct precedes any struct holding it.
+    /// (`docs/zig.md`). A struct precedes any struct holding it.
     structs: []const ZigStruct = &.{},
     /// The files `source` imports (`@import("engine.zig")`), resolved beside
     /// the file it stands in.

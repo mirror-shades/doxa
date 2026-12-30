@@ -1,4 +1,4 @@
-# Rejected: a nested each borrowing an overlapping path (plan/plain-store-copies.md step 3).
+# Rejected: a nested each borrowing an overlapping path.
 entry function main() {
     var xs is [1, 2]
     each n in ^xs {

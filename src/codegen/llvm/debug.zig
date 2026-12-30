@@ -1,5 +1,5 @@
-//! Debug metadata under `-g` (`plan/diagnostics-and-observability.md`, step
-//! 3): one compile unit, a file per module record, a subprogram per function,
+//! Debug metadata (`docs/debugging.md`), written
+//! unless `--strip`: one compile unit, a file per module record, a subprogram per function,
 //! and a location on every instruction the emitter writes. Everything is read
 //! off the spans the HIR carries; nothing is derived here.
 //!

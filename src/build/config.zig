@@ -134,7 +134,7 @@ pub const Config = struct {
     /// Debug metadata in the program's object, for an external debugger, a
     /// sampling profiler and a fault's backtrace: on unless `--strip`. It
     /// costs no run time (the code is the same) and no measurable compile
-    /// time (`plan/diagnostics-and-observability.md`, step 15).
+    /// time (`docs/debugging.md`).
     debug_info: bool = true,
     /// `--instrument=`: counters the program keeps and writes at exit.
     instrument: instrument.Members = .{},

@@ -8,14 +8,17 @@ Doxa's memory system uses arena-based scoping to provide automatic management th
 
 The fundamental rule is that **every `{` creates a lexical lifetime boundary and every `}` ends it.** The compiler may represent that boundary without creating a physical arena when the block contains only primitives, borrows, or other trivially managed values. When managed storage is required, the arena is entered and all memory allocated within that scope is freed in O(1) time.
 
+<!-- given
+struct Employee { public name :: string, public age :: int, }
+-->
 ```doxa
-fn registerEmployee(name :: string, age :: int) returns Employee
-{ # arena scope created for this function body
+function registerEmployee(name :: string, age :: int) returns Employee { # arena scope created for this function body
     return $Employee {name is name, age is age}
 } # arena scope bulk-freed — returned value is copied (or constructed) into the caller's arena
 ```
 
 Nothing can outlive its allocating scope. This means:
+
 - Any value returned from a scope must be deep-copied into the parent scope's arena.
   The compiler satisfies this either by cloning after the fact or, for a value
   built directly in the `return`, by constructing it in the parent arena.
@@ -38,12 +41,18 @@ grows in place ([strings.md](strings.md#values-and-variables)).
 
 The easiest mental model: curly braces are where memory arenas are created and destroyed. Anonymous blocks are a tool for controlling memory lifetime within a function.
 
+<!-- given
+struct Employee { public name :: string, public id :: int, }
+function loadEmployees() returns Employee[] { return [] }
+-->
 ```doxa
-fn processData(id :: int) returns Employee | nothing {
+function findEmployee(id :: int) returns Employee | nothing {
     var result :: Employee | nothing is nothing
     { # anonymous arena created
-        const list is loadEmployeeList()   # large allocation
-        result is list.find(id)            # deep-copied out to parent arena
+        const list is loadEmployees()              # large allocation
+        each employee in list {
+            if employee.id == id then result is employee   # copied out to the parent arena
+        }
     } # arena bulk-freed — list is gone
     return result
 }
@@ -56,11 +65,11 @@ Because the anonymous block is its own managed lifetime, the large list is freed
 Pointers don't play well with arena scoping — a pointer into a freed arena is a dangling pointer. Instead, Doxa uses **parameter aliasing** (`^`). When you declare a parameter with `^`, the function accesses the *caller's* variable directly. This is the mechanism for mutation without pointers.
 
 ```doxa
-fn incByReturn(value :: int) returns int {
+function incByReturn(value :: int) returns int {
     return value + 1   # caller gets a copy in its arena
 }
 
-fn incByAlias(^value :: int) {
+function incByAlias(^value :: int) {
     value += 1          # caller's variable mutated in place, no allocation
 }
 ```
@@ -68,9 +77,10 @@ fn incByAlias(^value :: int) {
 Aliases can be chained — `levelOne(^x)` calls `levelTwo(^x)` — passing the alias reference through the call stack.
 
 **Safety rules:**
+
 - Only full variables can be aliased (no temporaries, fields, or array elements)
 - Explicit opt-in at call site with `^`
-- No alias duplication or mixing aliased/by-value parameters
+- No variable is lent to two parameters of one call. One passed both by value and as `^` is copied for the by-value parameter first, if the callee changes it
 - Exclusive borrow during call (the aliased variable cannot be read or written elsewhere)
 
 ## Native Runtime Model
@@ -90,18 +100,26 @@ All heap values are allocated from the **current** scope arena:
 Because a value can only be reached while its allocating scope is on the stack, values that escape a scope are **rehomed into the destination scope**:
 
 - **Copy or rehome on store.** A store of a value a binding already holds is a copy (a `clone` into the destination's arena), as the language requires. A fresh value is re-homed instead: kept where it is when its arena outlives the destination, copied when it could be destroyed first. The arena pass settles every re-home whose arenas are static; the rest check at runtime (`scope_arena.isEqualOrDescendant`).
-  - **Globals** live in the program-root arena. Storing a new value into a global places it there. In-place mutations (`@push`, `arr[i] is x`, `n.field is …`) write through the existing root-owned object — they do not snapshot it.
-  - **By-value parameters** a callee changes are copied on entry, so the caller's value is untouched. A change is any write through the parameter: a field or element store, an in-place intrinsic, `each … in ^p`, a method that writes its receiver, or lending it to a `^` parameter the callee writes through. A write through the name an `as` or a `match` arm gives the parameter is a write through the parameter. Rebinding the parameter (`p is other`) is not a change. A parameter the body only reads is not copied.
-  - **Arguments a call changes another way** are copied by the call, so a parameter never shows a change made during the call. That takes two things: the callee, or a function it calls, writes a `^` argument, its receiver or a global array, struct or union, and the argument may be, hold or lie in what is written:
+    - **Globals** live in the program-root arena. Storing a new value into a global places it there. In-place mutations (`@push`, `arr[i] is x`, `n.field is …`) write through the existing root-owned object — they do not snapshot it.
+    - **By-value parameters** a callee changes are copied on entry, so the caller's value is untouched. A change is any write through the parameter: a field or element store, an in-place intrinsic, `each … in ^p`, a method that writes its receiver, or lending it to a `^` parameter the callee writes through. A write through the name an `as` or a `match` arm gives the parameter is a write through the parameter. Rebinding the parameter (`p is other`) is not a change. A parameter the body only reads is not copied.
+    - **Arguments a call changes another way** are copied by the call, so a parameter never shows a change made during the call. That takes two things: the callee, or a function it calls, writes a `^` argument, its receiver or a global array, struct or union, and the argument may be, hold or lie in what is written:
 
-    ```doxa
-    fill(^scene, batch)        # two variables: no copy
-    fill(^scene, scene.items)  # copied, if fill changes scene
-    record(events)             # copied, if record changes the global events
-    ```
+        <!-- given
+        struct Scene { public items :: int[], }
+        function fill(^s :: Scene, items :: int[]) { s.items is items }
+        function record(items :: int[]) { @push(events, @length(items)) }
+        var events is [1]
+        var batch is [2]
+        var scene is $Scene { items is [3] }
+        -->
+        ```doxa
+        fill(^scene, batch)        # two variables: no copy
+        fill(^scene, scene.items)  # copied, if fill changes scene
+        record(events)             # copied, if record changes the global events
+        ```
 
-    Two names are one value only if both are under the same variable (paths that part at a field, as `s.a` and `s.b`, are not), or if one of them is a `^` parameter or `this` and some call in the program lends it the other: a global, or a value it lends twice. Where the compiler cannot follow a path, such as one an `if` chooses, it takes it to be what is written. The copy lives in the block the call is in. A by-value parameter passed on is a value of its own: a function that hands `batch` to another beside `^scene` copies nothing.
-  - **Strings** have bytes that are written once, so a copy is observationally identical to keeping the original: the compiler decides every string store statically, with no runtime check. A string variable is a buffer, `(ptr, len, cap)`: an append writes only into its own spare room and moves to a bigger buffer in the variable's arena when full, leaving the old bytes for every value that still shows them. A by-value string parameter needs no copy on entry: its buffer starts with no spare room, so the callee's first append moves it into the callee's arena.
+        Two names are one value only if both are under the same variable (paths that part at a field, as `s.a` and `s.b`, are not), or if one of them is a `^` parameter or `this` and some call in the program lends it the other: a global, or a value it lends twice. Where the compiler cannot follow a path, such as one an `if` chooses, it takes it to be what is written. The copy lives in the block the call is in. A by-value parameter passed on is a value of its own: a function that hands `batch` to another beside `^scene` copies nothing.
+    - **Strings** have bytes that are written once, so a copy is observationally identical to keeping the original: the compiler decides every string store statically, with no runtime check. A string variable is a buffer, `(ptr, len, cap)`: an append writes only into its own spare room and moves to a bigger buffer in the variable's arena when full, leaving the old bytes for every value that still shows them. A by-value string parameter needs no copy on entry: its buffer starts with no spare room, so the callee's first append moves it into the callee's arena.
 
 - **Small structs live in the frame.** A struct of up to eight scalar fields
   (`int`, `byte`, `float`, `tetra`, an enum) needs no arena when nothing keeps
@@ -152,7 +170,7 @@ pages of its own (default 1024, from 1 to 1048576). A build script sets it with
 `--emit-memory` writes the compiler's own account of a program's memory beside
 the binary, and `doxa report` prints it:
 
-```
+```sh
 doxa run app.doxa --emit-memory
 doxa report app
 ```
@@ -204,7 +222,7 @@ an arena is reset or closed, its memory is filled with a poison byte (`0xDD`)
 and kept aside, never reused. Every read of a string, array or struct
 first checks that it is not in such memory, and a read that is faults:
 
-```
+```text
 Read of memory its arena reclaimed at app.doxa:12:9
 ```
 
@@ -234,8 +252,8 @@ members (`--instrument=memcheck,memtrace`); it is a diagnostic build too.
 | Issue | Rationale |
 |-------|-----------|
 | **Arena buffer accumulation on resize** — When an array grows, a buffer under 1 MiB is abandoned in the arena, so repeated resizes accumulate dead buffers. A larger one goes back to the OS at once. | The abandoned buffers of an array total less than 1 MiB, bulk-freed on scope exit. |
-| **A described struct carries a two-word header** — its descriptor and its owning arena, just before its fields, as an array header carries its arena. A scalar-only struct that is never reflected and never crosses a container/union/signature boundary has no descriptor and no header, and is cloned with a typed word copy (B2/B3-lite). | Needed for `@string(struct)`, descriptor-backed recursive cloning, and placing a field's string or box in the struct's own arena. 16 bytes per described struct, reclaimed with its arena; there is no global registry. |
-| **Empty array literals require an element type** — `var x is []` is a compile error (E6019); the element type must come from an annotation (`var x :: int[] is []`) or surrounding context (`x = []`, `foo([])`, `return []`). | An unannotated empty literal has no element type to infer, so it would otherwise carry tag 255 and be treated as struct pointers by the runtime. |
+| **A described struct carries a two-word header** — its descriptor and its owning arena, just before its fields, as an array header carries its arena. A scalar-only struct that is never reflected and never crosses a container/union/signature boundary has no descriptor and no header, and is cloned with a typed word copy. | Needed for `@string(struct)`, descriptor-backed recursive cloning, and placing a field's string or box in the struct's own arena. 16 bytes per described struct, reclaimed with its arena; there is no global registry. |
+| **Empty array literals require an element type** — `var x is []` is a compile error (E6019); the element type must come from an annotation (`var x :: int[] is []`) or surrounding context (`x is []`, `foo([])`, `return []`). | An unannotated empty literal has no element type to infer, so it would otherwise carry tag 255 and be treated as struct pointers by the runtime. |
 
 ## Edge Cases
 

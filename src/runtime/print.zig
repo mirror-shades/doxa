@@ -289,7 +289,6 @@ pub export fn doxa_print_value(val: *const DoxaValue) callconv(.c) void {
             io.doxaWrite(numbers.tetraName(values.asTetra(val.payload_bits)));
         },
         .Nothing => {
-            // TODO: render Nothing with proper textual payload
             io.doxaWrite("nothing");
         },
         .Function => {

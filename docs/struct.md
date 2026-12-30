@@ -1,8 +1,10 @@
-Since Doxa has a tightly limited number of types, structs are useful for modeling more complex data. Structs are based off composition to avoid pitfalls inherent to inheretance. Fields, functions, and methods are all private unless marked `public`.
+# Structs
+
+Since Doxa has a tightly limited number of types, structs are useful for modeling more complex data. Structs are based on composition to avoid pitfalls inherent to inheritance. Fields, functions, and methods are all private unless marked `public`.
 
 Struct instantiation **always** requires a `$` sigil prefix. An identifier followed by `{` without `$` is always parsed as an implicit match expression — never as a struct literal.
 
-### Real world example
+## Example
 
 ```doxa
 struct Point {
@@ -34,7 +36,7 @@ const p is Point.New(5, 2)
 p.getDelta()? # 3
 ```
 
-### Visibility
+## Visibility
 
 A private member belongs to its struct alone:
 
@@ -50,7 +52,7 @@ Nothing else reaches a private member — not other structs in the same file, an
 not module-level functions. A struct's function has no `this`; only a method
 does.
 
-### Basic Composition Example
+## Composition
 
 ```doxa
 struct Animal {
@@ -78,28 +80,33 @@ const dog is Dog.new("Spot", "Labrador")
 dog.bark() # Spot says woof!
 ```
 
-### Alias parameters
+## Alias parameters
 
 A method, or a struct's function, takes `^` parameters as any function does
 ([alias.md](alias.md)):
 
 ```doxa
-public method next(^out :: int) returns tetra {
-    if this.pos >= @length(this.data) then return false
-    out is this.data[this.pos]
-    this.pos += 1
-    return true
-}
-```
+struct Reader {
+    public data :: int[],
+    public pos :: int,
 
-```doxa
-while reader.next(^value) { ... }
+    public method next(^out :: int) returns tetra {
+        if this.pos >= @length(this.data) then return false
+        out is this.data[this.pos]
+        this.pos += 1
+        return true
+    }
+}
+
+var reader is $Reader { data is [4, 5], pos is 0 }
+var value is 0
+while reader.next(^value) { @print("{value}\n") }
 ```
 
 `this` already reaches the struct in place, so the struct itself cannot be lent
 to its own method: `reader.merge(^reader)` is an error (E3006).
 
-### Constant structs
+## Constant structs
 
 A `const` struct never changes after its declaration. Assigning to one of its
 fields, at any depth, is a compile error (E1015), and so is calling a method
@@ -108,13 +115,15 @@ are fine. Copy the struct into a `var` to change it; the original keeps its
 values.
 
 ```doxa
-const origin is Point.New(0, 0)
+struct Point { public x :: int, public y :: int, }
+
+const origin is $Point { x is 0, y is 0 }
 origin.x is 1        # ✗ E1015
 var moved is origin
-moved.x is 1         # ✓ origin.x is still 0
+moved.x is 1         # origin.x is still 0
 ```
 
-### Default Values
+## Default values
 
 A struct declared without an initializer starts with every field at its
 default: `0`, `0.0`, `""`, `false`, an empty array, a nested struct's own
@@ -142,12 +151,11 @@ it cannot be the union's first type: otherwise its default would never end
 ```doxa
 struct Node {
     public value :: int,
-    public next :: nothing | Node,   # ✓ starts as nothing
-    public children :: Node[],       # ✓ starts empty
+    public next :: nothing | Node,   # starts as nothing
+    public children :: Node[],       # starts empty
 }
 ```
 
-### Performance
+## Storage
 
-Structs are allocated from the current scope's arena. All field values are stored in a single contiguous pool alongside field metadata, giving excellent cache locality. Assigning a struct held by another name copies it, so a write through one name is never seen through the other; a fresh struct (a `$` literal, a call's result) is moved, not copied. Sharing is written with `^` (see [alias.md](alias.md)).
-```
+A struct's fields are stored together, in the current scope's arena, or in the function's stack frame for a small one that nothing keeps ([Memory](memory.md)). Assigning a struct held by another name copies it, so a write through one name is never seen through the other; a fresh struct (a `$` literal, a call's result) is moved, not copied. Sharing is written with `^` (see [alias.md](alias.md)).

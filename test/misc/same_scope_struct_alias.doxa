@@ -1,6 +1,6 @@
-# Pins B (plain stores copy; only `^` shares, plan/plain-store-copies.md): a
+# Plain stores copy; only `^` shares (docs/memory.md): a
 # struct-typed local initialised from another struct is a copy, so a write
-# through one name is not seen through the other. Before B this aliased when
+# through one name is not seen through the other. Before that rule this aliased when
 # both lived in one arena, and the outcome depended on where the value lived.
 struct Cell {
     value :: int,

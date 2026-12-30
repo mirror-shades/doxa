@@ -2,7 +2,7 @@
 //! ending writes anything. A module that changes something outside the
 //! process puts it back this way: a terminal left in raw mode on the
 //! alternate screen is restored before a fault's line prints, so the line
-//! lands on the main screen of a terminal that echoes (`plan/terminal.md`).
+//! lands on the main screen of a terminal that echoes.
 //!
 //! Any Zig in the program registers a hook with `doxa_on_exit`, and every
 //! ending runs the table, newest first, at most once per process (`run`): the

@@ -609,7 +609,7 @@ fn generateWrapperZigFile(
     // A struct result's Zig mirror, built from the Doxa declaration analysis
     // checked: the body returns it like any Zig struct, and the two cannot
     // drift. A struct precedes any that holds it, and each spelling a
-    // signature names it by is an alias (`plan/inline-zig-structs.md`).
+    // signature names it by is an alias.
     for (unit.structs, 0..) |s, i| {
         const head = try std.fmt.allocPrint(allocator, "const __DoxaStruct_{d} = struct {{", .{i});
         defer allocator.free(head);

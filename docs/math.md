@@ -73,17 +73,23 @@ These rules are for numbers. `+` on two arrays [concatenates](arrays.md#concaten
 
 For value positions (assignment, function arguments, return values), int or byte does **not** implicitly widen to float unless the value is a literal written directly in source:
 
+<!-- given
+function takesFloat(value :: float) { value? }
+-->
 ```doxa
-var x :: float is 60         # allowed — literal 60 widens to 60.0
-takesFloat(60)               # allowed — literal 60 widens to 60.0
+var x :: float is 60         # allowed: the literal 60 widens to 60.0
+takesFloat(60)               # allowed
 
 const LIT is 60
-takesFloat(LIT)              # error — named const, use @float(LIT)
+takesFloat(LIT)              # ✗ E1003: a named const, use @float(LIT)
 
 var i :: int is 60
-takesFloat(i)                # error — runtime value, use @float(i)
+takesFloat(i)                # ✗ E1003: a runtime value, use @float(i)
+```
 
-var f :: float is i          # error — runtime value, use @float(i)
+```doxa
+var i :: int is 60
+var f :: float is i          # ✗ E1003: a runtime value, use @float(i)
 ```
 
 A literal widens only when the float holds it exactly. Above 2^53 not every int has a float, so `var x :: float is 9007199254740993` is an error (`E1034`) rather than a silent rounding to `9007199254740992.0`; write the float literal you mean instead. A runtime value has no such check, which is why it needs `@float()`.

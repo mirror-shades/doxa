@@ -1,73 +1,82 @@
-Alias Parameters (^)
+# Alias parameters
 
-Overview
-Alias parameters allow a function to modify a caller’s variable directly, without general-purpose pointers or references. They are opt-in at both the function signature and call site, making mutations explicit and safe. Aliases are stack-bound, cannot escape their defining function, and cannot be taken from partial subfields or array elements.
+An alias parameter lets a function change its caller's variable, without
+pointers or references. It is written with `^` twice, in the parameter and at
+the call, so a call shows what it may change:
 
-Syntax
-```
-fn modify(^param :: int) {
-param += 1 # Directly mutates caller's variable
+```doxa
+function modify(^param :: int) {
+    param += 1   # changes the caller's variable
 }
 
-var x = 0
-modify(^x) # Caller opts-in to mutation
-# x == 1
+var x is 0
+modify(^x)       # x is now 1
 ```
-Core Rules
 
-    Parameter-only — ^T may only appear in the parameters of a function or method, never in locals, returns, or stored types. The one other place `^` is written is the collection of an `each` loop (below).
+## Rules
 
-    Lvalue-only — Only full `var` variables can be aliased: no temporaries, expressions, struct fields, or array elements. A `const` cannot be lent (E1015); copy it into a `var` first.
+- **Only a parameter can be an alias.** `^` appears before a parameter of a
+  function or method, and before the argument passed to it. The one other place
+  it is written is the collection of an `each` loop ([below](#loops-each-n-in-path)).
+  An alias cannot be stored or returned as one: storing or returning the
+  parameter copies its value.
+- **Only a whole variable can be lent.** An expression, a struct field or an
+  array element cannot (E1025), nor can a `const` (E1015). Copy it into a `var`
+  first.
+- **A variable is lent once per call.** Passing it to two alias parameters of
+  one call is an error (E3006), and so is passing what holds a method's receiver
+  to the method: `game.absorb(^game)`.
+- **A by-value argument never shows the callee's changes.** A variable passed
+  both ways in one call is copied for the by-value parameter first, if the callee
+  changes it. An argument that is another variable needs no copy:
+  `fill(^scene, batch)` passes `batch` as it is, so nothing is gained by lending
+  a value the callee only reads.
+- **Arguments are evaluated left to right.**
 
-    Explicit call-site — Caller must pass ^var to grant mutation rights.
-
-    No alias duplication — The same variable cannot be passed to more than one alias parameter in the same call.
-
-    No lending the receiver — A method reaches its receiver in place, so what holds the receiver, or an element an `each` borrows from it, cannot also be passed to the method's alias parameters: `game.absorb(^game)` is an error (E3006).
-
-    Alias + by-value mix — A variable passed aliased and by-value in the same call is copied for the by-value parameter first if the callee changes it, so the callee's changes never show through it. A by-value argument that is another variable needs no copy: `fill(^scene, batch)` passes `batch` as it is, so nothing is gained by lending a value the callee only reads.
-
-    No escaping — Aliases cannot be returned, stored, or captured by closures.
-
-    No async/threads — Aliases are banned in async functions and cannot be passed to concurrent tasks.
-
-    Exclusive borrow — Aliases grant exclusive mutable access for the duration of the call no overlapping borrows allowed.
-
-    Evaluation order — Arguments evaluate left-to-right, but banned alias patterns remain errors.
-
-Example: Safe Swap
-
-fn swap(^a :: int, ^b :: int) {
-let tmp is a
-a is b
-b is tmp
+```doxa
+function swap(^a :: int, ^b :: int) {
+    const old is a
+    a is b
+    b is old
 }
 
-var x is 1, y is 2
-swap(^x, ^y)
-# x == 2, y == 1
+var x is 1
+var y is 2
+const fixed is 5
+swap(^x, ^y)       # x is 2, y is 1
+swap(^x, ^x)       # ✗ E3006: one variable, lent twice
+swap(^x, ^fixed)   # ✗ E1015: a const
+```
 
-Example: Compile-time Error Cases
+<!-- given
+function modify(^param :: int) {
+    param += 1
+}
+-->
+```doxa
+struct Counter { public n :: int, }
 
-swap(^x, ^x) # ❌ same variable passed twice
-modify(^(x + 1)) # ❌ temporaries not allowed
-f(^obj.field) # ❌ partial object aliasing not allowed
-g(^const_value) # ❌ a const cannot be changed (E1015)
+var counter is $Counter { n is 1 }
+modify(^counter.n)   # ✗ E1025: a field, not a variable
+```
 
-Types
+## Types
+
 An alias argument lends its storage, so the callee may both read it and store
 into it. Its type must therefore be exactly the parameter's (E1025): a narrower
 variable could be handed a value it cannot hold, and a wider one could be read
 as something it is not.
 
-```
+```doxa
 function reset(^x :: int | string) {
     x is 0
 }
 
 var s :: string is "hi"
-reset(^s) # ❌ reset may store an int into a string
+reset(^s)   # ✗ E1025: reset may store an int into a string
 ```
+
+### Fixed arrays
 
 A fixed array may be lent to a dynamic array parameter of the same element
 type, so one function can work in place on fixed arrays of any length. The
@@ -77,7 +86,7 @@ it — `@push`, `@pop`, `@insert`, `@remove`, `@clear`, or storing an array of
 another length, at any depth — faults when the call returns, and nothing is
 written back. Two fixed lengths that differ are rejected at compile time.
 
-```
+```doxa
 function double(^xs :: int[]) {
     for i while i < @length(xs) do i += 1 {
         xs[i] is xs[i] * 2
@@ -93,12 +102,14 @@ function zero(^m :: int[3][2]) {
 }
 
 var f :: int[3] is [1, 2, 3]
-double(^f) # ✓ f is [2, 4, 6]
-grow(^f) # ❌ Lent fixed array changed length at main.doxa:17:1: expected 3, got 4
+double(^f)   # f is [2, 4, 6]
+grow(^f)     # ✗ faults: Lent fixed array changed length: expected 3, got 4
 
 var g :: int[2][2] is [[1, 2], [3, 4]]
-zero(^g) # ❌ int[2][2] is not int[3][2] (E1025)
+zero(^g)     # ✗ E1025: int[2][2] is not int[3][2]
 ```
+
+### Unions that keep their member
 
 The one exception is a union parameter that preserves its member: every store
 into it goes through a narrowing of it to a single member (`as`, or a `match`
@@ -107,7 +118,7 @@ to a smaller union, such as the `else` of `x as int` on an `int | string |
 float`, does not count. Such a parameter may be lent a variable of any one member
 type, and the variable keeps its type.
 
-```
+```doxa
 function exclaim(^x :: int | string) {
     match x {
         string then x is x + "!",
@@ -116,7 +127,7 @@ function exclaim(^x :: int | string) {
 }
 
 var s :: string is "hi"
-exclaim(^s) # ✓ s is "hi!"
+exclaim(^s)   # s is "hi!"
 ```
 
 This is what lets `std.methods.push`, `insert` and `clear` take any
@@ -127,12 +138,18 @@ preserves its member only if the parameter it is lent to does. A call through
 a `const` bound to a function is a call of that function, checked against its
 body the same way ([syntax](syntax.md#another-name-for-a-function)).
 
-Loops: `each n in ^path`
+## Loops: `each n in ^path`
+
 A plain `each n in items` binds a copy of each element, as every plain store
 does. Written on the collection, `^` lends it to the loop body, which then
 changes the elements through `n`:
 
-```
+<!-- given
+struct Player { public score :: int, }
+struct Game { public players :: Player[], }
+var game is $Game { players is [] }
+-->
+```doxa
 each p in ^game.players {
     p.score is p.score + 1   # writes game.players[i]
 }
@@ -153,5 +170,8 @@ each p in ^game.players {
   meets a bounds check, never a stale element.
 - Storing or returning `n` copies it.
 
-Design Intent
-This model offers mutation semantics without full pointers, preserving deterministic lifetime and memory safety under stack-based allocation. By forcing explicit syntax and disallowing escaping or partial aliasing, it avoids common pitfalls of traditional references while retaining enough flexibility for in-place updates.
+## Why
+
+An alias lasts for one call and cannot escape it, so changing something in place
+never leaves a reference to freed memory behind, and a reader sees every
+possible change at the call that makes it.

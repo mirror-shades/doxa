@@ -6,8 +6,8 @@
 //! read, is here. These drive the binary, so they run with the program suites
 //! (`suites.zig`).
 //!
-//! Windows' console control events are checked by hand (`plan/terminal.md`,
-//! Validation): one raised here would reach every process on the console,
+//! Windows' console control events are checked by hand:
+//! one raised here would reach every process on the console,
 //! the test runner included.
 
 const std = @import("std");

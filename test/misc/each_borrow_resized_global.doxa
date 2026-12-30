@@ -1,6 +1,6 @@
 # A callee the borrow check cannot see empties the global an `each` borrows:
 # the element is re-indexed on every use, so the store meets a bounds check,
-# never a stale buffer (plan/plain-store-copies.md step 3, rule 3).
+# never a stale buffer.
 var items is [1, 2, 3]
 
 function empty() {

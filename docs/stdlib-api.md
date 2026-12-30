@@ -5024,8 +5024,8 @@ output looked newer, which silently ignored every change in an imported module
 and reported success while leaving a stale binary in place — including when the
 program no longer compiled at all. Re-deriving the module closure in this layer
 would mean duplicating the compiler's import resolution, so the check is the
-driver's alone; `plan/incremental-builds.md` tracks the whole-unit manifest
-that will make the driver able to answer this content-accurately.
+driver's alone. The driver compares the content of what it was given, so an
+unchanged program is quick to build again.
 
 <details>
 <summary>Source</summary>

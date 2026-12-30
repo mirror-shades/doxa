@@ -1,5 +1,5 @@
 # B034: `@push` onto a string in a loop. The variable is a buffer that doubles
-# when full (plan/strings.md, Phase 1), so the bytes asked for grow with the
+# when full, so the bytes asked for grow with the
 # length, never with its square.
 
 entry function main() {

@@ -33,6 +33,10 @@ Two forms bring names into a file.
 
 `module` binds a namespace. Its members are reached through it:
 
+<!-- given geometry.doxa
+public function area(w :: int, h :: int) returns int { return w * h }
+public struct Point { public x :: int, public y :: int, }
+-->
 ```doxa
 module geometry from "./geometry.doxa"
 
@@ -42,6 +46,10 @@ const p is $geometry.Point { x is 1, y is 2 }
 
 `import` binds the named public declarations directly:
 
+<!-- given geometry.doxa
+public function area(w :: int, h :: int) returns int { return w * h }
+public struct Point { public x :: int, public y :: int, }
+-->
 ```doxa
 import area, Point from "./geometry.doxa"
 
@@ -110,7 +118,7 @@ Two files may name each other with `module`: a namespace needs nothing from its
 target until a member is used. An `import` cycle is an error, because each
 file's imported names cannot be found until the other's are:
 
-```
+```text
 Circular import detected:
   pkg//a.doxa imports
   pkg//b.doxa imports

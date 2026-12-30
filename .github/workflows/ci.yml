@@ -46,6 +46,16 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: zig fmt --check src test scripts std build.zig test.zig fuzz.zig
 
+      # Fails on a broken link or anchor, or a page missing from the navigation.
+      # Not with `-q`: it hides the warnings `--strict` counts. The code in the
+      # pages is checked by `zig build test`.
+      - name: Build the docs site
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install -q -r scripts/docs-requirements.txt
+          "$RUNNER_TEMP/docs/bin/mkdocs" build --strict -d "$RUNNER_TEMP/site"
+
       - name: Build
         run: zig build
 

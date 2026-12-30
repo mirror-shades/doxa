@@ -2,7 +2,7 @@
 
 ## How to use
 The standard library is imported like any other module. `@std()` is its specifier, the string `"std//std.doxa"` (the file `std.doxa` under the `std` root; see [Modules](modules.md#specifiers)).
-```
+```doxa
 module std from @std()
 ```
 
@@ -81,6 +81,9 @@ directories) are relative to the build script's directory, not to where
 `doxa run` was called. `root()` returns that directory, for a script that does
 more than compile:
 
+<!-- given
+import process, build from @std()
+-->
 ```doxa
 const tested is process.execArgsIn(build.root(), "bin/tests", [])
 ```
@@ -93,6 +96,9 @@ An `Executable` tunes when its arrays get memory pages of their own with
 ([memory](memory.md#tuning-large-arrays)). Left unset, the compiler's default
 applies:
 
+<!-- given
+import build from @std()
+-->
 ```doxa
 var exe is build.Executable.new("app", "src/app.doxa", "bin/app")
 exe.large_array_kib is 128
@@ -135,21 +141,19 @@ the sequential server layer builds on.
 ```doxa
 module std from @std()
 
-function printResponse(response :: Response) {
-    @print("status {response.statusCode()}\n")
-    @print("{response.body()}\n")
-    const content_types is response.header("content-type")
+function printResponse(reply :: std.http.Response) {
+    @print("status {reply.statusCode()}\n")
+    @print("{reply.body()}\n")
+    const content_types is reply.header("content-type")
     if @length(content_types) > 0 then {
         @print("content type {content_types[0]}\n")
     }
 }
 
 const response is std.http.get("https://example.com/")
-response as Response then {
-    const value is response
-    printResponse(value)
-}
-else {
+response as std.http.Response then {
+    printResponse(response)
+} else {
     @print("request failed\n")
 }
 ```
@@ -172,13 +176,16 @@ else {
   `delete(url, req)`, and `head(url, req)` are thin method-specific wrappers
   over it.
 
-  ```doxa
-  var req is std.http.Request.new()
-  req.body is "hello"
-  @push(req.headers, "Content-Type: text/plain")
-  @push(req.headers, "X-Trace: demo")
-  const response is std.http.post("https://example.com/submit", req)
-  ```
+    <!-- given
+    module std from @std()
+    -->
+    ```doxa
+    var req is std.http.Request.new()
+    req.body is "hello"
+    @push(req.headers, "Content-Type: text/plain")
+    @push(req.headers, "X-Trace: demo")
+    const response is std.http.post("https://example.com/submit", req)
+    ```
 - `Response.statusCode()`, `body()`, `header(name)`, and `hasHeader(name)` are
   accessors. `header` returns every matching value in order and compares names
   case-insensitively.
@@ -231,27 +238,30 @@ else {
   blocking on any one connection by polling instead of calling `accept`
   directly:
 
-  ```doxa
-  const listener is std.http.listen(0) as int else 0
-  while true {
-      const events is std.http.poll(listener, 1000) as std.http.Event[] else @panic("the listener closed")
-      for i while i < @length(events) do i += 1 {
-          const event is events[i]
-          if event.kind == std.http.EventKind.Closed then {
-              std.http.close(event.handle)
-          } else {
-              # 1 = request ready, 0 = wait for more bytes, -1 = ended.
-              const status is std.http.readRequest(event.handle) as int else -1
-              if status == 1 then {
-                  const value is std.http.ServerRequest.take(event.handle)
-                  std.http.respond(event.handle, 200, ["Content-Type: text/plain"], "hello {value.target}")
-              } else if status < 0 then {
-                  std.http.close(event.handle)
-              }
-          }
-      }
-  }
-  ```
+    <!-- given
+    module std from @std()
+    -->
+    ```doxa
+    const listener is std.http.listen(0) as int else 0
+    while true {
+        const events is std.http.poll(listener, 1000) as std.http.Event[] else @panic("the listener closed")
+        for i while i < @length(events) do i += 1 {
+            const event is events[i]
+            if event.kind == std.http.EventKind.Closed then {
+                std.http.close(event.handle)
+            } else {
+                # 1 = request ready, 0 = wait for more bytes, -1 = ended.
+                const status is std.http.readRequest(event.handle) as int else -1
+                if status == 1 then {
+                    const value is std.http.ServerRequest.take(event.handle)
+                    std.http.respond(event.handle, 200, ["Content-Type: text/plain"], "hello {value.target}")
+                } else if status < 0 then {
+                    std.http.close(event.handle)
+                }
+            }
+        }
+    }
+    ```
 
 - `Router` matches request paths to integer route ids as data:
   `Router.new()`, `add(verb, pattern, id)`, and
@@ -263,16 +273,21 @@ else {
   different verb. (`{}` placeholders are not usable: Doxa string literals
   interpolate on `{`.)
 
-  ```doxa
-  var router is std.http.Router.new()
-  router.add("GET", "/users/:id", 1)
+    <!-- given
+    module std from @std()
+    -->
+    ```doxa
+    var router is std.http.Router.new()
+    router.add("GET", "/users/:id", 1)
 
-  const matched is router.find("GET", "/users/42")
-  matched as std.http.Route then {
-      const id is matched.param("id") as string else ""
-      @print("user {id}\n")
-  }
-  ```
+    const matched is router.find("GET", "/users/42")
+    matched as std.http.Route then {
+        const id is matched.param("id") as string else ""
+        @print("user {id}\n")
+    } else {
+        @print("no such page\n")
+    }
+    ```
 
 - `download(url, req)` / `downloadUrl(url, destination, req)` use the same
   redirect, timeout, and status handling as requests, but stream response bytes directly
@@ -298,44 +313,47 @@ else {
   valid UTF-8, a malformed close frame, or a frame larger than 16 MiB fails the
   connection with the corresponding Close code (`1007` / `1002` / `1009`).
 
-  - `wsAccept(connection)` completes the handshake once the request is buffered
-    and returns `true` once the connection is a WebSocket (it is a no-op after).
-    It returns `false` while no request has arrived. A request that is not an
-    upgrade is answered `426 Upgrade Required`.
-  - `wsRead(connection)` returns the next `Message`, or `nothing` when none is
-    waiting. It fails as `Closed` once the peer has closed and every message is
-    read, and as `Other`, `ProtocolError` on a protocol or size violation.
-  - `wsText`, `wsBinary`, `wsPing`, `wsPong` name the common kinds, and
-    `wsClose(connection)` sends a Close frame and drops the connection.
+    - `wsAccept(connection)` completes the handshake once the request is buffered
+      and returns `true` once the connection is a WebSocket (it is a no-op after).
+      It returns `false` while no request has arrived. A request that is not an
+      upgrade is answered `426 Upgrade Required`.
+    - `wsRead(connection)` returns the next `Message`, or `nothing` when none is
+      waiting. It fails as `Closed` once the peer has closed and every message is
+      read, and as `Other`, `ProtocolError` on a protocol or size violation.
+    - `wsText`, `wsBinary`, `wsPing`, `wsPong` name the common kinds, and
+      `wsClose(connection)` sends a Close frame and drops the connection.
 
-  ```doxa
-  const listener is std.http.listen(0) as int else 0
-  while true {
-      const events is std.http.poll(listener, 1000) as std.http.Event[] else @panic("the listener closed")
-      for i while i < @length(events) do i += 1 {
-          const event is events[i]
-          if event.kind == std.http.EventKind.Closed then {
-              std.http.close(event.handle)
-          } else if std.http.wsAccept(event.handle) then {
-              var reading is true
-              while reading {
-                  const m is std.http.wsRead(event.handle)
-                  m as std.http.Message then {
-                      const message is m
-                      if message.op == std.http.WsOp.Text then {
-                          std.http.wsText(event.handle, "echo: {message.data}")
-                      } else if message.op == std.http.WsOp.Close then {
-                          std.http.wsClose(event.handle)
-                          reading is false
-                      }
-                  } else {
-                      reading is false
-                  }
-              }
-          }
-      }
-  }
-  ```
+    <!-- given
+    module std from @std()
+    -->
+    ```doxa
+    const listener is std.http.listen(0) as int else 0
+    while true {
+        const events is std.http.poll(listener, 1000) as std.http.Event[] else @panic("the listener closed")
+        for i while i < @length(events) do i += 1 {
+            const event is events[i]
+            if event.kind == std.http.EventKind.Closed then {
+                std.http.close(event.handle)
+            } else if std.http.wsAccept(event.handle) then {
+                var reading is true
+                while reading {
+                    const m is std.http.wsRead(event.handle)
+                    m as std.http.Message then {
+                        const message is m
+                        if message.op == std.http.WsOp.Text then {
+                            std.http.wsText(event.handle, "echo: {message.data}")
+                        } else if message.op == std.http.WsOp.Close then {
+                            std.http.wsClose(event.handle)
+                            reading is false
+                        }
+                    } else {
+                        reading is false
+                    }
+                }
+            }
+        }
+    }
+    ```
 
 - Client WebSockets (dialing out to `ws://` / `wss://`) are not available yet.
   The WebSocket surface described above is server-side only.
@@ -368,7 +386,7 @@ than a dangling value.
 ```doxa
 module std from @std()
 
-const result is std.json.Node.parse("{\"name\":\"doxa\",\"stars\":5}")
+const result is std.json.Node.parse("\{\"name\":\"doxa\",\"stars\":5\}")
 match result {
     std.json.Node then {
         const name is result.field("name")

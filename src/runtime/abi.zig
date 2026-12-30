@@ -26,7 +26,7 @@ pub const DoxaString = extern struct {
     len: u64,
 };
 
-/// A string variable's storage (`plan/strings.md`): its value, `(ptr, len)`,
+/// A string variable's storage (`docs/strings.md`): its value, `(ptr, len)`,
 /// then the bytes it may still append into without moving, `[len, cap)`.
 /// Its first two fields are a `DoxaString`, so reading the value is a load.
 /// Only an append writes string bytes, and only into its own spare room.

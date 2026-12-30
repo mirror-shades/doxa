@@ -1,6 +1,6 @@
 module std from @std()
 
-# `strbuild` ten times larger (plan/strings.md, Phase 1): its ratio to `strbuild`
+# `strbuild` ten times larger: its ratio to `strbuild`
 # shows how appending grows. Each round builds a string from empty, one piece at
 # a time. The C twin grows a doubling buffer.
 public entry function main() {

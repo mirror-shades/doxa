@@ -41,7 +41,7 @@ pub export fn doxa_str_cmp(a_ptr: ?[*]const u8, a_len: u64, b_ptr: ?[*]const u8,
     };
 }
 
-/// A concatenation's part (`plan/strings.md`, Phase 3): a string's bytes, or
+/// A concatenation's part: a string's bytes, or
 /// the text of an int, a float, a byte or a tetra, formatted into `scratch`
 /// exactly as `to_string` formats it.
 fn partText(part: *const abi.DoxaValue, scratch: *numbers.Scratch) []const u8 {
@@ -148,8 +148,7 @@ pub export fn doxa_str_remove(scope: *Scope, s_ptr: [*]const u8, s_len: u64, idx
 /// Under memcheck, what a buffer's unwritten spare room holds.
 const spare_poison: u8 = 0xAB;
 
-/// `buf` becomes `from` followed by `parts` (`plan/strings.md`, "The leading
-/// read"). A part may be bytes of `buf` itself: they lie below its length.
+/// `buf` becomes `from` followed by `parts`. A part may be bytes of `buf` itself: they lie below its length.
 pub export fn doxa_str_append(scope: *Scope, buf: *DoxaStringBuffer, from_ptr: ?[*]const u8, from_len: u64, parts: [*]const abi.DoxaValue, count: u64) callconv(.c) void {
     const all = parts[0..@intCast(count)];
     writeParts(roomFor(scope, buf, from_ptr, from_len, partsLen(all)), all);

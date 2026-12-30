@@ -17,7 +17,7 @@ const tests is [
     "call",
     "struct",
     "vec",
-    # string tests (plan/strings.md, Phase 0)
+    # string tests
     "strbuild",
     "strbuildx10",
     "strfmt",

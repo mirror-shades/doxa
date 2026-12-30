@@ -88,7 +88,7 @@ pub const Type = union(enum) {
     arena,
     /// The address of a slot holding a value of this Doxa type: a `^`
     /// argument or parameter. The storage a `ref` to a string addresses is a
-    /// string buffer (`plan/strings.md`): `str_view`, `str_set` and
+    /// string buffer (`docs/strings.md`): `str_view`, `str_set` and
     /// `str_append` reach it, never `load` or `store`.
     ref: HIRType,
 
@@ -203,12 +203,12 @@ pub const Op = union(enum) {
 
     // ── Strings ──
     /// One string of `parts` in order, measured, allocated in `arena` once
-    /// and written once (`plan/strings.md`, Phase 3). A part is a string or a
+    /// and written once. A part is a string or a
     /// scalar (`int`, `float`, `byte`, `tetra`) written as `to_string` writes it.
     str_concat: struct { arena: ValueId, parts: []const ValueId },
     str_len: Unary,
     /// A view of `string`'s bytes from `start`, `length` long; allocates
-    /// nothing (`plan/strings.md`, Phase 2). Faults when the range does not lie
+    /// nothing. Faults when the range does not lie
     /// in the string, as popping an empty string when `pop`: `@pop`'s last byte
     /// is a `str_char` and the rest this, and each checks for itself, since
     /// either may go unused and be dropped.
@@ -238,7 +238,7 @@ pub const Op = union(enum) {
     /// `@pack`: a copy of a `byte[]`'s bytes in `arena`.
     str_pack: struct { arena: ValueId, bytes: ValueId },
     /// `@pack` of a fresh `byte[]`, which nothing else holds: the string is
-    /// the array's own bytes (`plan/strings.md`, Phase 4).
+    /// the array's own bytes.
     str_pack_move: struct { bytes: ValueId },
     str_unpack: struct { arena: ValueId, string: ValueId },
     to_string: ArenaOperand,

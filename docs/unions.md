@@ -31,10 +31,10 @@ value is 2.718   # Valid - float
 
 # Unions default to the first type when not initialized
 var defaulted :: int | float
-defaulted?       # Prints 0 (default int value)
+defaulted?       # 0, the default int
 
 var float_first :: float | int
-float_first?     # Prints 0.0 (default float value)
+float_first?     # 0.0, the default float
 ```
 
 ## Default Behavior
@@ -57,19 +57,19 @@ This ensures that unions always have a well-defined state and the compiler knows
 A common use case for unions is representing optional values using `nothing`:
 
 ```doxa
-# Optional integer
+# Optional string
 var maybe_name :: string | nothing
-maybe_name is "Alice"     # Has a value
-maybe_name is nothing # No value
+maybe_name is "Alice"   # Has a value
+maybe_name is nothing   # No value
 
 # Function that might not return a value
-function findValue(arr :: MyObject[], target :: string) returns(int | nothing) {
-    each x in arr {
-        if (x.name equals target) then {
-            return x
-        }
+struct User { public name :: string, }
+
+function findUser(users :: User[], name :: string) returns User | nothing {
+    each user in users {
+        if user.name == name then return user
     }
-    return nothing # Not found
+    return nothing   # Not found
 }
 ```
 
@@ -99,123 +99,112 @@ member is written with its type, since a union may hold variants of several enum
 once narrowed, it is a plain enum again:
 
 ```doxa
+enum IOError { Denied, NotFound }
+
 var u :: int | IOError is IOError.Denied
-@print("{u}\n")                  # IOError.Denied
-@print("{u as IOError else IOError.NotFound}\n")  # .Denied
+@print("{u}\n")
+@print("{u as IOError else IOError.NotFound}\n")
+```
+
+<!-- prints -->
+```text
+IOError.Denied
+.Denied
 ```
 
 ## Error Handling
 
-Here is a robust example of how error handling can be done using Doxa. Note that none of this handling is specific to _errors_, it is a general return pattern which relies on normal values making semanitcs extremely clear and flexible. This relies on the `as` keyword which attempts to narrow a value into another type.
+An error is a value like any other: a function that can fail returns a union of
+its result and an error type, and the caller narrows it.
 
 ```doxa
-enum ErrorList {
-    Overflow,
-    Underflow,
-}
+enum LimitError { Overflow, Underflow }
 
-# Match function to process errors
-function handleError(err :: ErrorList) {
-    match err {
-        .Overflow then doSomething(),
-        .Underflow then doSomethingElse(),
-    }
-}
-
-# Function returns a union - we won't know if the value is a number or one of our errors until we check
-function addLimit(a :: int, b :: int) returns( int | ErrorList ) {
+# The caller cannot use the result as an int until it has checked for an error
+function addLimit(a :: int, b :: int) returns int | LimitError {
     const result is a + b
-    if result > 255 then return ErrorList.Overflow
-    if result < 0 then return ErrorList.Underflow
+    if result > 255 then return LimitError.Overflow
+    if result < 0 then return LimitError.Underflow
     return result
 }
 
-# All of these return unions
-const unknownBigResult is addLimit(1000, 1000)   # ErrorList.Overflow
-const unknownSmallResult is addLimit(100, -1000) # ErrorList.Underflow
-const unknownRightResult is addLimit(100, -10)   # 90
-
-# Handle errors - several approaches:
-
-# Approach 1: Pattern matching (cleanest)
-match unknownRightResult {
-    int then onlyUsesInts(unknownRightResult),  # unknownRightResult is typed as int here
-    ErrorList then handleError(unknownRightResult),  # unknownRightResult is typed as ErrorList here
+function describe(err :: LimitError) returns string {
+    return match err {
+        .Overflow then "too big",
+        .Underflow then "too small",
+    }
 }
 
-# Approach 2: Explicit fallback with error handling
-const myInt is unknownRightResult as int else {
-    @panic("This should never happen in production!")
-}
-onlyUsesInts(myInt)
-
-# Note type checking in control flow doesn't implicitly cast unlike match case which is exhaustive
-# this can be done by narrowing within the branch but it is not as ergonomic as match case
-if unknownRightResult @istype int then {
-    onlyUsesInts(unknownRightResult) as int else{}
-} else if unknownRightResult @istype ErrorList then {
-    handleError(unknownRightResult) as ErrorList else{}
-}
-```
-
-## Type Casting with `as`
-
-The `as` keyword attempts to cast a union to a specific type. If the cast fails, the `else` block is executed:
-
-```doxa
-var value :: int | string
-value is "hello"
-
-# This will execute the else block since value is currently a string
-const number is value as int else {
-    return error.ExpectedInteger
+# Handle both outcomes with `match`, which narrows the subject in each arm
+const big is addLimit(1000, 1000)
+match big {
+    int then @print("{big + 1}\n"),
+    LimitError then @print("{describe(big)}\n"),
 }
 
-# This will succeed since value is now an int
-value is 42
-const doubled is value as int else {
-    return error.ExpectedInteger
-} # doubled is 84
-```
-
-`as` can be used for control flow as well, using then blocks:
-
-```
-# using as like an 'istype' style conditional
-asThenUnion as int then {
-    var result is 20 + 30
-    result?
+# Or with `as`, which narrows it in both branches
+const small is addLimit(100, -1000)
+small as int then {
+    @print("{small + 1}\n")
 } else {
-    var result is 30 + 40
-    result?
-} # 50
+    @print("{describe(small)}\n")
+}
+
+# Or give up on an error
+const sum is addLimit(100, -10) as int else {
+    @panic("this should never happen")
+}
+@print("{sum}\n")
 ```
 
-### Common Patterns
+<!-- prints -->
+```text
+too big
+too small
+90
+```
 
-**Safe extraction with default:**
+## Narrowing with `as`
+
+`value as T else …` is the value as a `T`, or what the `else` gives when it holds
+another member. The `else` gives a value inline, gives one from a block with
+`lift`, or leaves with `return`, `break` or `continue`:
 
 ```doxa
-const result is someUnion as int else {
-    return 0 # Default value if not an int
+enum InputError { NotANumber }
+
+function twice(value :: int | string) returns int | InputError {
+    const number is value as int else {
+        return InputError.NotANumber
+    }
+    return number * 2
+}
+
+function lengthOr(value :: int | string, fallback :: int) returns int {
+    const text is value as string else {
+        lift ""
+    }
+    return if text == "" then fallback else @length(text)
 }
 ```
 
-**Error handling:**
+With a `then` block it is a conditional, and the variable itself is narrowed in
+both branches:
 
 ```doxa
-const number is value as int else {
-    @panic("This should never happen in production!")
+var u :: int | string is "hi"
+u as int then {
+    @print("{u * 2}\n")
+} else {
+    @print("{u + "!"}\n")
 }
 ```
 
-**Conditional processing:**
-
-```doxa
-const processed is value as string else {
-    # Handle non-string case
-    return "default"
-}
+<!-- prints -->
+```text
+hi!
 ```
 
-The `as` keyword is essential for safely working with unions when you need to extract a specific type.
+An `if` narrows nothing. [Control flow](control.md#as-then-else-type-narrowing)
+has the rules for `then` and `else` bodies, and
+[match](control.md#match-values-and-union-types) those for its arms.

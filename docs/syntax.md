@@ -30,15 +30,15 @@ Doxa has two general categories of types, scalar and composite:
 
 ### Scalar
 
-Scalar types are the most basic units of data. Currently Doxa has 3 default number types. Types listed reflect their Zig equivilent. Bigint may be added in the future for increased flexibility.
+Scalar types are the most basic units of data:
 
-int (64 bit integer)
-float (64 bit floating point)
-byte (8 bit hex literal)
-string
-tetra (2 bit integer)
-enum
-nothing (void)
+- `int`: a signed 64-bit integer
+- `float`: a 64-bit floating-point number
+- `byte`: an unsigned 8-bit integer
+- `string`: UTF-8 text
+- `tetra`: one of four truth values ([Tetras](tetras.md))
+- `enum`: one of a declared set of names
+- `nothing`: no value
 
 `int` and `byte` arithmetic never wraps silently. A `byte` is unsigned, so
 `0xFF + 0x01` and `0x00 - 0x01` fault, like `int` overflow, in every build mode;
@@ -47,12 +47,12 @@ nothing (void)
 
 ### Composite
 
-Composite types are constructed out of scalar types. They are
+Composite types are built from other types:
 
-array - must be homogenous
-struct - no classes, no inheretance, only composition
-group -  can be used as an umbrella type for enums and structs
-union - can be handled with switch statements and type narrowing, see page on unions for more info
+- **array**: elements of one type ([Arrays](arrays.md))
+- **struct**: named fields and methods, with composition instead of inheritance ([Structs](struct.md))
+- **group**: one name for a set of enums and structs ([Groups](groups.md))
+- **union**: a value of one of several types, used by narrowing it with `as` or `match` ([Unions](unions.md))
 
 ### Names
 
@@ -115,9 +115,8 @@ function inRange(v :: int) returns tetra {
 
 `...` must be the first thing on its line. Placed anywhere else it is an error:
 
-```
-return @length("ab") == 2 ...and true
-                          ^^^ EllipsisWithoutNewline: '...' continuation must follow a completed line
+```doxa
+const bad is @length("ab") == 2 ...and true   # ✗ E2001: `...` follows no completed line
 ```
 
 ### Arithmetic Operators
@@ -144,7 +143,7 @@ Compound assignment is supported for all arithmetic operators: `+=`, `-=`, `*=`,
 
 ```doxa
 var n is 10
-n /= 3      # Error: Float is not assignable to type Int
+n /= 3      # ✗ E1003: float is not assignable to type int
 n //= 3     # n is now 3
 
 var f is 10.0
@@ -181,8 +180,6 @@ var greeting is "Hello {name}"
 A literal brace is written `\{` or `\}`. The escapes are `\"`, `\\`, `\n`, `\r`, `\t`,
 `\{`, `\}` and `\u{...}`; see [strings.md](strings.md#escapes).
 
-The `tetra` type represents a four cornered value with the possible states: `true`, `false`, `both`, and `neither`. For additional information see the tetra page.
-
 ### Arrays
 
 Arrays are homogeneous collections with type inference:
@@ -192,8 +189,8 @@ var nums :: int[] is [1, 2, 3]    # Explicit typing
 var strs is ["a", "b"]            # Inferred as string[]
 
 # Invalid operations
-var mixed is [1, "two", true]     # Error: mixed types
-@push(nums, "four")                # Error: type mismatch
+var mixed is [1, "two", true]     # ✗ E1003: mixed types
+@push(nums, "four")               # ✗ E1003: a string in an int[]
 ```
 
 #### Array Storage Kinds
@@ -201,16 +198,16 @@ var mixed is [1, "two", true]     # Error: mixed types
 Doxa tracks how every array is stored, and that storage kind determines which builtins can mutate it.
 
 - `dynamic` — default for `var` arrays and anything returned from runtime helpers. These can grow and shrink freely.
-- `fixed` — any type annotation that names a literal size (for example, `int[4]`) produces a fixed array. Type aliases preserve this metadata, so wrapping `int[4]` in an alias and then declaring `var data :: MyAlias` still behaves as fixed storage with an immutable length/capacity.
+- `fixed` — any type annotation that names a literal size (for example, `int[4]`) produces a fixed array, whose length cannot change.
 - `const literal` — a `const` binding that receives a compile-time literal (including nested literals) is tagged immutable. Any other `const` that aliases that value inherits the same storage kind.
 
 Mutating methods like `@push`, `@insert`, `@remove`, or `@clear` require dynamic storage. Coerce a fixed/const literal array into dynamic form by copying it into a mutable declaration:
 
 ```doxa
-const literal = [1, 2]
-var copy :: int[] is literal  # copy becomes dynamic and @push-friendly
+const literal is [1, 2]
+var copy :: int[] is literal  # a dynamic copy
+@push(copy, 3)
 ```
-````
 
 ## Control Flow
 
@@ -219,10 +216,11 @@ var copy :: int[] is literal  # copy becomes dynamic and @push-friendly
 ```doxa
 enum Status { Success, Error, Pending }
 
+const status is Status.Pending
 var result is match status {
-    .Success => "all good",
-    .Error => "failed",
-    else => "waiting"
+    .Success then "all good",
+    .Error then "failed",
+    else "waiting",
 }
 ```
 
@@ -235,45 +233,52 @@ gives it a type. The context must be explicit: a parameter, an annotated or
 already-declared variable, a struct field, an annotated array, a return, or
 the other side of a comparison.
 
+<!-- given
+enum Status { Success, Error, Pending }
+function report(s :: Status) { s? }
+-->
 ```doxa
-var status :: Status is .Pending   # annotation
-status is .Success                 # declared variable
-if status == .Error then { … }     # comparison
-report(.Error)                     # parameter
+var status :: Status is .Pending              # annotation
+status is .Success                            # declared variable
+if status == .Error then @print("failed\n")   # comparison
+report(.Error)                                # parameter
 
-const bad is .Success              # error: no context; write `Status.Success`
+const bad is .Success                         # ✗ E2025: no context; write `Status.Success`
 ```
 
 A shorthand the expected enum does not declare is an error naming the enum.
 
 ### Error Handling
 
-Errors are best handled with custom enum and type unions.
+An error is an ordinary value, usually an enum, returned in a union with the
+result. The caller narrows the union:
 
 ```doxa
-enum Error {
-    TOO_BIG,
-    TOO_SMALL,
+enum SizeError { TooBig, TooSmall }
+
+function checked(n :: int) returns int | SizeError {
+    if n > 100 then return SizeError.TooBig
+    if n < 0 then return SizeError.TooSmall
+    return n
 }
 
-const res is intOrError()
+const res is checked(150)
 res as int then {
-    intsOnly(res) # narrowed to int
+    @print("{res + 1}\n")       # res is an int here
 } else {
-    match res { # else blocks do not narrow
-        Error.TOO_BIG then {
-            @print("result was too big")
-        }
-        Error.TOO_SMALL then {
-            @print("result was too small")
-        }
-        else { # we know this will never be reached
-            unreachable
-        }
+    match res {                # and a SizeError here
+        .TooBig then @print("too big\n"),
+        .TooSmall then @print("too small\n"),
     }
 }
-
 ```
+
+<!-- prints -->
+```text
+too big
+```
+
+See [Unions](unions.md#error-handling).
 
 ### `unreachable`
 
@@ -286,30 +291,42 @@ Use the `unreachable` keyword when a control-flow path should be impossible. It 
 Evaluates the operand for its side effect only: it prints a debug line (file/line/column when available, variable name, static type, and runtime value) and leaves the value on the stack unchanged. Output goes through Zig’s `std.debug.print` (typically **stderr**), so it stays separate from normal **stdout** (`@print`, `std.io.print`, and so on) and does not use the same fallible stdout path.
 
 ```doxa
-var x is computeValue()
-x?                              # Prints value with location, name, and type
+var x is 60 + 2
+x?   # the location, name, type and value
 ```
+
+<!-- prints -->
+```text
+[main.doxa:2:2] x :: int is 62
 ```
-[./test.doxa:2:2] x :: int is 62
-```
+
 ### Range (`to`)
 
-Ranges are arrays which can be declared between two ints or bytes
+A range is an array of every number from one `int` or `byte` to another, both
+included:
 
-```
+```doxa
 const range is 10 to 15
-@print("{range}") # [10, 11, 12, 13, 14, 15]
+@print("{range}\n")
+```
+
+<!-- prints -->
+```text
+[10, 11, 12, 13, 14, 15]
 ```
 
 ### Collection Quantifiers
 
 As with all formal logic operations, both symbolic notation and keyword notations are supported.
 
+<!-- given
+const numbers is [5, 12]
+-->
 ```doxa
-(∃x ∈ numbers : x > 10) # Logical notation
-(exists x in numbers where x > 10) # English prose
-(∀x ∈ numbers : x > 0) # Logical notation
-(forall x in numbers where x > 0) # English prose
+const some is ∃x ∈ numbers : x > 10               # logical notation
+const same is exists x in numbers where x > 10    # English prose
+const every is ∀x ∈ numbers : x > 0
+const still is forall x in numbers where x > 0
 ```
 
 ## Conditional Expressions
@@ -317,17 +334,23 @@ As with all formal logic operations, both symbolic notation and keyword notation
 All conditionals can be used as expressions to assign values:
 
 ```doxa
-var result is if condition then {
-    value1
+const n is 7
+const size is if n > 5 then "large" else "small"
+const label is if n > 5 then {
+    @print("large\n")
+    lift "L"               # a block gives its value with `lift`
 } else {
-    value2
+    lift "S"
 }
 ```
 
-Be aware assigning an expression without a value will assign `nothing`:
+An `if` used as a value needs an `else`:
+
 ```doxa
-    var x is if (false) { y is 1 }  # x becomes nothing
+const x is if @length("ab") == 2 then 1   # ✗ E1038
 ```
+
+See [Control flow](control.md#block-values-and-lift).
 
 ### Function Return Types
 
@@ -351,7 +374,7 @@ function log(message :: string) {
 }
 
 function add(a :: int, b :: int) {
-    return a + b # error: 'add' declares no `returns`, so it cannot return a value
+    return a + b   # ✗ E1003: 'add' declares no `returns`
 }
 ```
 
@@ -360,13 +383,15 @@ declares `returns` may use one only when its return type includes `nothing`. A
 function returns exactly what it declares; nothing widens the type for it.
 
 ```doxa
-function check(n :: int) returns nothing | Error {
+enum IOError { Denied, NotFound }
+
+function check(n :: int) returns nothing | IOError {
     if n > 0 then return   # fine: the declared type includes nothing
     return IOError.Denied
 }
 
-function strict(n :: int) returns Error {
-    if n > 0 then return   # error: 'strict' returns Error, so a bare `return` has no value to give
+function strict(n :: int) returns IOError {
+    if n > 0 then return   # ✗ E1003: a bare `return` has no value to give
     return IOError.Denied
 }
 ```
@@ -386,7 +411,9 @@ it never runs it, even if the importer has none.
 entry function main() {
     @print("hello\n")
 }
+```
 
+```doxa
 entry function main(count :: int) { }   # ✗ E5010: nothing passes `count`
 ```
 
@@ -407,13 +434,16 @@ function add(a :: int, b :: int) returns int {
 
 const plus is add
 const sum is plus
-sum(2, 3)              # ✓ 5: a call of add
+@print("{sum(2, 3)}\n")   # 5: a call of add
 ```
 
 A function is not a value. Apart from calling it or naming it with `const`,
 using one (in a `var`, an array, an argument, a condition or a string) is
 rejected with E5017.
 
+<!-- given
+function add(a :: int, b :: int) returns int { return a + b }
+-->
 ```doxa
 var op is add          # ✗ E5017: bind it with `const`, or call add itself
 ```
@@ -429,68 +459,33 @@ value is an error; `@exit` sets the exit status.
 
 ### First order logic
 
-First order logic always produces a true or false value. For more information on tetras see the tetra page.
+Every logical operator can be written as a keyword or as its symbol, and the two
+mean the same. With `true` and `false` they work as in first-order logic:
 
-Doxa has extensive for traditional first order logics that work as expected with true and false values. These can be represented in formal unicode notation:
+| Keyword | Symbol | Example | Result |
+| --- | --- | --- | --- |
+| `not` | `¬` or `!` | `¬false` | `true` |
+| `and` | `∧` | `true ∧ false` | `false` |
+| `or` | `∨` | `true ∨ false` | `true` |
+| `xor` | `⊕` | `true ⊕ true` | `false` |
+| `iff` | `↔` | `false ↔ false` | `true` |
+| `nand` | `↑` | `true ↑ false` | `true` |
+| `nor` | `↓` | `true ↓ false` | `false` |
+| `implies` | `→` | `true → false` | `false` |
+| `exists` … `in` … `where` | `∃` … `∈` … `:` | `∃x ∈ [1, 5] : x > 3` | `true` |
+| `forall` … `in` … `where` | `∀` … `∈` … `:` | `∀x ∈ [1, 5] : x > 3` | `false` |
 
-```
-const arr :: int[] = [1, 2, 3, 4, 5]
+```doxa
+const arr is [1, 2, 3, 4, 5]
 
-# existential quantifier ∃, element of ∈
-∃x ∈ arr : x > 3 # true
-
-# universal quantifier ∀, where :
-∀x ∈ arr : x > 3 # false
-
-# NOT ¬
-¬false # true
-
-# biconditional ↔
-false ↔ false # true
-
-# XOR ⊕
-true ⊕ true # false
-
-# AND ∧
-true ∧ false # false
-
-# OR ∨
-true ∨ false # true
-
-# NAND ↑
-true ↑ false # true
-
-# NOR ↓
-true ↓ false # false
-
-# implication →
-true → false # false
+const symbols is ¬(∀x ∈ arr : x > 3)
+const words is not (forall x in arr where x > 3)
+@print("{symbols} {words}\n")
 ```
 
-This unicode support is paired with plaintext keywords which act in an identical fashion:
-
-```
-∃ - exists
-∀ - forall
-∈ - in
-: - where
-¬ - not (`!` is also accepted)
-↔ - iff
-⊕ - xor
-∧ - and
-∨ - or
-↑ - nand
-↓ - nor
-→ - implies
-```
-
-This means formal logical representation can be written in either way:
-
-```
-const arr :: int[] = [1, 2, 3, 4, 5]
-
-¬(∀x ∈ arr : x > 3) # true
-not (forall x in arr where x > 3) # true
+<!-- prints -->
+```text
+true true
 ```
 
 ### Paradoxical logic
