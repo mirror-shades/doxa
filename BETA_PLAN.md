@@ -30,7 +30,10 @@ promises.
   largest compiler files. It rejects some programs that compiled before: an
   overflow in an imported constant, or in one built from a fixed array's
   `@length`, is now `E1024`. Both merged on 2026-12-24.
-- PRs #33 to #39 are all after the cutoff, so the next cutoff has to cover them.
+- PR #54 writes a stored struct over the one it replaces, and makes a field a
+  `match` arm destructures a copy. PR #55 made the last known signature changes
+  before the stdlib freeze. Both merged on 2026-12-30.
+- PRs #33 to #55 are all after the cutoff, so the next cutoff has to cover them.
 - The release rehearsal, archive checksums and installed-project smoke
   tests remain Phase 1 work.
 
@@ -140,7 +143,7 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 | --- | --- | --- |
 | `src/analysis/semantic/infer/cast.zig:78-79` | Discarded values in `if`/`as` blocks, and `as` bindings unused because both branches return | Beta decision table: these two warnings are post-beta |
 | `src/analysis/semantic/infer/cast.zig:226` | Narrowing through `a.b.c` and `this.field` | The compiler rejects these reads. See [Unions](docs/unions.md) |
-| `src/codegen/hir/lower/arrays.zig:64` | Flat struct literal built in the arena and then copied instead of written in place | Correct today; performance only. Goes with the performance roadmap |
+| `src/codegen/hir/lower/arrays.zig:64` | Flat struct literal built in the arena and then copied instead of written in place | Performance only. Done 2026-12-30 in PR #54 |
 | `src/codegen/hir/lower/loops.zig:83`, `src/codegen/hir/lower/patterns.zig:98`, `src/analysis/semantic/type_ops.zig:180` | `exists x in <const array> where x == arg` lowers to a runtime loop and string `match` lowers to a sequential `doxa_str_eq` chain; `const_literal` arrays are still heap-allocated in `__doxa_init` instead of becoming a static table | Correct today; performance only. Post-beta: keep constant elements visible to lowering and emit a length-dispatched compare chain (or perfect-hash lookup) shared by `exists`, `match` and `if` chains |
 | `std/tui/tui.zig:17, 66`, `std/tui/posix.zig:5`, `std/tui/windows.zig:6` | Terminal backends and kitty-keyboard cleanup | `std.tui` is experimental/headless in beta |
 | `std/tui/text.zig:17` | Unicode-generated width tables and UAX #29 segmentation | Experimental module; rename "Phase 7" to a post-beta label so it is not read as a phase of this plan |
@@ -307,7 +310,7 @@ Split into three independently verifiable tracks.
         `test/syntax/unknown_builtin_error.doxa`). Lowering calls
         `reportInternal` if an unknown builtin reaches it.
   - Deeper path narrowing and in-place flat literal stores were deferred in
-    the Phase 0 triage (see the Deferred list).
+    the Phase 0 triage (see the Deferred list). PR #54 has since done the stores.
   - [x] Return validation: an enum, struct or union returned into a union is
         matched by identity, not kind. The wrong one was an internal error, or
         compiled and printed a corrupt value (`return_union_member_error.doxa`).
@@ -475,12 +478,12 @@ Steps 1 and 2 of the [plan to retire `std.zerr`](docs/drafts/stdlib-errors/migra
 land before the signature freeze below. Step 3, the fatal `!T` form, is post-beta.
 
 - [x] Check generated `docs/stdlib-api.md` against exports via `zig build test` in CI.
-- [ ] Add `error.Kind`, `error.Err` and `error.StdError`, then migrate every
+- [x] Add `error.Kind`, `error.Err` and `error.StdError`, then migrate every
       module that returns `zerr.ZigError`, with its consumers and tests.
       Merged in PR #37 (`fc900153`, `d25e1273`, `ba1ff992`), with the kind table
       in `std/error.zig` and a JSON benchmark. No library function returns
       `ZigError` any more. `zig build test` passed on Linux x64 at `fe90f9b1`,
-      2026-12-24. Left to do:
+      2026-12-24. Then:
   - [x] check each module against the acceptance checks in the migration plan.
         Done 2026-12-26 on Linux x64. `host.cpu`'s failure cannot be provoked,
         and `std.math` has none. New cases cover `std.methods`, `std.time`,
@@ -529,7 +532,17 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
       Removed `build.compile`, `build.compileHost`, `file.renameDir`,
       `http.wsWrite`, `http.wsBuffered`, and the `CloseReason` and `Limit`
       variants of the deferred WebSocket client.
-  - [ ] pass CI on all five targets with these changes
+  - [x] pass CI on all five targets with these changes, at `c72e011b`
+        ([run 52381787305](https://github.com/mirror-shades/doxa/actions/runs/52381787305))
+  - [x] review the functions added since, and the rest again (2026-12-30, PR #55):
+    - `http.readRequest` returns the request, `nothing` or an `Err`, in place of
+      `1`, `0` and `-1`. `ServerRequest.take`, which made an empty request when
+      none was waiting, is gone.
+    - `http.wsAccept` returns `tetra | error.Err`. Its `false` hid a bad handle.
+    - Removed `math.min`, `max` and `floor`, and `methods.clear` and `find`. The
+      intrinsics cannot fail, so the wrappers added nothing.
+  - [x] pass CI on all five targets with PR #55, at `a0c59690`
+        ([run 52854942630](https://github.com/mirror-shades/doxa/actions/runs/52854942630))
 - [x] Add an automated check that every public stdlib function is documented;
       fill gaps. `zig build test` now fails on any public declaration without a
       comment above it, and names it (`catalog.undocumented`, run by
@@ -537,6 +550,13 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [ ] Enforce guarantees: no hidden mutable result state; failures returned
       as `error.Err`, with a stable `kind` and the native name in `res`, or as
       `error.Method`; add failure-path tests per module.
+  - [x] Accept one exception (decided 2026-12-30): `std.json` holds one parsed
+        document and one being written. Parsing another makes the nodes of the
+        earlier one read as `Kind.Invalid`, and every write goes to the same
+        document until `finish`. It is safe and documented, and listed under
+        Known limitations. Lifting it is post-beta.
+  - [ ] check that every public function that can fail has a failure test. Known
+        gap: what Windows calls a missing directory in `process.execArgsIn`.
 - [x] Implement the TUI decision: `std.tui` remains experimental/headless-only;
       terminal entry returns `error.Err` with `Kind.Unsupported`; test headless and
       unsupported-terminal paths; keep docs/README consistent with no terminal
@@ -620,11 +640,13 @@ malformed/large input does not crash or hang the server.
       and output a page promises, runs `demo/bf.doxa` and compiles
       `demo/ws/echo.doxa`. When it was written, 67 of the blocks failed.
       The WASI build in demo/README.md is noted there as failing.
-  - [ ] pass CI on all five targets with it
+  - [x] pass CI on all five targets with it, at `ded53c47`
+        ([run 52844219774](https://github.com/mirror-shades/doxa/actions/runs/52844219774))
 - [x] `demo/compiler` is a self-hosting prototype, not a demo. It is not part
       of the beta and is not expected to compile.
-- [ ] Run docs build in CI and verify no broken links. The Linux x64 job now runs
-      `mkdocs build --strict`, which passes locally; not yet run in CI.
+- [x] Run docs build in CI and verify no broken links. The Linux x64 job runs
+      `mkdocs build --strict`, and passed at `ded53c47`
+      ([run 52844219774](https://github.com/mirror-shades/doxa/actions/runs/52844219774)).
 - [ ] Publish the docs site on each release, pre-releases included. The `docs` job
       in `release.yml` does it after the archives are published. Rehearsed against
       a local copy of the repo; the first real run is the next release tag.
@@ -686,18 +708,32 @@ cross-platform CI, and a tested release candidate.
 - Warnings for discarded `if`/`as` block values and for `as` bindings unused
   because both branches return.
 - Narrowing through deeper paths (`a.b.c`, `this.field`).
-- Revisit changing a struct while matching on it. Today a field an arm
-  destructures (`match g { N { p } then … }`) is a copy: writing or replacing
-  `g` in the arm, directly or through a call, does not change `p`, and writing
-  `p` does not change `g`. The copy is made only where the arm could tell
-  (`src/analysis/semantic/elements.zig`, `test/misc/match_destructure_copy.doxa`).
-  Open: whether that is the rule to keep, or whether such a write should be an
-  error or a warning, and whether an arm needs a way to change a field in place
-  (`^p`). A name an `as` declares still shares its subject, so the two differ.
-- Writing a flat struct literal into its element in place, rather than
-  building it and copying.
+- Matching on an alias: `match ^g { N { p } then p.x is 9 }`, where `^` on the
+  subject makes the names an arm destructures the subject's own fields, as
+  `each n in ^path` does for elements. Both `match ^g` and `N { ^p }` are syntax
+  errors today (`E2001`).
+  - Today a destructured field is a copy: writing or replacing `g` in the arm,
+    directly or through a call, does not change `p`, and writing `p` or lending
+    it (`bump(^p)`) does not change `g`. The copy is made only where the arm
+    could tell (`src/analysis/semantic/elements.zig`,
+    `test/misc/match_destructure_copy.doxa`). A plain `match` keeps this rule.
+  - Already works, and is the way to do it until then: writing through the
+    subject's own name in the arm (`g.p.x is 9`), also when the subject is a `^`
+    parameter or a union the arm narrows.
+  - Rules to carry over from `each` (`src/analysis/semantic/borrows.zig`): the
+    subject is a path not rooted at a `const` (`E3005`, `E1015`), and the arm may
+    not write, lend or replace it except through the names (`E3006`).
+  - Needs: the parser, a local that stands for a field (only array elements have
+    one, `Local.element`), tests, and `docs/alias.md`, which says `^` is written
+    on arguments and `each` collections only.
+  - Open: a warning when a plain arm changes a destructured copy, which is easy
+    to mistake for changing the subject; and `N { ^p }`, to choose field by
+    field, which needs a borrow rule for the fields left unmarked. A name an
+    `as` declares still shares its subject, so it differs from both.
 - Optimizing array storage beyond the frozen semantics, including removing
   headers for unsized const literals and hoisting fixed buffers.
+- Several JSON documents at once: parsing that leaves earlier nodes readable,
+  and a writer that is a value, beside the functions there are.
 - Unsupported targets (WASI, big-endian debug info, `.dSYM` backtraces).
 - Warnings for a duplicated match arm and for arms after `else`.
 - Paradoxical operators, such as `⊟`.

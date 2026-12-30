@@ -102,6 +102,9 @@ standard library and editor support matrix.
   outside the beta surface.
 - Client WebSockets (`ws://` / `wss://`) are not available yet; server-side
   WebSockets are supported (see [Standard Library](docs/stdlib.md#http)).
+- `std.json` works on one document at a time. Parsing another makes the nodes
+  of the earlier one read as `Kind.Invalid`, and only one can be written at
+  once. See [Standard Library](docs/stdlib.md#json).
 - WASI is not supported: the runtime does not compile for it. Debug-info
   formats beyond the documented ones are deferred.
 
