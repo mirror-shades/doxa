@@ -7,17 +7,19 @@
 //!   an in-place intrinsic (`@push(p, …)`), borrowed (`each … in ^p`), lent
 //!   to a `^` parameter its callee writes through, or the receiver of a
 //!   method that writes its own receiver. A path rooted at a view (the name
-//!   an `as` or a `match` arm gives its subject) is rooted at the subject.
-//!   Rebinding a parameter (`p is other`) replaces what its slot holds and writes no object, so it is not
-//!   a write: not for a by-value parameter, and not for a `^` one, whose
-//!   rebinding changes the lender's slot but not the object it held. The last
+//!   an `as` gives its subject, or a quantifier each element) is rooted at
+//!   the subject. Rebinding a parameter (`p is other`) replaces what its slot
+//!   holds and writes no object, so it is not a write, except of a struct
+//!   through a `^` parameter, which is written over the lender's (`assign`).
+//!   The last
 //!   two routes are edges between bodies, possibly in two records, so they
 //!   are settled once every body is analyzed: the least fixpoint, so a cycle
 //!   of bodies that only hand the storage to each other writes nothing. A
 //!   callee whose body analysis never saw (a function value, a Zig function)
 //!   is taken to write.
 //! - **Written globals.** Which globals a body writes, itself or through the
-//!   bodies it calls: those a written path is rooted at. They are the pseudo
+//!   bodies it calls: those a written path is rooted at, and
+//!   those holding a struct that are assigned (`assign`). They are the pseudo
 //!   parameter `globals_index`. A string's bytes are written once, so a
 //!   string global never changes a value already read from it. A Zig function
 //!   cannot reach a Doxa global, so it writes none; a function value's body is
@@ -242,7 +244,7 @@ pub const Effects = struct {
     /// A call to `signature` can change storage a by-value argument was read
     /// from without writing through its parameter: the body writes a heap
     /// global, its receiver, or through a `^` parameter.
-    fn writesShared(self: *const Effects, signature: *const ast.FunctionType) bool {
+    pub fn writesShared(self: *const Effects, signature: *const ast.FunctionType) bool {
         if (self.written.contains(.{ .signature = signature, .index = globals_index })) return true;
         if (self.written.contains(.{ .signature = signature, .index = null })) return true;
         const aliases = signature.param_aliases orelse return false;
@@ -344,6 +346,24 @@ fn outsideOf(self: *SemanticAnalyzer, path: *const ast.Expr, out: *Outsides) !vo
 pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr) !void {
     try elements.write(self, path, null, null);
     try writeRoot(self, path);
+}
+
+/// The body stores into the variable the store target of `node` is. A struct
+/// is written over in place (`lower/overwrite.zig`), so when the variable is a
+/// global or a `^` parameter, that writes storage others may be reading.
+pub fn assign(self: *SemanticAnalyzer, node: *const ast.Expr) !void {
+    const target = self.getStoreTarget(node.base.id) orelse return;
+    if (target.slot.base != .Struct and target.slot.base != .Custom) return;
+    const outside: Outside = if (target.global)
+        .{ .param = .{ .signature = self.effects.current orelse return, .index = globals_index }, .global = target.storage }
+    else blk: {
+        const param = self.effects.params.get(target.storage) orelse return;
+        const aliases = param.signature.param_aliases orelse return;
+        if (!aliases[param.index.?]) return;
+        break :blk .{ .param = param };
+    };
+    try elements.write(self, node, null, null);
+    _ = try self.effects.mark(self.allocator, outside);
 }
 
 /// The body writes `field` of the struct the analyzed `object` names.

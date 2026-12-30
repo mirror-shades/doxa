@@ -119,7 +119,7 @@ fn varDecl(l: *Lowering, stmt: ast.Stmt, name: ast.Token, initializer: ?*ast.Exp
     } else try defaults.defaultValue(l, ty, target.slot);
     // B: a value another binding holds is copied, never shared, except an
     // `each` element whose copy nothing in the loop could tell from it.
-    const shared = l.g.semantic.elements.isShared(stmt.base.id);
+    const shared = l.g.semantic.elements.isShared(.{ .element = stmt.base.id });
     const copy = if (initializer) |init| !shared and l.mustCopy(init, ty) else false;
 
     if (target.global) {
@@ -129,6 +129,7 @@ fn varDecl(l: *Lowering, stmt: ast.Stmt, name: ast.Token, initializer: ?*ast.Exp
         // program spells.
         const owned = if (copy) try l.place(try l.arena(), value, ty, true) else value;
         try l.declareLocal(target.storage, if (name.synthetic) null else name.lexeme, ty, owned, 0, variable);
+        if (!shared) try l.owned.put(l.g.alloc, target.storage, {});
     }
     return true;
 }
@@ -152,13 +153,17 @@ pub fn returnFrom(l: *Lowering, value: ?*ast.Expr) Error!?ValueId {
     } else {
         v = try fallOffValue(l);
     }
+    // B: returning a value a binding holds (a parameter, a global) copies
+    // it, so the caller never receives another binding's storage. The copy
+    // comes before the `defer`s, which may write what it was read from.
+    const copy = if (value) |e| l.mustCopy(e, l.ret) else false;
+    if (copy) if (l.caller) |caller| {
+        v = try l.place(caller, v.?, l.ret, true);
+    };
     if (!try l.runDefersTo(0)) return null;
-    if (v) |result| {
-        // B: returning a value a binding holds (a parameter, a global) copies
-        // it, so the caller never receives another binding's storage.
-        const copy = if (value) |e| l.mustCopy(e, l.ret) else false;
-        if (l.caller) |caller| v = try l.place(caller, result, l.ret, copy);
-    }
+    if (!copy) if (v) |result| if (l.caller) |caller| {
+        v = try l.place(caller, result, l.ret, false);
+    };
     try l.exitArenas(0);
     try l.b.ret(v);
     return null;
@@ -258,6 +263,11 @@ pub fn blockBody(l: *Lowering, e: *ast.Expr, want: bool) Error!?ValueId {
             return null;
         };
     }
+    // A value a binding holds is copied before a `defer` that may write it.
+    if (want and l.defers.getLast().items.len != 0) if (data.value) |v| {
+        const ty = try l.g.typeOf(v);
+        if (value != null and l.mustCopy(v, ty)) value = try l.place(try l.arena(), value.?, ty, true);
+    };
     if (!try l.popDefers()) return null;
     if (!want) return try l.nothing();
     if (value) |v| return try l.convert(v, try l.g.typeOf(data.value.?), try l.g.typeOf(e));

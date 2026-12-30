@@ -12,6 +12,7 @@ const HIRType = ir.HIRType;
 const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const conversions = @import("conversions.zig");
+const overwrite = @import("overwrite.zig");
 
 /// `info`: the field's type as written.
 pub const FieldSlot = struct { struct_id: ir.StructId, index: u32, ty: HIRType, info: *const ast.TypeInfo };
@@ -78,12 +79,27 @@ pub fn fieldAccess(l: *Lowering, e: *ast.Expr, fa: ast.FieldAccess) Error!?Value
 pub fn fieldAssignment(l: *Lowering, object: *ast.Expr, field_token: ast.Token, value: *ast.Expr) Error!?ValueId {
     const field = try fieldSlot(l, object, field_token);
     const o = try objectOf(l, object, field.struct_id) orelse return null;
+    if (field.ty == .Struct) {
+        const parts = try overwrite.partsOf(l, value, field.ty, try l.arenaOf(o)) orelse return null;
+        const held = try l.define(.{ .field_get = .{ .object = o, .index = field.index } }, field.ty);
+        try overwrite.write(l, held, field.ty, parts);
+        return try l.nothing();
+    }
     const v = if (try conversions.checkedForm(l, value, field.ty, field.info)) |fixed|
         try conversions.writtenAs(l, value, field.ty, fixed, try l.arenaOf(o)) orelse return null
     else
         try l.stored(o, value, field.ty) orelse return null;
     try l.effect(.{ .field_set = .{ .object = o, .index = field.index, .value = v } });
     return try l.nothing();
+}
+
+/// The struct the literal `e` makes, and which written field each declared
+/// one is.
+pub fn literalPlan(l: *Lowering, e: *ast.Expr) Error!@TypeOf(l.g.semantic.struct_literals.get(0).?) {
+    return l.g.semantic.struct_literals.get(e.base.id) orelse {
+        l.g.reporter.reportInternal("missing analyzed struct literal field mapping", .{}, @src());
+        return ErrorList.MissingFieldTypes;
+    };
 }
 
 pub fn structLiteral(l: *Lowering, e: *ast.Expr) Error!?ValueId {
@@ -95,10 +111,7 @@ pub fn structLiteralIn(l: *Lowering, e: *ast.Expr, arena: ValueId) Error!?ValueI
     const saved = try l.enter(e.base.location());
     defer l.leave(saved);
     const literal_data = e.data.StructLiteral;
-    const plan = l.g.semantic.struct_literals.get(e.base.id) orelse {
-        l.g.reporter.reportInternal("missing analyzed struct literal field mapping", .{}, @src());
-        return ErrorList.MissingFieldTypes;
-    };
+    const plan = try literalPlan(l, e);
     const struct_id = plan.id;
     const declared = l.g.semantic.struct_table.fields(struct_id).?;
 

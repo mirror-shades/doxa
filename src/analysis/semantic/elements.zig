@@ -1,4 +1,5 @@
-//! Which plain `each` loops may bind the element itself instead of a copy.
+//! Which plain `each` loops may bind the element itself instead of a copy, and
+//! which fields a `match` arm destructures may be bound uncopied.
 //!
 //! `each p in items` means `p` is a copy (`docs/loops.md`). The copy can only
 //! be observed if, while the loop runs, something writes the element through
@@ -7,13 +8,15 @@
 //! either makes the loop copy. Nothing here is an error: where it cannot
 //! tell, the loop copies.
 //!
+//! `N { p } then …` binds `p` to a copy of the subject's field by the same
+//! rule: the arm is the loop's body, and the field its collection.
+//!
 //! Places are compared by the storage of their root, then by field path up to
 //! the first index. Two roots never share storage, except:
 //!
-//! - A **view**, the name an `as` declares for a branch, a field a `match`
-//!   arm destructures or the element a quantifier binds, is under its
-//!   subject. A write through one may reach any loop, and a loop over one
-//!   copies.
+//! - A **view**, the name an `as` declares for a branch or the element a
+//!   quantifier binds, is under its subject. A write through one may reach
+//!   any loop, and a loop over one copies.
 //! - The element of an `each ... in ^path` is under `path`. Two places are
 //!   compared at the innermost root both are under.
 //! - A `^` parameter and `this` may be a global's storage, so a write to
@@ -78,22 +81,30 @@ pub const Place = struct {
     }
 };
 
-/// A plain `each` whose body is being analyzed.
-const Live = struct {
-    /// The declaration of its element.
+/// A binding that is a copy unless nothing could tell.
+pub const Binding = union(enum) {
+    /// A plain `each`'s element, by its declaration.
     element: ast.NodeId,
+    /// A field a `match` arm destructures, by its storage.
+    field: u32,
+};
+
+/// A plain `each` or a destructuring arm whose body is being analyzed.
+const Live = struct {
+    binding: Binding,
+    /// The collection, or the field.
     source: Place,
 };
 
 pub const Elements = struct {
     /// The loops the analysis is inside, innermost last.
     live: std.ArrayListUnmanaged(Live) = .empty,
-    /// The element declarations that need no copy; final once settled.
-    shared: std.AutoHashMapUnmanaged(ast.NodeId, void) = .empty,
-    /// `element` must be copied if a callee writes `to` (null: a write in the
+    /// The bindings that need no copy; final once settled.
+    shared: std.AutoHashMapUnmanaged(Binding, void) = .empty,
+    /// `binding` must be copied if a callee writes `to` (null: a write in the
     /// loop's own body), and, when `within` is given, some call hands that
     /// body two places that may overlap.
-    pending: std.ArrayListUnmanaged(struct { element: ast.NodeId, to: ?Param, within: ?*const ast.FunctionType }) = .empty,
+    pending: std.ArrayListUnmanaged(struct { binding: Binding, to: ?Param, within: ?*const ast.FunctionType }) = .empty,
     /// The storages that are views, and each one's subject.
     views: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     /// The storages of `each ... in ^path` elements, and each one's `path`.
@@ -118,13 +129,13 @@ pub const Elements = struct {
         for (self.pending.items) |p| {
             if (p.within) |body| if (!effects.overlapping.contains(body)) continue;
             if (p.to) |to| if (analyzed.contains(to.signature) and !effects.written.contains(to)) continue;
-            _ = self.shared.remove(p.element);
+            _ = self.shared.remove(p.binding);
         }
     }
 
-    /// Whether the declaration `node` is an `each` element bound uncopied.
-    pub fn isShared(self: *const Elements, node: ast.NodeId) bool {
-        return self.shared.contains(node);
+    /// Whether `binding` is bound uncopied.
+    pub fn isShared(self: *const Elements, binding: Binding) bool {
+        return self.shared.contains(binding);
     }
 };
 
@@ -251,19 +262,28 @@ fn isAliasParam(self: *const SemanticAnalyzer, storage: u32) bool {
 /// Begin the body of the plain `each` that binds `element` to each element of
 /// the analyzed `source`. End it with `end`.
 pub fn begin(self: *SemanticAnalyzer, element: ast.NodeId, source: *const ast.Expr) !void {
-    const place = try placeOf(self, source);
+    try beginAt(self, .{ .element = element }, try placeOf(self, source));
+}
+
+/// Begin the body of the `match` arm that binds `storage` to `field` of the
+/// analyzed `subject`. End it with `end`.
+pub fn beginField(self: *SemanticAnalyzer, storage: u32, subject: *const ast.Expr, field: []const u8) !void {
+    try beginAt(self, .{ .field = storage }, try writtenPlace(self, subject, field));
+}
+
+fn beginAt(self: *SemanticAnalyzer, binding: Binding, place: Place) !void {
     errdefer self.allocator.free(place.fields);
-    try self.elements.live.append(self.allocator, .{ .element = element, .source = place });
+    try self.elements.live.append(self.allocator, .{ .binding = binding, .source = place });
     const followed = try outermost(self, place) != .unknown and !try viewed(self, place);
-    if (followed) try self.elements.shared.put(self.allocator, element, {});
+    if (followed) try self.elements.shared.put(self.allocator, binding, {});
 }
 
 pub fn end(self: *SemanticAnalyzer) void {
     self.allocator.free(self.elements.live.pop().?.source.fields);
 }
 
-/// `storage` is a view: the name an `as` or a `match` arm gives the analyzed
-/// `subject`, or a part of it, or a quantifier gives each element of it.
+/// `storage` is a view: the name an `as` gives the analyzed `subject`, or a
+/// quantifier gives each element of it.
 pub fn view(self: *SemanticAnalyzer, storage: u32, subject: *const ast.Expr) !void {
     try self.elements.views.put(self.allocator, storage, subject);
 }
@@ -292,7 +312,7 @@ pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr, field: ?[]const u8,
         {
             try copy(self, loop, callee);
         } else if (root.isHanded() and source.isHanded() and !root.eql(source)) {
-            try self.elements.pending.append(self.allocator, .{ .element = loop.element, .to = callee, .within = self.effects.current });
+            try self.elements.pending.append(self.allocator, .{ .binding = loop.binding, .to = callee, .within = self.effects.current });
         }
     }
 }
@@ -321,9 +341,9 @@ pub fn call(self: *SemanticAnalyzer, signature: *const ast.FunctionType) !void {
 
 fn copy(self: *SemanticAnalyzer, loop: Live, callee: ?Param) !void {
     if (callee) |to| {
-        try self.elements.pending.append(self.allocator, .{ .element = loop.element, .to = to, .within = null });
+        try self.elements.pending.append(self.allocator, .{ .binding = loop.binding, .to = to, .within = null });
     } else {
-        _ = self.elements.shared.remove(loop.element);
+        _ = self.elements.shared.remove(loop.binding);
     }
 }
 
@@ -332,8 +352,10 @@ fn isElement(self: *const SemanticAnalyzer, loop: Live, root: Root) bool {
 }
 
 fn isElementStorage(self: *const SemanticAnalyzer, loop: Live, storage: u32) bool {
-    const element = self.getStoreTarget(loop.element) orelse return false;
-    return element.storage == storage;
+    return switch (loop.binding) {
+        .element => |node| if (self.getStoreTarget(node)) |element| element.storage == storage else false,
+        .field => |field| field == storage,
+    };
 }
 
 fn isStorage(root: Root, storage: u32) bool {

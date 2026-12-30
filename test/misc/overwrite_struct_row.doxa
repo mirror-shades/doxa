@@ -1,0 +1,75 @@
+# `rows[i] is $P { ... }` writes a struct of scalars over the row already there,
+# so nothing that holds a copy of the old row may show the new one.
+struct P {
+    public x :: int, public y :: int,
+    public method plus(n :: int) returns int { return this.x + n }
+    public method swapOut() returns int {
+        rows[0] is $P { x is 900, y is 901 }
+        return this.x
+    }
+}
+struct W { public p :: P, public n :: int, }
+var rows :: P[] is []
+function reset() { rows is [$P { x is 1, y is 2 }, $P { x is 3, y is 4 }] }
+function replaceRow() returns int {
+    rows[0] is $P { x is 100, y is 200 }
+    return 5
+}
+function writeRow() returns int {
+    rows[0].x is 100
+    return 5
+}
+function show(p :: P, n :: int) returns int { return p.x + n }
+function two(a :: P, b :: P) returns int { return a.x * 1000 + b.x }
+function make() returns P {
+    rows[0] is $P { x is 70, y is 71 }
+    return $P { x is 8, y is 9 }
+}
+
+entry function main() {
+    reset()
+    @print("arg replace {show(rows[0], replaceRow())}\n")
+    reset()
+    @print("arg write {show(rows[0], writeRow())}\n")
+    reset()
+    @print("arg struct {two(rows[0], make())}\n")
+    reset()
+    @print("receiver replace {rows[0].plus(replaceRow())}\n")
+    reset()
+    @print("receiver write {rows[0].plus(writeRow())}\n")
+    reset()
+    @print("this {rows[0].swapOut()}\n")
+    reset()
+    const w is $W { p is rows[0], n is replaceRow() }
+    @print("literal {w.p.x}\n")
+    reset()
+    const l is [rows[0], make()]
+    @print("array {l[0].x} {l[1].x}\n")
+    reset()
+    const c is if rows[1].x == 3 then rows[0] else rows[1]
+    replaceRow()
+    @print("if value {c.x}\n")
+    reset()
+    const t is rows[0]
+    rows[0] is rows[1]
+    rows[1] is t
+    @print("swap {rows[0].x} {rows[0].y} {rows[1].x} {rows[1].y}\n")
+    rows[0] is $P { x is rows[0].y, y is rows[0].x }
+    @print("fields {rows[0].x} {rows[0].y}\n")
+    rows[0] is rows[1]
+    rows[1].x is 55
+    @print("apart {rows[0].x} {rows[1].x}\n")
+    each p in rows {
+        rows[0] is $P { x is 11, y is 12 }
+        @print("each {p.x}\n")
+    }
+    each p in ^rows { p is $P { x is p.y, y is p.x } }
+    @print("borrowed {rows[0].x} {rows[0].y} {rows[1].x} {rows[1].y}\n")
+
+    # A fixed array holds its rows inline, and behaves the same.
+    var fixed :: P[2] is [$P { x is 1, y is 2 }, $P { x is 3, y is 4 }]
+    const kept is fixed[0]
+    fixed[0] is fixed[1]
+    fixed[1] is kept
+    @print("fixed {fixed[0].x} {fixed[1].y}\n")
+}

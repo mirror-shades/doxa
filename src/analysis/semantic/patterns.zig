@@ -99,6 +99,10 @@ pub fn inferMatchCaseTypeWithNarrow(self: *SemanticAnalyzer, case: ast.MatchCase
     // the subject, and nothing re-derives it.
     const narrows = case.patterns.len == 1;
 
+    // The names a destructuring binds, while the arm's body is analyzed.
+    var live: usize = 0;
+    defer for (0..live) |_| elements.end(self);
+
     if (case.path_patterns.len > 0) {
         const path = case.path_patterns[0];
         if (path.tokens.len >= 1) {
@@ -134,9 +138,14 @@ pub fn inferMatchCaseTypeWithNarrow(self: *SemanticAnalyzer, case: ast.MatchCase
                         }
                         self.checkFreshName(case_scope, field_token);
                         storage.* = (try bindNarrowed(case_scope, field_token.lexeme, field.type_info.*, self.allocator)).storage_id;
-                        try elements.view(self, storage.*, subject);
                     } else true;
-                    if (bound) case.path_patterns[0].field_storages = storages else self.allocator.free(storages);
+                    if (bound) {
+                        case.path_patterns[0].field_storages = storages;
+                        for (path.field_names, storages) |field_token, storage| {
+                            try elements.beginField(self, storage, subject, field_token.lexeme);
+                            live += 1;
+                        }
+                    } else self.allocator.free(storages);
                 };
             }
         }

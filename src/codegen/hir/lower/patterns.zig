@@ -323,7 +323,8 @@ fn memberEquals(l: *Lowering, holds: Test, subject: ValueId, member: HIRType, c:
 }
 
 /// Bind each field a destructuring arm names: the arm's struct, read out of
-/// the subject, field by field.
+/// the subject, field by field. Each is a copy, as a plain store of it would
+/// be, unless nothing in the arm could tell (`elements.zig`).
 fn bindDestructured(l: *Lowering, case: ast.MatchCase, subject: ValueId, subject_type: HIRType) Error!void {
     if (case.path_patterns.len == 0 or case.path_patterns[0].field_names.len == 0) return;
     const path = case.path_patterns[0];
@@ -338,6 +339,9 @@ fn bindDestructured(l: *Lowering, case: ast.MatchCase, subject: ValueId, subject
             if (std.mem.eql(u8, f.name, name.lexeme)) break f;
         } else unreachable; // analysis bound only declared fields
         const v = try l.define(.{ .field_get = .{ .object = object, .index = field.index } }, field.hir_type);
-        try l.declareLocal(storage, name.lexeme, field.hir_type, v, 0, false);
+        const shared = l.g.semantic.elements.isShared(.{ .field = storage });
+        const owned = if (!shared and l.g.isMutable(field.hir_type)) try l.place(try l.arena(), v, field.hir_type, true) else v;
+        try l.declareLocal(storage, name.lexeme, field.hir_type, owned, 0, false);
+        if (!shared) try l.owned.put(l.g.alloc, storage, {});
     }
 }
