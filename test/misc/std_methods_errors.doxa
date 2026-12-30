@@ -24,6 +24,8 @@ entry function main() {
     @print("remove outside: {methods.removeString(^text, 4)} {methods.removeInt(^ints, -1)}\n")
     @print("slice outside: {methods.sliceInt(ints, 0, 5)} {methods.sliceInt(ints, 5, 0)} {methods.sliceInt(ints, -1, 1)} {methods.sliceString(text, 0, -1)}\n")
     @print("slice of any length: {methods.sliceInt(ints, 1, math.maxInt())} {methods.sliceString(text, 4, math.maxInt())}\n")
+    @print("slice outside: {methods.sliceFloat([1.5], 0, 2)} {methods.sliceByte([0x01], 1, 1)} {methods.sliceTetra([both], -1, 1)} {methods.sliceStringArray(["a"], 2, 0)}\n")
+    @print("slice within: {methods.sliceFloat([1.5, 2.5], 1, 1)} {methods.sliceByte([0x01, 0x02], 0, 1)} {methods.sliceTetra([both, true], 0, 2)} {methods.sliceStringArray(["a", "b"], 1, 1)}\n")
     @print("slice within: {methods.sliceInt(ints, 1, 3)} [{methods.sliceString(text, 4, 0)}]\n")
     @print("kept: {text} {ints}\n")
     @print("taken: {methods.popString(^text)} {methods.removeInt(^ints, 0)} {text} {ints}\n")

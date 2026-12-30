@@ -555,8 +555,13 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
         earlier one read as `Kind.Invalid`, and every write goes to the same
         document until `finish`. It is safe and documented, and listed under
         Known limitations. Lifting it is post-beta.
-  - [ ] check that every public function that can fail has a failure test. Known
-        gap: what Windows calls a missing directory in `process.execArgsIn`.
+  - [x] check that every public function that can fail has a failure test
+        (2026-12-30, by reading the tests behind each one). 23 had none, in
+        `http`, `json`, `methods` and `io`; each already failed as documented
+        (`http_refusals.doxa`, `json_refusals.doxa`, `std_methods_errors.doxa`,
+        `test/test_redirect.zig`). Still untested: `host.cpu`, whose failure
+        cannot be provoked, and what Windows calls a missing directory in
+        `process.execArgsIn`.
 - [x] Implement the TUI decision: `std.tui` remains experimental/headless-only;
       terminal entry returns `error.Err` with `Kind.Unsupported`; test headless and
       unsupported-terminal paths; keep docs/README consistent with no terminal
