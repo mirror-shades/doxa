@@ -1,0 +1,99 @@
+# A field a `match` arm destructures is a copy: a write to the subject does not
+# show in the name, by whatever route, nor a write to the name in the subject.
+struct P { public x :: int, }
+struct N {
+    public p :: P,
+    public xs :: int[],
+    public method poke() { this.p.x is 70 }
+    public method inside() {
+        match this {
+            N { p } then {
+                this.poke()
+                @print("receiver {p.x} {this.p.x}\n")
+            },
+            else @print("no\n"),
+        }
+    }
+}
+struct Other { public y :: int, }
+var g is fresh()
+var rows :: N[] is [fresh()]
+function fresh() returns N { return $N { p is $P { x is 1 }, xs is [1, 2] } }
+function replaceG() { g is $N { p is $P { x is 50 }, xs is [50] } }
+function pokeG() { g.p.x is 60 }
+function set(^p :: P) { p is $P { x is 80 } }
+function byValue(n :: N) {
+    match n {
+        N { p } then p.x is 90,
+        else @print("no\n"),
+    }
+}
+
+entry function main() {
+    match g {
+        N { p, xs } then {
+            g is $N { p is $P { x is 9 }, xs is [9] }
+            @print("replaced {p.x} {xs[0]} {g.p.x}\n")
+        },
+        else @print("no\n"),
+    }
+    g is fresh()
+    match g {
+        N { p, xs } then {
+            g.p.x is 9
+            g.xs[0] is 8
+            @push(g.xs, 7)
+            @print("written {p.x} {xs} {g.p.x} {g.xs}\n")
+        },
+        else @print("no\n"),
+    }
+    g is fresh()
+    match g {
+        N { p } then {
+            replaceG()
+            @print("callee replaces {p.x} {g.p.x}\n")
+        },
+        else @print("no\n"),
+    }
+    g is fresh()
+    match g {
+        N { p } then {
+            pokeG()
+            @print("callee writes {p.x} {g.p.x}\n")
+        },
+        else @print("no\n"),
+    }
+    g is fresh()
+    match g {
+        N { p, xs } then {
+            p.x is 5
+            xs[0] is 6
+            @print("name {p.x} {xs[0]} {g.p.x} {g.xs[0]}\n")
+            p is $P { x is 7 }
+            set(^p)
+            @print("name again {p.x} {g.p.x}\n")
+        },
+        else @print("no\n"),
+    }
+    match rows[0] {
+        N { p, xs } then {
+            rows[0] is $N { p is $P { x is 30 }, xs is [30] }
+            each x in xs { rows[0].p.x += x - x + 1 }
+            @print("row {p.x} {xs} {rows[0].p.x}\n")
+        },
+        else @print("no\n"),
+    }
+    var u :: N | Other is fresh()
+    match u {
+        N { p } then {
+            u.p.x is 40
+            @print("union {p.x} {u.p.x}\n")
+        },
+        Other { y } then @print("{y}\n"),
+    }
+    var n is fresh()
+    n.inside()
+    n is fresh()
+    byValue(n)
+    @print("argument {n.p.x}\n")
+}

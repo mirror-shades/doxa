@@ -10,6 +10,7 @@ const HIRType = ir.HIRType;
 const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const conversions = @import("conversions.zig");
+const overwrite = @import("overwrite.zig");
 
 pub fn arrayLiteral(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     return arrayLiteralIn(l, e, try l.g.typeOf(e), try l.arena());
@@ -54,16 +55,20 @@ pub fn index(l: *Lowering, e: *ast.Expr) Error!?ValueId {
 }
 
 /// `a[i] is v`: an in-place element store, of a value first placed in the
-/// array's arena.
+/// array's arena. A struct is written over the one there
+/// (`overwrite.zig`).
 pub fn indexAssign(l: *Lowering, array: *ast.Expr, at: *ast.Expr, value: *ast.Expr) Error!?ValueId {
     const container_type = try l.g.typeOf(array);
     const container = try l.expr(array) orelse return null;
     switch (container_type) {
         .Array => |a| {
             const i = try l.exprAs(at, .Int) orelse return null;
-            // TODO(flat literal store): a struct literal stored into a flat
-            // element is built in this arena and copied; it should write the
-            // element's fields in place.
+            if (a.element.* == .Struct) {
+                const parts = try overwrite.partsOf(l, value, a.element.*, try l.arenaOf(container)) orelse return null;
+                const held = try l.define(.{ .array_get = .{ .array = container, .index = i } }, a.element.*);
+                try overwrite.write(l, held, a.element.*, parts);
+                return try l.nothing();
+            }
             const row = (try l.g.typeInfoOf(array)).array_type;
             const fixed = if (row) |info| try conversions.checkedForm(l, value, a.element.*, info) else null;
             const v = if (fixed) |form|

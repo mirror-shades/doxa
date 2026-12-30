@@ -686,6 +686,14 @@ cross-platform CI, and a tested release candidate.
 - Warnings for discarded `if`/`as` block values and for `as` bindings unused
   because both branches return.
 - Narrowing through deeper paths (`a.b.c`, `this.field`).
+- Revisit changing a struct while matching on it. Today a field an arm
+  destructures (`match g { N { p } then … }`) is a copy: writing or replacing
+  `g` in the arm, directly or through a call, does not change `p`, and writing
+  `p` does not change `g`. The copy is made only where the arm could tell
+  (`src/analysis/semantic/elements.zig`, `test/misc/match_destructure_copy.doxa`).
+  Open: whether that is the rule to keep, or whether such a write should be an
+  error or a warning, and whether an arm needs a way to change a field in place
+  (`^p`). A name an `as` declares still shares its subject, so the two differ.
 - Writing a flat struct literal into its element in place, rather than
   building it and copying.
 - Optimizing array storage beyond the frozen semantics, including removing

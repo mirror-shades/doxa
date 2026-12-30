@@ -1,0 +1,97 @@
+# A field a `match` arm destructures, passed by value beside a `^` argument
+# (or a receiver) that changes the struct it came from: neither the parameter
+# nor the name shows the change.
+struct P { public x :: int, }
+struct N {
+    public p :: P,
+    public xs :: int[],
+    public method poke(q :: P, ys :: int[]) {
+        this.p.x is 20
+        this.xs[0] is 21
+        @print("receiver {q.x} {ys}\n")
+    }
+}
+var g is fresh()
+function fresh() returns N { return $N { p is $P { x is 1 }, xs is [1, 2] } }
+
+function write(q :: P, ys :: int[], ^n :: N) {
+    n.p.x is 10
+    n.xs[0] is 11
+    @push(n.xs, 12)
+    @print("write {q.x} {ys}\n")
+}
+function replace(q :: P, ys :: int[], ^n :: N) {
+    n is $N { p is $P { x is 30 }, xs is [31] }
+    @print("replace {q.x} {ys}\n")
+}
+function relay(q :: P, ys :: int[], ^n :: N) { write(q, ys, ^n) }
+function read(q :: P, ys :: int[], ^n :: N) { @print("read {q.x} {ys} {n.p.x}\n") }
+function beside(q :: P, ^r :: P) {
+    r.x is 40
+    @print("beside {q.x} {r.x}\n")
+}
+# The subject is itself a `^` parameter, which may be a global.
+function lent(^n :: N) {
+    match n {
+        N { p, xs } then {
+            write(p, xs, ^n)
+            @print("lent {p.x} {xs} {n.p.x} {n.xs}\n")
+        },
+        else @print("no\n"),
+    }
+}
+
+entry function main() {
+    var n is fresh()
+    match n {
+        N { p, xs } then {
+            read(p, xs, ^n)
+            write(p, xs, ^n)
+            @print("after {p.x} {xs} {n.p.x} {n.xs}\n")
+        },
+        else @print("no\n"),
+    }
+    n is fresh()
+    match n {
+        N { p, xs } then {
+            replace(p, xs, ^n)
+            @print("after {p.x} {xs} {n.p.x} {n.xs}\n")
+        },
+        else @print("no\n"),
+    }
+    n is fresh()
+    match n {
+        N { p, xs } then {
+            relay(p, xs, ^n)
+            @print("after {p.x} {xs} {n.p.x} {n.xs}\n")
+        },
+        else @print("no\n"),
+    }
+    n is fresh()
+    match n {
+        N { p, xs } then {
+            n.poke(p, xs)
+            @print("after {p.x} {xs} {n.p.x} {n.xs}\n")
+        },
+        else @print("no\n"),
+    }
+    n is fresh()
+    match n {
+        N { p } then {
+            beside(p, ^p)
+            @print("after {p.x} {n.p.x}\n")
+        },
+        else @print("no\n"),
+    }
+    n is fresh()
+    lent(^n)
+    match g {
+        N { p, xs } then {
+            replace(p, xs, ^g)
+            @print("global {p.x} {xs} {g.p.x} {g.xs}\n")
+        },
+        else @print("no\n"),
+    }
+    g is fresh()
+    lent(^g)
+}

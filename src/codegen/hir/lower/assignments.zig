@@ -12,6 +12,7 @@ const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const strings = @import("strings.zig");
 const structs = @import("structs.zig");
+const overwrite = @import("overwrite.zig");
 
 pub fn assignment(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const assign = e.data.Assignment;
@@ -31,6 +32,11 @@ pub fn assignment(l: *Lowering, e: *ast.Expr) Error!?ValueId {
         try appendParts(l, buffer, from, parts.items);
         const now = try l.define(.{ .str_view = .{ .buffer = buffer.ref } }, .String);
         return try lower_expr.result(l, e, now, slot_type);
+    };
+    if (slot_type == .Struct) if (try l.homeOf(target)) |home| {
+        const parts = try overwrite.partsOf(l, assign.value.?, slot_type, home) orelse return null;
+        try l.overwriteVariable(target, assign.name.lexeme, slot_type, parts);
+        return try lower_expr.result(l, e, try l.readStorage(target, assign.name.lexeme), slot_type);
     };
     // A string stored into a variable is built in the variable's arena.
     const v = if (try l.bufferOf(target, assign.name.lexeme)) |buffer|

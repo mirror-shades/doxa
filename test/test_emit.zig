@@ -866,7 +866,7 @@ test "emit: a constant reached through a binding is still a constant" {
 // the skip predicate (it is reflected *and* a dynamic-array element), so the
 // shipped clone path was previously unexercised.
 
-/// A scalar struct made in a loop and kept by an array outside it: `bs[0] is a`
+/// A scalar struct made in a loop and kept by an array outside it: `@push(bs, a)`
 /// must clone it into the array's arena — through the typed path, since `Q`
 /// needs no descriptor. One that nothing keeps is in the frame, and needs
 /// neither (`structs: a small one nothing keeps is not allocated`).
@@ -879,7 +879,7 @@ const descriptorFreeSource =
     \\    var bs is [$Q { x is 0, y is 0 }]
     \\    for i while i < 3 do i += 1 {
     \\        const a is $Q { x is i, y is i + 1 }
-    \\        bs[0] is a
+    \\        @push(bs, a)
     \\    }
     \\    @print("{bs[0].x} {bs[0].y}\n")
     \\}
@@ -900,6 +900,95 @@ test "descriptor skip: a kept scalar struct clones with the typed word copy" {
     try testing.expect(std.mem.indexOf(u8, ir_text, "call ptr @doxa_struct_new(") == null);
     try testing.expect(std.mem.indexOf(u8, ir_text, "call ptr @doxa_struct_rehome") == null);
     try testing.expect(std.mem.indexOf(u8, ir_text, "call ptr @doxa_struct_clone(") == null);
+}
+
+test "structs: a store over a row of scalars allocates nothing" {
+    const allocator = testing.allocator;
+    // The one allocation is the array literal's own row. A second would stay
+    // in the array's arena for every store.
+    inline for (.{ "bs[0] is $Q { x is i, y is i + 1 }", "bs[0] is bs[1 - 1]" }) |store| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const ir_text = try emitIrFor(allocator, &tmp,
+            \\struct Q {
+            \\    public x :: int,
+            \\    public y :: int,
+            \\}
+            \\public entry function main() {
+            \\    var bs is [$Q { x is 0, y is 0 }]
+            \\    for i while i < 3 do i += 1 {
+            \\
+        ++ "        " ++ store ++ "\n    }\n    @print(\"{bs[0].x} {bs[0].y}\\n\")\n}\n", "--opt=0");
+        defer allocator.free(ir_text);
+        try testing.expectEqual(@as(usize, 1), std.mem.count(u8, ir_text, "call ptr @doxa_scope_alloc("));
+        try testing.expect(std.mem.indexOf(u8, ir_text, "call ptr @doxa_struct_") == null);
+    }
+}
+
+const destructureSource =
+    \\struct N { public xs :: int[], public n :: int, }
+    \\function reads(v :: N) returns int {
+    \\    return match v { N { xs, n } then xs[0] + n, else 0 }
+    \\}
+    \\function writes(^v :: N) returns int {
+    \\    match v {
+    \\        N { xs } then {
+    \\            v.xs[0] is 9
+    \\            return xs[0]
+    \\        },
+    \\        else return 0,
+    \\    }
+    \\}
+    \\public entry function main() {
+    \\    var v is $N { xs is [1], n is 2 }
+    \\    @print("{reads(v)} {writes(^v)}\n")
+    \\}
+;
+
+test "match: a destructured field is copied only where the arm could tell" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    const ir_text = try emitIrFor(allocator, &tmp, destructureSource, "--opt=0");
+    defer allocator.free(ir_text);
+    const reads = functionBody(ir_text, "reads") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, reads, "@doxa_array_clone") == null);
+    const writes = functionBody(ir_text, "writes") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, writes, "@doxa_array_clone") != null);
+}
+
+const overwriteSource =
+    \\struct P { public x :: int, public y :: int, }
+    \\struct N { public name :: string, public p :: P, public u :: int | string, }
+    \\function row(^rows :: N[], n :: int) { rows[0] is $N { name is "b", p is $P { x is n, y is n }, u is n } }
+    \\function rowOfRow(^rows :: N[]) { rows[0] is rows[1] }
+    \\function nested(^rows :: N[], n :: int) { rows[0].p is $P { x is n, y is n } }
+    \\function member(^rows :: N[], n :: int) { rows[0].u is n }
+    \\function element(^rows :: N[], n :: int) {
+    \\    each r in ^rows { r is $N { name is "c", p is $P { x is n, y is n }, u is n } }
+    \\}
+    \\public entry function main() {
+    \\    var rows is [$N { name is "a", p is $P { x is 0, y is 0 }, u is 0 }, $N { name is "z", p is $P { x is 0, y is 0 }, u is 0 }]
+    \\    row(^rows, 1)
+    \\    rowOfRow(^rows)
+    \\    nested(^rows, 2)
+    \\    member(^rows, 3)
+    \\    element(^rows, 4)
+    \\    @print("{rows[0].name} {rows[0].p.x}\n")
+    \\}
+;
+
+test "structs: a store over a struct with heap fields allocates no struct and no cell" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    const ir_text = try emitIrFor(allocator, &tmp, overwriteSource, "--opt=0");
+    defer allocator.free(ir_text);
+    for ([_][]const u8{ "row", "rowOfRow", "nested", "member", "element" }) |name| {
+        const body = functionBody(ir_text, name) orelse return error.FunctionNotEmitted;
+        try testing.expect(std.mem.indexOf(u8, body, "@doxa_scope_alloc(") == null);
+        try testing.expect(std.mem.indexOf(u8, body, "@doxa_struct_") == null);
+    }
 }
 
 /// The counter-case: a struct that reaches `@string` must keep its descriptor,

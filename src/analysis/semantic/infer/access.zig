@@ -202,6 +202,7 @@ pub fn assignment(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Type
 /// through `store`, the node its store target is keyed by.
 fn checkNameStore(self: *SemanticAnalyzer, store: *const ast.Expr, name: ast.Token, variable: *const memory.Variable, value_type: *ast.TypeInfo, value: *ast.Expr) SemanticError!void {
     try elements.replace(self, store.base.id);
+    try effects.assign(self, store);
     // A store into a union `^` parameter keeps its member only
     // through a narrowing of it to one member: un-narrowed, or
     // narrowed to a smaller union, it may store another.

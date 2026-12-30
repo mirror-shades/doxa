@@ -89,7 +89,7 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
         } else if (arg.is_alias) {
             try lendArgument(l, arg.expr, param_type, &args, &loans);
         } else {
-            try args.append(l.g.alloc, try l.exprAs(arg.expr, param_type) orelse return null);
+            try args.append(l.g.alloc, try valueArgument(l, arg.expr, param_type, arguments[i + 1 ..]) orelse return null);
         }
     }
     // An argument the callee only reads, but the call can change through
@@ -112,6 +112,56 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
         try l.writeStorage(target, loan.target.data.Variable.lexeme, try l.convert(lent, loan.box_type, member), false);
     }
     return v;
+}
+
+/// A by-value argument of type `to`. A struct read from storage, or a union
+/// that may hold one, is copied when evaluating an argument in `later` could
+/// write over it before the call.
+fn valueArgument(l: *Lowering, e: *ast.Expr, to: HIRType, later: []const ast.CallArgument) Error!?ValueId {
+    const ty = try l.g.typeOf(e);
+    if (ty == .Array or !l.mustCopy(e, ty)) return l.exprAs(e, to);
+    for (later) |arg| {
+        if (try onlyReads(l, arg.expr)) continue;
+        const v = try l.expr(e) orelse return null;
+        return try l.convert(try l.place(try l.arena(), v, ty, true), ty, to);
+    }
+    return l.exprAs(e, to);
+}
+
+/// Whether evaluating `e` plainly writes no storage a struct can be read from.
+fn onlyReads(l: *Lowering, e: *const ast.Expr) Error!bool {
+    return switch (e.data) {
+        .Literal, .Variable, .This, .EnumMember => true,
+        .Grouping => |inner| if (inner) |x| onlyReads(l, x) else true,
+        .FieldAccess => |fa| onlyReads(l, fa.object),
+        .Index => |idx| try onlyReads(l, idx.array) and try onlyReads(l, idx.index),
+        .Unary => |u| if (u.right) |x| onlyReads(l, x) else true,
+        .Binary => |b| (if (b.left) |x| try onlyReads(l, x) else true) and (if (b.right) |x| try onlyReads(l, x) else true),
+        .InterpolatedString => |template| for (template.parts) |part| {
+            if (part == .Expression and !try onlyReads(l, part.Expression)) break false;
+        } else true,
+        .StructLiteral => |literal| for (literal.fields) |field| {
+            if (!try onlyReads(l, field.value)) break false;
+        } else true,
+        .Array => |elements| for (elements) |element| {
+            if (!try onlyReads(l, element)) break false;
+        } else true,
+        .FunctionCall => |c| {
+            const id = switch (l.g.resolutionOf(c.callee) orelse return false) {
+                .function => |symbol| l.g.functionId(.{ .module = symbol.module, .name = symbol.name }),
+                .static_method => |method| try l.g.methodId(method),
+                .method => |method| blk: {
+                    if (!try onlyReads(l, c.callee.data.FieldAccess.object)) return false;
+                    break :blk try l.g.methodId(method);
+                },
+                else => return false,
+            };
+            if (l.g.functionDecl(id).writes_shared) return false;
+            for (c.arguments) |arg| if (!try onlyReads(l, arg.expr)) return false;
+            return true;
+        },
+        else => false,
+    };
 }
 
 /// Pass the variable `e` names as a `^` argument of type `param_type`: its
@@ -178,8 +228,8 @@ fn zigCall(l: *Lowering, id: ir.ZigFunctionId, arguments: []const ast.CallArgume
         try args.append(l.g.alloc, try l.arena());
         first = 1;
     }
-    for (arguments, sig.params[first..]) |arg, param| {
-        try args.append(l.g.alloc, try l.exprAs(arg.expr, param.doxa) orelse return null);
+    for (arguments, sig.params[first..], 1..) |arg, param, next| {
+        try args.append(l.g.alloc, try valueArgument(l, arg.expr, param.doxa, arguments[next..]) orelse return null);
     }
     const op: ir.Op = .{ .call_zig = .{ .callee = id, .args = args.items } };
     if (sig.ret == .Nothing) {

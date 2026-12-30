@@ -181,18 +181,17 @@ pub fn fieldValue(self: *FunctionEmitter, object: []const u8, id: ir.StructId, i
 }
 
 /// A field store after construction. The value is already placed in the
-/// struct's arena; a union field's cell is allocated there too, which a
-/// struct with a heap field keeps in its header.
+/// struct's arena. A union field keeps its cell, which no other struct has:
+/// reading the field loads it and copying the struct makes another.
 pub fn fieldSet(self: *FunctionEmitter, object: ValueId, index: u32, value: ValueId) Error!void {
     const id = self.doxaOf(object).Struct;
     const t = self.e.layout.struct_fields[id][index];
     const o = self.name(object);
-    const scope = switch (t) {
-        .Union, .Group => blk: {
-            const at = try self.tmp("getelementptr inbounds i8, ptr {s}, i64 -8", .{o});
-            break :blk try self.tmp("load ptr, ptr {s}, align 8", .{at});
-        },
-        else => "null",
-    };
-    try storeField(self, o, scope, id, index, t, self.name(value));
+    if (t == .Union or t == .Group) {
+        const word = layout.fieldOffset(self.e.layout.struct_fields[id], index);
+        const bits = try self.tmp("load i64, ptr {s}", .{try fieldPtr(self, o, id, word)});
+        const cell = try self.tmp("inttoptr i64 {s} to ptr", .{bits});
+        return self.line("store %DoxaValue {s}, ptr {s}", .{ self.name(value), cell });
+    }
+    try storeField(self, o, "null", id, index, t, self.name(value));
 }

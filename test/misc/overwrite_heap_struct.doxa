@@ -1,0 +1,153 @@
+# A struct stored into an element, a field or a variable is written over the one
+# there, with the structs nested in it. No copy, argument, `return` or parameter
+# taken before the store may show it, and no two places may share what a field
+# holds.
+struct P { public x :: int, public y :: int, }
+struct N {
+    public name :: string,
+    public xs :: int[],
+    public p :: P,
+    public u :: int | string,
+    public method label() returns string { return "{this.name}/{this.xs[0]}/{this.p.x}" }
+}
+
+# `early` assigns `g` before its declaration has run.
+var first is early()
+var rows :: N[] is []
+var g is mk("g", 1)
+var other is mk("o", 2)
+
+function early() returns int {
+    g is mk("early", 5)
+    return 3
+}
+function mk(name :: string, n :: int) returns N {
+    return $N { name is "{name}{n}", xs is [n, n + 1], p is $P { x is n, y is -n }, u is n }
+}
+function show(n :: N) returns string {
+    const kind is n.u as int then "int" else "string"
+    return "{n.name} {n.xs[0]} {@length(n.xs)} {n.p.x} {n.p.y} {kind}"
+}
+function reset() {
+    rows is [mk("a", 1), mk("b", 2)]
+    g is mk("g", 1)
+}
+function setGlobal() returns int {
+    g is mk("changed", 50)
+    rows[0] is mk("changed", 60)
+    return 1
+}
+function pure() returns int { return 2 }
+function held(n :: N, k :: int) returns string { return "{n.label()} {k}" }
+function duringCall(n :: N) returns string {
+    setGlobal()
+    return n.label()
+}
+function throughAlias(^dst :: N, src :: N) returns string {
+    dst is mk("dst", 70)
+    return src.label()
+}
+function rebind(p :: N) returns string {
+    p is mk("mine", 80)
+    p.xs[0] is 81
+    return p.label()
+}
+function swap(^a :: N, ^b :: N) {
+    const t is a
+    a is b
+    b is t
+}
+function deferred() returns N {
+    defer setGlobal()
+    return g
+}
+function deferredRow() returns P {
+    defer setGlobal()
+    return rows[0].p
+}
+
+entry function main() {
+    @print("early {first} {g.label()}\n")
+    reset()
+    @print("held global {held(g, setGlobal())}\n")
+    reset()
+    @print("held row {held(rows[0], setGlobal())}\n")
+    reset()
+    @print("held pure {held(rows[0], pure())}\n")
+    reset()
+    @print("param {duringCall(g)}\n")
+    reset()
+    @print("param row {duringCall(rows[0])}\n")
+    reset()
+    @print("alias {throughAlias(^other, g)} {other.label()}\n")
+    reset()
+    @print("rebind {rebind(g)} {g.label()} {rebind(rows[0])} {rows[0].label()}\n")
+    reset()
+    swap(^g, ^other)
+    @print("swap {show(g)} | {show(other)}\n")
+    var a is mk("a", 3)
+    var b is a
+    a is mk("z", 4)
+    @print("locals {show(a)} | {show(b)}\n")
+    swap(^a, ^b)
+    @print("lent locals {show(a)} | {show(b)}\n")
+    b is b
+    rows[0] is rows[0]
+    rows[1] is rows[0]
+    rows[0].xs[0] is 99
+    rows[0].u is "text"
+    rows[0].name is "renamed"
+    rows[0].p.x is 98
+    @print("rows {show(rows[0])} | {show(rows[1])}\n")
+    rows[0] is $N { name is rows[1].name, xs is rows[1].xs, p is $P { x is rows[0].p.y, y is rows[0].p.x }, u is rows[0].u }
+    rows[1].xs[0] is 5
+    @print("literal {show(rows[0])} | {show(rows[1])}\n")
+    rows[0].p is rows[1].p
+    rows[1].p.x is 1000
+    @print("field {show(rows[0])} | {show(rows[1])}\n")
+    reset()
+    const d is deferred()
+    reset()
+    const e is deferredRow()
+    reset()
+    const f is {
+        defer setGlobal()
+        lift rows[0]
+    }
+    @print("deferred {show(d)} | {e.x} | {show(f)}\n")
+    reset()
+    var previous is mk("p", 0)
+    var current is mk("c", 0)
+    var i is 1
+    while i < 4 {
+        previous is current
+        current is mk("c", i)
+        i += 1
+    }
+    @print("previous {show(previous)} | {show(current)}\n")
+    each r in rows {
+        setGlobal()
+        @print("each {show(r)}\n")
+    }
+    reset()
+    each x in g.xs {
+        g is mk("loop", 7)
+        @print("each field {x}\n")
+    }
+    reset()
+    each r in ^rows { r is mk("each", r.p.x) }
+    @print("borrowed {show(rows[0])} | {show(rows[1])}\n")
+    match g {
+        N { name, p } then {
+            g is mk("m", 9)
+            @print("match {name} {p.x}\n")
+        },
+        else @print("no match\n"),
+    }
+    var fixed :: N[2] is [mk("f", 1), mk("f", 2)]
+    const kept is fixed[0]
+    fixed[0] is fixed[1]
+    fixed[1] is kept
+    fixed[0].xs[0] is 40
+    @print("fixed {show(fixed[0])} | {show(fixed[1])}\n")
+}

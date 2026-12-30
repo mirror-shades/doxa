@@ -267,7 +267,7 @@ match e {
 }
 
 match e {
-    FileError { path } then @print(path + "\n"),   # binds each named field for the body
+    FileError { path } then @print(path + "\n"),   # binds a copy of each named field for the body
     else @print("unreachable\n"),
 }
 ```
