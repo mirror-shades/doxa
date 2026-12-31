@@ -26,6 +26,34 @@ const medals is ["gold", "silver", "bronze"]
 
 The elements of a `const` array are read-only. `medals[0] is "tin"` is a compile error (E1015), and so is a write through nested indexing such as `grid[0][1] is 5` or to an element's field such as `points[0].x is 5`. A `const` cannot be lent with `^` or resized either. An array held in a [`const` struct](struct.md#constant-structs) is read-only in the same way. A `var` initialised from a `const` array gets its own dynamic copy, which can be changed and grown freely.
 
+### Order of a store
+
+A store evaluates the indexes in its target, then the value, and then finds the
+place its path names. So a value whose evaluation replaces the array on the way
+there is stored into the new one:
+
+```doxa
+var rows is [[1, 2]]
+
+function restart() returns int {
+    rows is [[0, 0]]
+    return 5
+}
+
+entry function main() {
+    rows[0][1] is restart()
+    @print("{rows}\n")
+}
+```
+
+<!-- prints -->
+```text
+[[0, 5]]
+```
+
+The same goes for a field, for `+=` and the like, which read the old value first,
+for `@push` and `@insert`, and for the struct a method is called on.
+
 ### Storage kinds
 
 Doxa tracks three array storage kinds:

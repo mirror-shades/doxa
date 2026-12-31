@@ -504,6 +504,22 @@ pub const expected_each_borrow_method_results = [_]print_result{
     .{ .value = "5 5 21" },
 };
 
+pub const expected_store_after_replace_results = [_]print_result{
+    .{ .value = "field 5" },
+    .{ .value = "element [50, 5]" },
+    .{ .value = "compound 55" },
+    .{ .value = "compound element [55, 51]" },
+    .{ .value = "push [50, 51, 5]" },
+    .{ .value = "insert [5, 50]" },
+    .{ .value = "method 55" },
+    .{ .value = "whole 5 [7]" },
+    .{ .value = "string [\"t\"]" },
+    .{ .value = "append [\"tt\"]" },
+    .{ .value = "lent 6" },
+    .{ .value = "lent array [6]" },
+    .{ .value = "index [9, 2] 1" },
+};
+
 pub const expected_narrow_kept_results = [_]print_result{
     .{ .value = "kept 7" },
     .{ .value = "stored 7" },

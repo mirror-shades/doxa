@@ -833,6 +833,8 @@ pub const Lowering = struct {
     /// What each owner of a `Held` computed once, by owner node id: a
     /// `CompoundAssign`'s current target value, a `Loop`'s `over`.
     held: std.AutoHashMapUnmanaged(ast.NodeId, ValueId) = .empty,
+    /// The nodes a path being walked again already evaluated (`places.zig`).
+    pinned: std.AutoHashMapUnmanaged(ast.NodeId, ValueId) = .empty,
     defers: std.ArrayListUnmanaged(std.ArrayListUnmanaged(*ast.Expr)) = .empty,
     /// The node being lowered, for diagnostics; its span is the builder's.
     location: ?Location = null,

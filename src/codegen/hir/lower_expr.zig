@@ -33,6 +33,7 @@ pub const displayName = reflection.displayName;
 
 /// Lower `e`; null when control leaves it.
 pub fn expr(l: *Lowering, e: *ast.Expr) Error!?ValueId {
+    if (l.pinned.get(e.base.id)) |value| return value;
     const saved = try l.enter(e.base.location());
     defer l.leave(saved);
 

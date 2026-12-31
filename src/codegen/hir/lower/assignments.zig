@@ -14,6 +14,7 @@ const strings = @import("strings.zig");
 const structs = @import("structs.zig");
 const overwrite = @import("overwrite.zig");
 const patterns = @import("patterns.zig");
+const places = @import("places.zig");
 
 pub fn assignment(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const assign = e.data.Assignment;
@@ -95,8 +96,9 @@ fn readsTarget(l: *Lowering, target: StoreTarget, e: *ast.Expr) bool {
     return read.global == target.global and read.storage == target.storage;
 }
 
-/// A read-modify-write evaluates its destination before its other operands.
-/// Keep the container and index, never a pointer into resizable array data.
+/// A read-modify-write reads its destination before its other operands, and
+/// writes the one its path names after them (`places.zig`). Keep the place and
+/// index, never a pointer into resizable array data.
 const Mutation = struct {
     current: ValueId,
     slot: HIRType,
@@ -105,8 +107,8 @@ const Mutation = struct {
     fixed: ?HIRType = null,
     dest: union(enum) {
         variable: struct { target: StoreTarget, name: []const u8 },
-        element: struct { array: ValueId, index: ValueId },
-        field: struct { object: ValueId, index: u32 },
+        element: struct { array: places.Place, index: ValueId },
+        field: struct { object: places.Place, index: u32 },
         temporary,
     },
 
@@ -122,12 +124,14 @@ const Mutation = struct {
         switch (self.dest) {
             .variable => |var_ref| try l.writeStorage(var_ref.target, var_ref.name, v, false),
             .element => |el| {
-                const placed = try l.placeIn(el.array, v, self.slot, false);
-                try l.effect(.{ .array_set = .{ .array = el.array, .index = el.index, .value = placed } });
+                const array = try el.array.now(l);
+                const placed = try l.placeIn(array, v, self.slot, false);
+                try l.effect(.{ .array_set = .{ .array = array, .index = el.index, .value = placed } });
             },
             .field => |f| {
-                const placed = try l.placeIn(f.object, v, self.slot, false);
-                try l.effect(.{ .field_set = .{ .object = f.object, .index = f.index, .value = placed } });
+                const object = try f.object.now(l);
+                const placed = try l.placeIn(object, v, self.slot, false);
+                try l.effect(.{ .field_set = .{ .object = object, .index = f.index, .value = placed } });
             },
             .temporary => {},
         }
@@ -139,12 +143,13 @@ fn fixedSlot(l: *Lowering, ty: HIRType, info: ?*const ast.TypeInfo) Error!?HIRTy
     return if (fixed.eql(ty)) null else fixed;
 }
 
-pub fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
+/// `target`, to be written once `operands` are evaluated.
+pub fn mutation(l: *Lowering, target: *ast.Expr, operands: []const *const ast.Expr) Error!?Mutation {
     const saved = try l.enter(target.base.location());
     defer l.leave(saved);
     const ty = try l.g.typeOf(target);
     switch (target.data) {
-        .Grouping => |inner| if (inner) |e| return mutation(l, e),
+        .Grouping => |inner| if (inner) |e| return mutation(l, e, operands),
         .Variable => |name| {
             const store = try l.g.storeTarget(&target.base);
             return .{
@@ -157,9 +162,9 @@ pub fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
             const container_type = try l.g.typeOf(idx.array);
             if (container_type == .Array) {
                 const element = container_type.Array.element.*;
-                const array = try l.expr(idx.array) orelse return null;
+                const array = try places.find(l, idx.array, null, operands) orelse return null;
                 const i = try l.exprAs(idx.index, .Int) orelse return null;
-                const current = try l.define(.{ .array_get = .{ .array = array, .index = i } }, element);
+                const current = try l.define(.{ .array_get = .{ .array = array.before, .index = i } }, element);
                 return .{
                     .current = try l.convert(current, element, ty),
                     .slot = element,
@@ -170,8 +175,8 @@ pub fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
         },
         .FieldAccess => |fa| {
             const field = try structs.fieldSlot(l, fa.object, fa.field);
-            const object = try structs.objectOf(l, fa.object, field.struct_id) orelse return null;
-            const current = try l.define(.{ .field_get = .{ .object = object, .index = field.index } }, field.ty);
+            const object = try places.find(l, fa.object, field.struct_id, operands) orelse return null;
+            const current = try l.define(.{ .field_get = .{ .object = object.before, .index = field.index } }, field.ty);
             return .{
                 .current = try patterns.readNarrowed(l, current, field.ty, ty, try l.g.typeInfoOf(target)),
                 .slot = field.ty,
@@ -187,7 +192,7 @@ pub fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
 
 pub fn compoundAssign(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const compound = e.data.CompoundAssign;
-    const target = try mutation(l, compound.target) orelse return null;
+    const target = try mutation(l, compound.target, &.{compound.operation}) orelse return null;
     try l.held.put(l.g.alloc, e.base.id, target.current);
     if (heldSum(compound.operation, e.base.id)) |added| if (try target.buffer(l)) |buffer| {
         const tail = try l.exprAs(added, .String) orelse return null;

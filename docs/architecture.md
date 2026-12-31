@@ -134,6 +134,7 @@ lowered once, in order, to a `FunctionBuilder`.
 | `lower_control.zig` | Statements, `if`, scope exits, joining branches |
 | `lower/loops.zig`, `lower/patterns.zig` | Loops and quantifiers, `as` and `match` |
 | `lower/operators.zig`, `lower/assignments.zig` | Operators, stores and compound assignment |
+| `lower/places.zig` | Where a store goes when its value may replace what its path names |
 | `lower/calls.zig`, `lower/intrinsics.zig` | Calls and `^` loans, `@` builtins |
 | `lower/arrays.zig`, `lower/structs.zig`, `lower/strings.zig` | Building and reading each kind of value |
 | `lower/conversions.zig`, `lower/defaults.zig` | Converting a value to its destination's type, default values |

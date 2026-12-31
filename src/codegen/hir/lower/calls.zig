@@ -14,6 +14,7 @@ const HIRType = ir.HIRType;
 const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const structs = @import("structs.zig");
+const places = @import("places.zig");
 
 /// Call the Doxa function `id` with `args`, `@caller` included; its value, or
 /// `nothing` for a function that returns none.
@@ -69,9 +70,14 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
     var loans: std.ArrayListUnmanaged(MemberLoan) = .empty;
     var copied: std.ArrayListUnmanaged(struct { arg: usize, ty: HIRType }) = .empty;
     try args.append(l.g.alloc, try l.arena());
+    // A method reaches the struct its receiver names once every argument is
+    // evaluated, as a store does (`places.zig`).
+    var place: ?places.Place = null;
     if (receiver) |r| {
-        const object = try structs.objectOf(l, r, decl.receiver.?) orelse return null;
-        try args.append(l.g.alloc, object);
+        const values = try l.g.alloc.alloc(*const ast.Expr, arguments.len);
+        for (arguments, values) |arg, *value| value.* = arg.expr;
+        place = try places.find(l, r, decl.receiver.?, values) orelse return null;
+        try args.append(l.g.alloc, place.?.before);
     }
     for (arguments, 0..) |arg, i| {
         const param_type = decl.param_types[i];
@@ -92,6 +98,7 @@ fn doxaCall(l: *Lowering, id: ir.FunctionId, receiver: ?*ast.Expr, arguments: []
             try args.append(l.g.alloc, try valueArgument(l, arg.expr, param_type, arguments[i + 1 ..]) orelse return null);
         }
     }
+    if (place) |p| args.items[1] = try p.now(l);
     // An argument the callee only reads, but the call can change through
     // storage it lends or a global, is copied once every argument is known
     // (`effects.hand`). The copy lives where the result does: a callee takes

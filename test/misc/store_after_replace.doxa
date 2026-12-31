@@ -1,0 +1,67 @@
+# A store goes where its path leads once the value is evaluated, so one whose
+# value replaces the array or struct on the way there is not lost. The indexes
+# are evaluated before the value, and once.
+struct P {
+    public v :: int,
+    public xs :: int[],
+    public method add(n :: int) { this.v is this.v + n }
+}
+
+var items is [$P { v is 1, xs is [1] }]
+var rows is [[1, 2]]
+var names is [["a"]]
+
+function fresh() returns int {
+    items is [$P { v is 50, xs is [50] }]
+    rows is [[50, 51]]
+    names is [["z"]]
+    return 5
+}
+
+function lentFresh(^a :: P[]) returns int {
+    a is [$P { v is 60, xs is [60] }]
+    return 6
+}
+
+function text() returns string {
+    fresh()
+    return "t"
+}
+
+entry function main() {
+    items[0].v is fresh()
+    @print("field {items[0].v}\n")
+    rows[0][1] is fresh()
+    @print("element {rows[0]}\n")
+    items[0].v += fresh()
+    @print("compound {items[0].v}\n")
+    rows[0][0] += fresh()
+    @print("compound element {rows[0]}\n")
+    @push(rows[0], fresh())
+    @print("push {rows[0]}\n")
+    @insert(items[0].xs, 0, fresh())
+    @print("insert {items[0].xs}\n")
+    items[0].add(fresh())
+    @print("method {items[0].v}\n")
+    items[0] is $P { v is fresh(), xs is [7] }
+    @print("whole {items[0].v} {items[0].xs}\n")
+    names[0][0] is text()
+    @print("string {names[0]}\n")
+    @push(names[0][0], text())
+    @print("append {names[0]}\n")
+
+    var held is [$P { v is 1, xs is [1] }]
+    held[0].v is lentFresh(^held)
+    @print("lent {held[0].v}\n")
+    held[0].xs is [lentFresh(^held)]
+    @print("lent array {held[0].xs}\n")
+    var i is 0
+    var two is [1, 2]
+    two[i] is bump(^i)
+    @print("index {two} {i}\n")
+}
+
+function bump(^i :: int) returns int {
+    i += 1
+    return 9
+}

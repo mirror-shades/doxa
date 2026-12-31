@@ -871,6 +871,12 @@ const shared_cases = [_]Case{
         .expect_stderr = "this call changes the global 'game.players', which an enclosing 'each' borrows as '^held.players'",
     },
     .{
+        .name = "a store lands where its path leads once the value is evaluated",
+        .path = "./test/misc/store_after_replace.doxa",
+        .expected_print = answers.expected_store_after_replace_results[0..],
+        .pipelines = memory_pipelines,
+    },
+    .{
         .name = "a narrowing outlives writes that keep the member or go unread",
         .path = "./test/misc/narrow_kept.doxa",
         .expected_print = answers.expected_narrow_kept_results[0..],

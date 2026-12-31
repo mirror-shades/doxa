@@ -11,6 +11,7 @@ const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const conversions = @import("conversions.zig");
 const overwrite = @import("overwrite.zig");
+const places = @import("places.zig");
 
 pub fn arrayLiteral(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     return arrayLiteralIn(l, e, try l.g.typeOf(e), try l.arena());
@@ -56,16 +57,18 @@ pub fn index(l: *Lowering, e: *ast.Expr) Error!?ValueId {
 
 /// `a[i] is v`: an in-place element store, of a value first placed in the
 /// array's arena. A struct is written over the one there
-/// (`overwrite.zig`).
+/// (`overwrite.zig`). The array is the one the path names once `v` is
+/// evaluated (`places.zig`).
 pub fn indexAssign(l: *Lowering, array: *ast.Expr, at: *ast.Expr, value: *ast.Expr) Error!?ValueId {
     const container_type = try l.g.typeOf(array);
-    const container = try l.expr(array) orelse return null;
+    const place = try places.find(l, array, null, &.{ at, value }) orelse return null;
+    const container = place.before;
     switch (container_type) {
         .Array => |a| {
             const i = try l.exprAs(at, .Int) orelse return null;
             if (a.element.* == .Struct) {
                 const parts = try overwrite.partsOf(l, value, a.element.*, try l.arenaOf(container)) orelse return null;
-                const held = try l.define(.{ .array_get = .{ .array = container, .index = i } }, a.element.*);
+                const held = try l.define(.{ .array_get = .{ .array = try place.now(l), .index = i } }, a.element.*);
                 try overwrite.write(l, held, a.element.*, parts);
                 return try l.nothing();
             }
@@ -75,7 +78,8 @@ pub fn indexAssign(l: *Lowering, array: *ast.Expr, at: *ast.Expr, value: *ast.Ex
                 try conversions.writtenAs(l, value, a.element.*, form, try l.arenaOf(container)) orelse return null
             else
                 try l.stored(container, value, a.element.*) orelse return null;
-            try l.effect(.{ .array_set = .{ .array = container, .index = i, .value = v } });
+            const now = try place.now(l);
+            try l.effect(.{ .array_set = .{ .array = now, .index = i, .value = try place.moved(l, now, v, a.element.*) } });
         },
         else => return lower_expr.unexpected(l, array),
     }
