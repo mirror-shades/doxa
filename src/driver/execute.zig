@@ -79,7 +79,9 @@ pub fn runExecutable(
         .exited => |code| code,
         .signal, .stopped => |signal| {
             std.debug.print("doxa: the program was stopped by signal {s}\n", .{signalName(signal)});
-            if (suggest_memcheck and (signal == .SEGV or signal == .BUS)) std.debug.print(memcheck_hint, .{});
+            // Windows ends a crash with a status, above, and has no BUS.
+            const bad_access = builtin.os.tag != .windows and (signal == .SEGV or signal == .BUS);
+            if (suggest_memcheck and bad_access) std.debug.print(memcheck_hint, .{});
             return exit_code_program_crashed;
         },
         .unknown => |status| {
