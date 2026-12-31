@@ -151,7 +151,7 @@ pub const Pipeline = struct {
 
         if (options.build.mode == .run) {
             profiler.begin("execute");
-            const code = try execute.runExecutable(io, allocator, self.environ_map, exe_path, script_path, options.program_args, &backend.outputs);
+            const code = try execute.runExecutable(io, allocator, self.environ_map, exe_path, script_path, options.program_args, &backend.outputs, backend.has_project_zig and !options.build.instrument.memcheck);
             profiler.end();
 
             if (options.reporter_options.debug_memory) {

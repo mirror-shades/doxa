@@ -10,9 +10,9 @@ pub const peek_result = answers.peek_result;
 /// than being an accident of whichever suite happened to be edited.
 ///
 /// `memcheck` is `doxa run --instrument=memcheck`: reclaimed arenas are
-/// poisoned and every read is checked against them, so a latent
-/// use-after-reclaim fails instead of passing on reused memory. It is opt-in,
-/// for the memory suite (`test/misc/memory/`).
+/// set aside and any use of one faults, so a latent
+/// use-after-reclaim, in the program, the runtime or std's Zig, fails instead of
+/// passing on reused memory. Every program that `run` runs goes through it too.
 ///
 /// `memtrace` is `doxa run --instrument=memtrace`: the case is judged as on
 /// `run`, then the bytes its run asked for must stay under `max_bytes_asked`.
@@ -80,6 +80,7 @@ pub const Case = struct {
     max_site_peak: ?u64 = null,
 
     pub fn runsOn(self: Case, pipeline: Pipeline) bool {
+        if (pipeline == .memcheck) return self.mode != .reject and self.runsOn(.run);
         for (self.pipelines) |candidate| {
             if (candidate == pipeline) return true;
         }
@@ -136,10 +137,8 @@ pub fn outputPathFor(allocator: std.mem.Allocator, source_path: []const u8, prog
     return std.fmt.allocPrint(allocator, "test/out/{s}-{d}", .{ sourceStem(source_path), program });
 }
 
-/// The memory suite (`test/misc/memory/`) runs plain and under memcheck.
 // TODO: pin the out-of-memory fault. Nothing caps an arena, so a program can
 // exhaust memory only by exhausting the machine's, which is not deterministic.
-const memory_pipelines: []const Pipeline = &.{ .run, .compile, .memcheck };
 
 const shared_cases = [_]Case{
     .{
@@ -183,14 +182,12 @@ const shared_cases = [_]Case{
             .{ .value = "[[1.0], [2.0, 3.0]] [4.0, 5.0] [6.0]" },
             .{ .value = "[1, 2] int[]" },
         },
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "arrays grown through pages of their own keep every element",
         .path = "./test/misc/memory/large_array_flag.doxa",
         .build_args = &.{"--large-array-kib=4"},
         .expected_print = &.{.{ .value = "ab ab 20000 42 199990042" }},
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "arrays of every storage kind outlive the scope that built them",
@@ -204,7 +201,6 @@ const shared_cases = [_]Case{
             .{ .value = "[[1, 2], [3, 4]] [[77, 2], [3, 4, 8]]" },
             .{ .value = "[100, 2] [4, 5]" },
         },
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "a variable passed by value beside its loan is copied",
@@ -214,7 +210,6 @@ const shared_cases = [_]Case{
             .{ .value = "[7, 5] [7, 5, 6]" },
             .{ .value = "[7, 5, 6]" },
         },
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "an arm the subject never holds is skipped with a warning",
@@ -244,7 +239,6 @@ const shared_cases = [_]Case{
             .{ .value = "color failed .Second" },
             .{ .value = "it's a \"multi-line {" },
         },
-        .pipelines = &.{ .run, .compile, .memcheck },
     },
     .{
         .name = "array, async, await and pub are ordinary names",
@@ -252,7 +246,6 @@ const shared_cases = [_]Case{
         .expected_print = &.{
             .{ .value = "2 6 [1, 2, 3] 6 true" },
         },
-        .pipelines = &.{ .run, .compile, .memcheck },
     },
     .{
         .name = "an array field written with a length keeps it",
@@ -265,7 +258,6 @@ const shared_cases = [_]Case{
             .{ .value = "[[3, 0], [3, 0]]" },
             .{ .value = "{ name: \"b\", xs: [2] } { name: \"\", xs: [] } { name: \"\", xs: [6] }" },
         },
-        .pipelines = &.{ .run, .compile, .memcheck },
     },
     .{
         .name = "a dynamic array stored into a field written with a length must have it",
@@ -285,7 +277,6 @@ const shared_cases = [_]Case{
             .{ .value = "[[{ x: 0, y: 0 }, { x: 0, y: 0 }], [{ x: 0, y: 8 }, { x: 0, y: 0 }]] [[{ x: 0, y: 0 }, { x: 0, y: 0 }], [{ x: 0, y: 0 }, { x: 0, y: 0 }]]" },
             .{ .value = "[[0, 0, 6], [0, 0, 0]] [[0, 0, 0], [0, 0, 0]]" },
         },
-        .pipelines = &.{ .run, .compile, .memcheck },
     },
     .{
         .name = "a struct without an initializer holds its fields' defaults (B1, B8)",
@@ -301,7 +292,6 @@ const shared_cases = [_]Case{
             .{ .value = "{ v: 0, next: nothing, kids: [{ v: 2, next: nothing, kids: [] }] }" },
             .{ .value = "0 4" },
         },
-        .pipelines = &.{ .run, .compile, .memcheck },
     },
     .{
         .name = "big file",
@@ -340,7 +330,6 @@ const shared_cases = [_]Case{
         .name = "a fixed array lent to a dynamic ^ parameter is written back (B082)",
         .path = "./test/misc/alias_fixed_loans.doxa",
         .expected_print = answers.expected_alias_fixed_loans_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "a lent fixed array whose length the callee changed faults (B082)",
@@ -408,7 +397,6 @@ const shared_cases = [_]Case{
         .name = "@min, @max and @floor",
         .path = "./test/misc/min_max_floor.doxa",
         .expected_print = answers.expected_min_max_floor_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "a byte power that fits is exact",
@@ -808,25 +796,21 @@ const shared_cases = [_]Case{
         .name = "fixed arrays passed to find and pack",
         .path = "./test/misc/fixed_array_intrinsics.doxa",
         .expected_print = answers.expected_fixed_array_intrinsics_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "string mutations update the original destination once",
         .path = "./test/misc/string_write_back.doxa",
         .expected_print = answers.expected_string_write_back_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "a borrowed string element lent to a string parameter",
         .path = "./test/misc/each_borrow_string.doxa",
         .expected_print = answers.expected_each_borrow_string_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "dynamic arrays copied into fixed storage",
         .path = "./test/misc/dynamic_to_fixed.doxa",
         .expected_print = answers.expected_dynamic_to_fixed_results[0..],
-        .pipelines = memory_pipelines,
         .build_args = &.{"--emit-memory"},
     },
     .{
@@ -863,7 +847,6 @@ const shared_cases = [_]Case{
         .name = "methods and struct functions take ^ parameters",
         .path = "./test/misc/method_alias_params.doxa",
         .expected_print = answers.expected_method_alias_params_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "a callee emptying a borrowed global meets a bounds check",
@@ -886,49 +869,41 @@ const shared_cases = [_]Case{
         .name = "memory: escape then reuse",
         .path = "./test/misc/memory/escape_reuse.doxa",
         .expected_print = answers.expected_memory_escape_reuse_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: globals stored from a function",
         .path = "./test/misc/memory/global_from_function.doxa",
         .expected_print = answers.expected_memory_global_from_function_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: alias push into a container",
         .path = "./test/misc/memory/alias_push.doxa",
         .expected_print = answers.expected_memory_alias_push_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: deep recursion across scope exits",
         .path = "./test/misc/memory/deep_recursion.doxa",
         .expected_print = answers.expected_memory_deep_recursion_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: long arena churn",
         .path = "./test/misc/memory/long_churn.doxa",
         .expected_print = answers.expected_memory_long_churn_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: a block reclaims its arena",
         .path = "./test/misc/memory/block_scope.doxa",
         .expected_print = answers.expected_memory_block_scope_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: a fresh value joins one a binding holds",
         .path = "./test/misc/memory/join_fresh_with_held.doxa",
         .expected_print = answers.expected_memory_join_fresh_with_held_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: two caller-owned values join",
         .path = "./test/misc/memory/join_caller_owned.doxa",
         .expected_print = answers.expected_memory_join_caller_owned_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         // 10,000 lines ask for about 250 KB, one allocation a line; when each
@@ -943,7 +918,6 @@ const shared_cases = [_]Case{
         .name = "memory: an empty array argument is shared only where nothing changes or keeps it",
         .path = "./test/misc/memory/empty_arguments.doxa",
         .expected_print = answers.expected_memory_empty_arguments_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "opt=2: an empty array argument is shared only where nothing changes or keeps it",
@@ -956,7 +930,6 @@ const shared_cases = [_]Case{
         .name = "memory: an arena opened on some paths only holds what they make",
         .path = "./test/misc/memory/late_arenas.doxa",
         .expected_print = answers.expected_memory_late_arenas_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "opt=2: an arena opened on some paths only holds what they make",
@@ -969,7 +942,6 @@ const shared_cases = [_]Case{
         .name = "memory: string variables are buffers",
         .path = "./test/misc/memory/string_buffers.doxa",
         .expected_print = answers.expected_memory_string_buffers_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         // B034. 10,000 pushes ask for about 33 KB; before strings had buffers
@@ -977,7 +949,7 @@ const shared_cases = [_]Case{
         .name = "memory: pushing onto a string in a loop asks for linear bytes",
         .path = "./test/misc/memory/string_push_loop.doxa",
         .expected_print = answers.expected_memory_string_push_loop_results[0..],
-        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .pipelines = &.{ .run, .compile, .memtrace },
         .max_bytes_asked = 1_000_000,
     },
     .{
@@ -986,7 +958,7 @@ const shared_cases = [_]Case{
         .name = "memory: popping a string to empty asks for linear bytes",
         .path = "./test/misc/memory/string_pop_loop.doxa",
         .expected_print = answers.expected_memory_string_pop_loop_results[0..],
-        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .pipelines = &.{ .run, .compile, .memtrace },
         .max_bytes_asked = 1_000_000,
     },
     .{
@@ -1004,7 +976,7 @@ const shared_cases = [_]Case{
         .name = "memory: pushing in place keeps every older string's bytes",
         .path = "./test/misc/memory/string_append_in_place.doxa",
         .expected_print = answers.expected_memory_string_append_in_place_results[0..],
-        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .pipelines = &.{ .run, .compile, .memtrace },
         .max_bytes_asked = 1_000_000,
     },
     .{
@@ -1013,7 +985,7 @@ const shared_cases = [_]Case{
         .name = "memory: a call's result that is only returned is made once, in the caller's arena",
         .path = "./test/misc/memory/returned_calls.doxa",
         .expected_print = answers.expected_returned_calls_results[0..],
-        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .pipelines = &.{ .run, .compile, .memtrace },
         .max_bytes_asked = 1_000_000,
     },
     .{
@@ -1021,28 +993,25 @@ const shared_cases = [_]Case{
         .path = "./test/misc/memory/string_search_and_return.doxa",
         .expected_print = answers.expected_string_search_and_return_results[0..],
         .build_args = &.{"--opt=0"},
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: opt=0 literal searches match runtime and temporary arrays are reclaimed",
         .path = "./test/misc/memory/string_churn.doxa",
         .expected_print = &.{.{ .value = "ab12345,tail 12345,tail 79700" }},
         .build_args = &.{"--opt=0"},
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: short searches and returned string arrays survive arena reuse",
         .path = "./test/misc/memory/string_search_and_return.doxa",
         .expected_print = answers.expected_string_search_and_return_results[0..],
         .build_args = &.{"--opt=2"},
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "memory: literal searches match runtime and temporary arrays are reclaimed",
         .path = "./test/misc/memory/string_churn.doxa",
         .expected_print = &.{.{ .value = "ab12345,tail 12345,tail 79700" }},
         .build_args = &.{"--opt=2"},
-        .pipelines = &.{ .run, .compile, .memcheck, .memtrace },
+        .pipelines = &.{ .run, .compile, .memtrace },
         .max_bytes_asked = 16_000_000,
         // Retaining even one 16-byte descriptor per iteration takes 64 KiB.
         .max_site_peak = 16_384,
@@ -1051,7 +1020,6 @@ const shared_cases = [_]Case{
         .name = "string slices and pops are views",
         .path = "./test/misc/string_slice_views.doxa",
         .expected_print = answers.expected_string_slice_views_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "string equality with one byte compares inline",
@@ -1625,8 +1593,7 @@ const shared_cases = [_]Case{
             .{ .value = "hello [\"a\", \"b\"]" },
         },
         // The struct and what it holds are built in the caller's arena and
-        // outlive the call: memcheck poisons every arena reclaimed under it.
-        .pipelines = memory_pipelines,
+        // outlive the call: memcheck sets aside every arena reclaimed under it.
     },
     .{
         .name = "inline zig: a Doxa struct crosses into Zig as a parameter",
@@ -1640,9 +1607,8 @@ const shared_cases = [_]Case{
             .{ .value = "23" },
             .{ .value = "1 [\"ab\", \"c\"]" },
         },
-        // Every leaf is borrowed for the call: memcheck poisons every arena
+        // Every leaf is borrowed for the call: memcheck sets aside every arena
         // reclaimed under it.
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "inline zig: an error that is a struct keeps any Zig error's name",
@@ -1670,8 +1636,7 @@ const shared_cases = [_]Case{
             .{ .value = "kept .Denied PermissionDenied" },
         },
         // The error is built in the caller's arena and outlives the call:
-        // memcheck poisons every arena reclaimed under it.
-        .pipelines = memory_pipelines,
+        // memcheck sets aside every arena reclaimed under it.
     },
     .{
         .name = "inline zig: DoxaStruct_ must name a struct",
@@ -2559,7 +2524,6 @@ const shared_cases = [_]Case{
     .{
         .name = "small structs in the frame, and the ones something keeps",
         .path = "./test/misc/frame_structs.doxa",
-        .pipelines = &.{ .run, .compile, .memcheck },
         .expected_print = &.{
             .{ .value = "1510 50" },
             .{ .value = "7,4 3,2" },
@@ -2601,7 +2565,6 @@ const shared_cases = [_]Case{
     .{
         .name = "a push stores in place while there is room and grows when there is none",
         .path = "./test/misc/push_inline.doxa",
-        .pipelines = &.{ .run, .compile, .memcheck },
         .expected_print = &.{
             .{ .value = "8 9 20 0x41 1.5 s9 s20" },
             .{ .value = "both .Green 18 40 n9 20" },
@@ -3989,13 +3952,11 @@ const rejected_cases = [_]Case{
         .name = "by-value: a parameter the call changes another way is still its own (B080)",
         .path = "./test/misc/by_value/b080_shared_writes.doxa",
         .expected_print = answers.expected_by_value_b080_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "by-value: an argument the call can change through what it is lent is copied",
         .path = "./test/misc/by_value/overlapping_loans.doxa",
         .expected_print = answers.expected_by_value_overlapping_loans_results[0..],
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "by-value: an uncopied argument stored through a loan outlives its source",
@@ -4005,7 +3966,6 @@ const rejected_cases = [_]Case{
             .{ .value = "[\"entry 0\", \"entry 1\", \"entry 2\"] entry 2 { n: 2, xs: [2], name: \"entry 2\" }" },
             .{ .value = "[\"entry 0\", \"entry 1\", \"entry 2\"] entry 2 { n: 2, xs: [2], name: \"entry 2\" } entry 2" },
         },
-        .pipelines = memory_pipelines,
     },
     .{
         .name = "by-value: each in ^ of a parameter leaves the caller (B039)",

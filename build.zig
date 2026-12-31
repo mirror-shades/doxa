@@ -792,7 +792,8 @@ const TypeAuthority = struct {
 /// The runtime never frees, shrinks or rewrites
 /// arena bytes before the arena resets, because a string value may still show
 /// bytes its buffer has grown out of. Only `scope_arena.zig`, the allocator
-/// itself, calls an allocator's free, resize or remap.
+/// itself, and `memcheck.zig`, which takes what a reset or exit reclaimed, call
+/// an allocator's free, resize or remap.
 const ArenaBytes = struct {
     step: std.Build.Step,
 
@@ -817,7 +818,7 @@ const ArenaBytes = struct {
         defer walker.deinit();
         while (try walker.next(io)) |entry| {
             if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
-            if (std.mem.eql(u8, entry.path, "scope_arena.zig")) continue;
+            if (std.mem.eql(u8, entry.path, "scope_arena.zig") or std.mem.eql(u8, entry.path, "memcheck.zig")) continue;
             const path = try std.fmt.allocPrint(arena, "src/runtime/{s}", .{entry.path});
             std.mem.replaceScalar(u8, path, '\\', '/');
             const source = try b.build_root.handle.readFileAllocOptions(io, path, arena, .unlimited, .of(u8), 0);
@@ -832,7 +833,7 @@ const ArenaBytes = struct {
                 const text = source[token.loc.start..token.loc.end];
                 for (verbs) |verb| {
                     if (!std.mem.eql(u8, text, verb)) continue;
-                    try step.addError("{s}: calls `.{s}`; only `scope_arena.zig` gives memory back, and only on a reset or exit, since a string may still show the bytes", .{ path, text });
+                    try step.addError("{s}: calls `.{s}`; only `scope_arena.zig` and `memcheck.zig` give memory back, and only on a reset or exit, since a string may still show the bytes", .{ path, text });
                 }
             }
         }

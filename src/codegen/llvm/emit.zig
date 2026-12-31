@@ -111,7 +111,7 @@ pub const Emitter = struct {
         if (self.debug != null) try w.writeAll(debug_prelude);
         if (self.instrument.any()) try w.writeAll(instrument_prelude);
         if (self.instrument.memtrace) try w.writeAll("@doxa_memtrace_site = external global i32\n");
-        if (self.instrument.memcheck) try w.writeAll("declare void @doxa_memcheck(ptr, ptr)\n");
+        if (self.instrument.memcheck) try w.writeAll("declare void @doxa_memcheck(ptr, ptr)\n@doxa_memcheck_site = external global ptr\n");
         try self.declareZigFunctions(w);
 
         for (self.module.functions, 0..) |*f, i| {

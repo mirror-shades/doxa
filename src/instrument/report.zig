@@ -14,6 +14,8 @@ const constants = @import("../common/constants.zig");
 const instrument = @import("../runtime/instrument.zig");
 const complexity = @import("complexity.zig");
 const memory = @import("memory.zig");
+const memcheck = @import("../runtime/memcheck.zig");
+const fault = @import("../runtime/fault.zig");
 
 pub const Site = struct {
     kind: []const u8,
@@ -36,6 +38,32 @@ pub const Report = struct {
     /// bytes the root arena held at exit.
     unattributed: ?instrument.SiteStats = null,
     root_held: ?u64 = null,
+    /// Under memcheck: what the run checked, and what it found.
+    memcheck: ?Memcheck = null,
+};
+
+/// The result of an `--instrument=memcheck` run.
+pub const Memcheck = struct {
+    /// No use of reclaimed memory, and no string bytes written twice.
+    passed: bool = true,
+    reads: u64,
+    reclaims: u64,
+    /// Reclaimed buffers the check let go of to bound what it keeps: a use of
+    /// one is not caught.
+    forgotten: u64,
+    fault: ?Fault = null,
+
+    /// Places are `file:line:column`.
+    pub const Fault = struct {
+        kind: []const u8,
+        message: []const u8,
+        used_at: ?[]const u8,
+        allocated_at: ?[]const u8,
+        reclaimed_at: ?[]const u8,
+        /// Why it was reclaimed: `exit`, `reset` or `grown`.
+        reclaimed_by: ?[]const u8,
+        advice: []const u8,
+    };
 };
 
 pub const Error = error{ Stale, Malformed, OutOfMemory };
@@ -78,7 +106,8 @@ pub fn join(alloc: std.mem.Allocator, profmap: []const u8, profdata: []const u8)
         try sites.append(alloc, site);
     }
     var report: Report = .{ .opt = opt, .sites = sites.items };
-    // Memtrace's totals follow the sites; any other line is another build's.
+    // Memtrace's totals and memcheck's result follow the sites; any other line
+    // is another build's.
     while (data.next()) |extra| {
         if (extra.len == 0) continue;
         if (std.mem.startsWith(u8, extra, "unattributed\t0")) {
@@ -87,9 +116,41 @@ pub fn join(alloc: std.mem.Allocator, profmap: []const u8, profdata: []const u8)
             report.unattributed = try statsRest(&values);
         } else if (std.mem.startsWith(u8, extra, "root\t")) {
             report.root_held = try number(u64, extra["root\t".len..]);
+        } else if (std.mem.startsWith(u8, extra, "memcheck\t")) {
+            var values = std.mem.splitScalar(u8, extra["memcheck\t".len..], '\t');
+            report.memcheck = .{
+                .reads = try number(u64, values.next()),
+                .reclaims = try number(u64, values.next()),
+                .forgotten = try number(u64, values.next()),
+            };
+        } else if (std.mem.startsWith(u8, extra, "memcheck-fault\t")) {
+            const result = if (report.memcheck) |*m| m else return error.Malformed;
+            result.passed = false;
+            result.fault = try memcheckFault(extra["memcheck-fault\t".len..]);
         } else return error.Stale;
     }
     return report;
+}
+
+fn memcheckFault(row: []const u8) Error!Memcheck.Fault {
+    var values = std.mem.splitScalar(u8, row, '\t');
+    const name = values.next() orelse return error.Malformed;
+    const kind = std.meta.stringToEnum(fault.FaultKind, name) orelse return error.Malformed;
+    const at = unlessEmpty(values.next());
+    return .{
+        .kind = name,
+        .message = kind.headline(),
+        .used_at = at,
+        .allocated_at = unlessEmpty(values.next()),
+        .reclaimed_at = unlessEmpty(values.next()),
+        .reclaimed_by = unlessEmpty(values.next()),
+        .advice = memcheck.advice(kind, at orelse ""),
+    };
+}
+
+fn unlessEmpty(text: ?[]const u8) ?[]const u8 {
+    const t = text orelse return null;
+    return if (t.len == 0) null else t;
 }
 
 /// The `SiteStats` after a site's count, in field order; null without
@@ -128,7 +189,33 @@ fn hex(value: u64) [16]u8 {
 /// The tables, hottest first, in the `--profile` tree's style.
 pub fn writeText(w: *std.Io.Writer, alloc: std.mem.Allocator, report: Report) !void {
     try writeCounts(w, alloc, report);
+    if (report.memcheck) |result| try writeMemcheck(w, result);
     try writeTrace(w, alloc, report);
+}
+
+fn writeMemcheck(w: *std.Io.Writer, result: Memcheck) !void {
+    try complexity.banner(w, "Memory check");
+    if (result.fault) |f| {
+        try w.print("FAILED: {s}", .{f.message});
+        if (f.used_at) |at| try w.print(" at {s}", .{at});
+        try w.writeAll("\n");
+        if (f.allocated_at) |at| try w.print("  allocated at {s}\n", .{at});
+        if (f.reclaimed_at) |at| {
+            const how = std.meta.stringToEnum(memcheck.How, f.reclaimed_by orelse "") orelse .exit;
+            try w.print("  reclaimed at {s}, {s}\n", .{ at, how.words() });
+        }
+        try w.print("  {s}\n\n", .{f.advice});
+    } else {
+        try w.writeAll("Passed: nothing used memory after its arena reclaimed it.\n\n");
+    }
+    try w.print("{d} read{s} checked, {d} arena reclaim{s}.\n", .{ result.reads, plural(result.reads), result.reclaims, plural(result.reclaims) });
+    if (result.forgotten != 0) {
+        try w.print("The {d} oldest reclaimed buffers were let go, to bound what the check keeps: a use of one is not caught.\n", .{result.forgotten});
+    }
+}
+
+fn plural(count: u64) []const u8 {
+    return if (count == 1) "" else "s";
 }
 
 /// Memtrace's tables: the allocating sites by bytes, the arenas by what they
@@ -455,6 +542,37 @@ test "a profile joins with its own build and refuses another's" {
     const other = try std.fmt.allocPrint(a, "{s}\nhash {x:0>16}\n1\n7\n", .{ instrument.profdata_header, instrument.buildHash("call\tx\tm.doxa\t1\t1\n") });
     try std.testing.expectError(error.Stale, join(a, map.written(), other));
     try std.testing.expectError(error.Stale, join(a, map.written(), data[0 .. data.len - 2]));
+}
+
+test "a memory check's result follows the sites" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var map: std.Io.Writer.Allocating = .init(a);
+    try writeProfmap(&map.writer, "-O0", "");
+    const head = try std.fmt.allocPrint(a, "{s}\nhash {x:0>16}\n", .{ instrument.profdata_header, instrument.buildHash("") });
+
+    const passed = (try join(a, map.written(), try std.mem.concat(a, u8, &.{ head, "memcheck\t12\t3\t1\n" }))).memcheck.?;
+    try std.testing.expect(passed.passed and passed.fault == null);
+    try std.testing.expectEqual(12, passed.reads);
+    try std.testing.expectEqual(1, passed.forgotten);
+
+    const row = "memcheck-fault\tzig_use_after_reclaim\ta.doxa:9:3\ta.doxa:2:5\ta.doxa:1:1\treset\n";
+    const report = try join(a, map.written(), try std.mem.concat(a, u8, &.{ head, "memcheck\t12\t3\t0\n", row }));
+    const failed = report.memcheck.?;
+    try std.testing.expect(!failed.passed);
+    try std.testing.expectEqualStrings("a.doxa:9:3", failed.fault.?.used_at.?);
+    try std.testing.expectEqualStrings("a.doxa:2:5", failed.fault.?.allocated_at.?);
+    var text: std.Io.Writer.Allocating = .init(a);
+    try writeText(&text.writer, a, report);
+    try std.testing.expect(std.mem.indexOf(u8, text.written(),
+        \\FAILED: Zig code used memory its arena reclaimed at a.doxa:9:3
+        \\  allocated at a.doxa:2:5
+        \\  reclaimed at a.doxa:1:1, when an iteration of its loop ended
+        \\
+    ) != null);
+    // A fault without the result it belongs to.
+    try std.testing.expectError(error.Malformed, join(a, map.written(), try std.mem.concat(a, u8, &.{ head, row })));
 }
 
 test "a bare filename with an extension is a path, a bare stem is in the cache" {
