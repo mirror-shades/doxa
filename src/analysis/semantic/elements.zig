@@ -22,8 +22,8 @@
 //! - A `^` parameter and `this` may be a global's storage, so a write to
 //!   either may reach the other. Two of them are distinct, a loan being
 //!   exclusive (E3006), unless some call hands the body two places that may
-//!   overlap (`Effects.overlapping`): E3006 compares names, so it does not
-//!   see that a view is its subject, or that a `^` parameter is a global.
+//!   overlap (`Effects.overlapping`): E3006 does not see that a view is its
+//!   subject, nor a method that reaches its receiver as a global.
 //!
 //! A by-value parameter is its own storage: a call that could change it
 //! through another route is given a copy (`effects.hand`).
@@ -185,7 +185,7 @@ pub fn placeOf(self: *SemanticAnalyzer, path: *const ast.Expr) !Place {
 
 /// The place a write to `path`, or to its `field`, reaches. The caller frees
 /// its fields.
-fn writtenPlace(self: *SemanticAnalyzer, path: *const ast.Expr, field: ?[]const u8) !Place {
+pub fn writtenPlace(self: *SemanticAnalyzer, path: *const ast.Expr, field: ?[]const u8) !Place {
     const object = try placeOf(self, path);
     const name = field orelse return object;
     // Under an index, the array is as far as a place goes.
@@ -195,7 +195,7 @@ fn writtenPlace(self: *SemanticAnalyzer, path: *const ast.Expr, field: ?[]const 
 }
 
 /// Whether an analyzed path goes through an index.
-fn indexed(self: *const SemanticAnalyzer, path: *const ast.Expr) bool {
+pub fn indexed(self: *const SemanticAnalyzer, path: *const ast.Expr) bool {
     var at = path;
     while (self.getStoreTarget(at.base.id) == null) at = switch (at.data) {
         .FieldAccess => |fa| fa.object,
@@ -210,7 +210,7 @@ fn indexed(self: *const SemanticAnalyzer, path: *const ast.Expr) bool {
 /// What `place` is under, when it is rooted at the element of an `each ... in
 /// ^path` or at a view: that collection, or the view's subject. The caller
 /// frees its fields.
-fn outward(self: *SemanticAnalyzer, place: Place) !?Place {
+pub fn outward(self: *SemanticAnalyzer, place: Place) !?Place {
     if (place.root != .storage) return null;
     const id = place.root.storage.id;
     return try placeOf(self, self.elements.lent.get(id) orelse self.elements.views.get(id) orelse return null);

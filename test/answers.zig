@@ -146,7 +146,7 @@ pub const expected_by_value_overlapping_loans_results = [_]print_result{
     .{ .value = "quantifier false" },
     .{ .value = "receiver [1] [101] [5]" },
     .{ .value = "global [1] [101]" },
-    .{ .value = "global parameter [1, 2] [99, 2] [1]" },
+    .{ .value = "global parameter [1, 2]" },
 };
 
 pub const expected_by_value_read_only_results = [_]print_result{

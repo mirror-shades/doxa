@@ -12,6 +12,7 @@ const unification = @import("../types/unification.zig");
 const names = @import("../names.zig");
 const borrows = @import("../borrows.zig");
 const effects = @import("../effects.zig");
+const changes = @import("../changes.zig");
 const ParamRef = @import("../semantic.zig").ParamRef;
 const builtin_methods = @import("../../../runtime/builtin_methods.zig");
 const infer_type = @import("../infer_type.zig");
@@ -270,6 +271,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
     // Every call to a Doxa body reaches here: the caller writes the
     // globals its callee writes.
     try effects.call(self, func_type);
+    try changes.call(self, func_type, expr);
     const expected_arg_count: usize = func_type.params.len;
     var provided_arg_count: usize = 0;
     var has_placeholders: bool = false;
@@ -346,6 +348,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
     }
 
     try effects.hand(self, func_type, arguments);
+    try changes.lend(self, func_type, null, arguments);
 
     // A `^` loan is exclusive for the call (`docs/alias.md`): one storage lent
     // to two parameters would reach the callee under two names.
@@ -376,6 +379,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
 /// not overlap it: the loan is exclusive for the call (`docs/alias.md`).
 fn checkReceiverLoans(self: *SemanticAnalyzer, signature: *const ast.FunctionType, receiver: *ast.Expr, arguments: []const ast.CallArgument) !bool {
     try effects.handReceiver(self, signature, receiver, arguments);
+    try changes.lend(self, signature, receiver, arguments);
     for (arguments) |arg| {
         // The parser admits only a name after `^`.
         if (!arg.is_alias or arg.expr.data != .Variable) continue;

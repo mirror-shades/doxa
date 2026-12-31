@@ -28,7 +28,6 @@ group Kind { Item, Shelf }
 
 var shelf is makeShelf()
 var row is [1, 2]
-var lone is makeItem()
 
 function makeItem() returns Item { return $Item { n is 1, xs is [1] } }
 function makeShelf() returns Shelf { return $Shelf { item is makeItem(), items is [makeItem()], other is [5] } }
@@ -78,10 +77,8 @@ function keep(^items :: Item[], view :: Item) returns Item {
 function outer(^it :: Item) returns string { return middle(^it) }
 function middle(^it :: Item) returns string { return change(^it, it) }
 
-# `^` parameters that are the global, or the same value as each other.
-function globalBeside(^xs :: int[]) returns string { return "{first(^row, xs)} {first(^xs, row)}" }
-function pair(^a :: Item, ^b :: Item) returns string { return change(^a, b) }
-function twice(^it :: Item) returns string { return pair(^it, ^lone) }
+# A `^` parameter that is the global read beside it.
+function globalBeside(^xs :: int[]) returns string { return first(^xs, row) }
 
 function countDown(^it :: Item, view :: Item, k :: int) returns string {
     if k == 0 then {
@@ -128,5 +125,5 @@ entry function main() {
     var s is makeShelf()
     @print("receiver {s.item.raiseAndRead(s.item.xs)} {s.inside()}\n")
     @print("global {readWhileRaised(shelf.item)} {shelf.behind()}\n")
-    @print("global parameter {globalBeside(^row)} {twice(^lone)}\n")
+    @print("global parameter {globalBeside(^row)}\n")
 }

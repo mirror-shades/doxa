@@ -49,18 +49,6 @@ function pokeBox() { box.items[0].x += 100 }
 function pokeShared() { shared[0].x += 100 }
 function deep() { pokeShared() }
 function set(^p :: Item) { p.x is 9 }
-function overParam(^xs :: Item[]) {
-    each p in xs {
-        shared[0].x += 100
-        @print("global behind a parameter {p.x}\n")
-    }
-}
-function overGlobal(^xs :: Item[]) {
-    each p in shared {
-        xs[0].x += 100
-        @print("parameter behind a global {p.x}\n")
-    }
-}
 function first(xs :: Item[]) returns Item {
     each p in xs { return p }
     return make()
@@ -101,8 +89,6 @@ entry function main() {
         deep()
         @print("callee {p.x}\n")
     }
-    overParam(^shared)
-    overGlobal(^shared)
     @print("sum {box.sum()}\n")
     box.replaced()
     box.nested()

@@ -76,6 +76,7 @@ other files as functions that take it as their first argument.
 | `infer_type.zig`, `infer/` | The type of each kind of expression |
 | `patterns.zig`, `exhaustiveness.zig` | Match patterns, and whether the arms cover the subject |
 | `effects.zig`, `borrows.zig`, `elements.zig` | What a body writes, borrows, and may bind without copying |
+| `changes.zig` | Which places a body changes through the bodies it calls, and the loans that breaks |
 | `type_ops.zig` | Copying types, array sizes, annotations |
 | `zig_interop.zig` | Functions declared in Zig |
 

@@ -42,6 +42,7 @@ const ModuleLoader = @import("../../module/loader.zig").ModuleLoader;
 const resolution = @import("resolution.zig");
 const borrows = @import("borrows.zig");
 const effects = @import("effects.zig");
+const changes = @import("changes.zig");
 const elements = @import("elements.zig");
 const Resolution = resolution.Resolution;
 
@@ -193,6 +194,9 @@ pub const SemanticAnalyzer = struct {
     /// What each body does to the storage it is handed: the parameters it
     /// writes through and the locals it lends (`effects.zig`).
     effects: effects.Effects = .{},
+    /// The places each body changes, and the loans a call may break
+    /// (`changes.zig`).
+    changes: changes.Changes,
     /// The plain `each` loops that need not copy their elements
     /// (`elements.zig`).
     elements: elements.Elements = .{},
@@ -290,6 +294,7 @@ pub const SemanticAnalyzer = struct {
             .member_mutators = std.AutoHashMap(ParamRef, void).init(allocator),
             .union_alias_params = std.AutoHashMap(u32, ParamRef).init(allocator),
             .checked_signatures = std.AutoHashMap(*const ast.FunctionType, void).init(allocator),
+            .changes = .init(allocator),
             .custom_types = graph_mod.TypeRefHashMap(CustomTypeInfo).init(allocator),
             .struct_methods = graph_mod.TypeRefHashMap(std.StringHashMap(StructMethodInfo)).init(allocator),
             .loader = loader,
@@ -326,6 +331,7 @@ pub const SemanticAnalyzer = struct {
         self.union_alias_params.deinit();
         self.checked_signatures.deinit();
         self.effects.deinit(self.allocator);
+        self.changes.deinit();
         self.elements.deinit(self.allocator);
         self.bare_variants.deinit(self.allocator);
         self.incomplete.deinit(self.allocator);

@@ -41,6 +41,7 @@
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
 const elements = @import("elements.zig");
+const changes = @import("changes.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 
 /// A parameter of an analyzed signature, or (`index` null) its method's
@@ -289,7 +290,7 @@ fn merge(comptime Key: type, alloc: std.mem.Allocator, sets: *Sets(Key), from: K
     return grew;
 }
 
-const Outsides = std.ArrayListUnmanaged(Outside);
+pub const Outsides = std.ArrayListUnmanaged(Outside);
 
 /// Add what is outside the body being analyzed that `path` may be rooted at:
 /// the variable or `this` beneath its fields, elements and groupings, beneath
@@ -297,7 +298,7 @@ const Outsides = std.ArrayListUnmanaged(Outside);
 /// can have. A path rooted anywhere else, such as a call's fresh result, adds
 /// nothing, and so do a string global and a global path at the top level,
 /// which no parameter can hold.
-fn outsideOf(self: *SemanticAnalyzer, path: *const ast.Expr, out: *Outsides) !void {
+pub fn outsideOf(self: *SemanticAnalyzer, path: *const ast.Expr, out: *Outsides) !void {
     var at = path;
     while (true) {
         // A name, or a namespace's global, which is itself a root.
@@ -345,6 +346,7 @@ fn outsideOf(self: *SemanticAnalyzer, path: *const ast.Expr, out: *Outsides) !vo
 /// has a store target.
 pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr) !void {
     try elements.write(self, path, null, null);
+    try changes.write(self, path, null);
     try writeRoot(self, path);
 }
 
@@ -353,6 +355,7 @@ pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr) !void {
 /// global or a `^` parameter, that writes storage others may be reading.
 pub fn assign(self: *SemanticAnalyzer, node: *const ast.Expr) !void {
     const target = self.getStoreTarget(node.base.id) orelse return;
+    try changes.write(self, node, null);
     if (target.slot.base != .Struct and target.slot.base != .Custom) return;
     const outside: Outside = if (target.global)
         .{ .param = .{ .signature = self.effects.current orelse return, .index = globals_index }, .global = target.storage }
@@ -369,6 +372,7 @@ pub fn assign(self: *SemanticAnalyzer, node: *const ast.Expr) !void {
 /// The body writes `field` of the struct the analyzed `object` names.
 pub fn writeField(self: *SemanticAnalyzer, object: *const ast.Expr, field: []const u8) !void {
     try elements.write(self, object, field, null);
+    try changes.write(self, object, field);
     try writeRoot(self, object);
 }
 
@@ -394,6 +398,7 @@ pub fn lend(self: *SemanticAnalyzer, arg: *const ast.Expr, signature: *const ast
     try elements.replace(self, arg.base.id);
     try elements.write(self, arg, null, .{ .signature = signature, .index = index });
     try relay(self, arg, .{ .signature = signature, .index = index });
+    try changes.hand(self, arg, .{ .signature = signature, .index = index });
     if (arg.data != .Variable) return;
     const target = self.getStoreTarget(arg.base.id) orelse return;
     if (!target.global) try self.effects.lent.put(self.allocator, target.storage, {});
@@ -404,6 +409,7 @@ pub fn lend(self: *SemanticAnalyzer, arg: *const ast.Expr, signature: *const ast
 pub fn receiverCall(self: *SemanticAnalyzer, receiver: *const ast.Expr, signature: *const ast.FunctionType) !void {
     try elements.write(self, receiver, null, .{ .signature = signature, .index = null });
     try relay(self, receiver, .{ .signature = signature, .index = null });
+    try changes.hand(self, receiver, .{ .signature = signature, .index = null });
 }
 
 /// The body calls `signature`, so it writes every global that body writes.

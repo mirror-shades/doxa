@@ -81,7 +81,7 @@ Aliases can be chained — `levelOne(^x)` calls `levelTwo(^x)` — passing the a
 - Only full variables can be aliased (no temporaries, fields, or array elements)
 - Explicit opt-in at call site with `^`
 - No variable is lent to two parameters of one call. One passed both by value and as `^` is copied for the by-value parameter first, if the callee changes it
-- Exclusive borrow during call (the aliased variable cannot be read or written elsewhere)
+- Exclusive during the call: nothing else may write the aliased variable, by a second loan or, for a global, by its own name (E3006). Reading it is allowed
 
 ## Native Runtime Model
 

@@ -1,21 +1,41 @@
-# One global lent to two `^` parameters: by its name and as a `^` parameter it
-# was lent to, which the borrow check (E3006) cannot tell apart. A loop over
-# one of them still copies the element a write through the other changes. In
-# a file of its own: no call here hands on an `as` or `match` name.
-var shared :: int[][] is [[1], [2]]
+# A `^` loan of a global is exclusive: the callee may not change the global by
+# its own name, itself or through another body, nor lend it again beside the
+# parameter that is the global. Reading it is fine, and so is a loan of anything
+# else.
+struct Item {
+    public x :: int,
 
-function overTwoLoans(^xs :: int[][], ^ys :: int[][]) {
-    each row in xs {
-        ys[0][0] is 77
-        ys[1][0] is 78
-        @print("row {row}\n")
-    }
+    public method take(^n :: int) { this.x is n }
 }
-function lendTwice(^xs :: int[][]) { overTwoLoans(^xs, ^shared) }
+
+var shared :: int[] is [1, 2]
+var count is 0
+var item is $Item { x is 1 }
+
+function bump() { count += 1 }
+function direct(^n :: int) {
+    count is 7
+    n is 8
+}
+function through(^n :: int) {
+    bump()
+    n is 8
+}
+function reads(^n :: int) { n is count + 1 }
+function two(^a :: int[], ^b :: int[]) { @push(a, @length(b)) }
+function lendTwice(^xs :: int[]) { two(^xs, ^shared) }
+function lendOnce(^xs :: int[]) {
+    var own is [1]
+    two(^xs, ^own)
+}
 
 entry function main() {
+    direct(^count)
+    through(^count)
+    reads(^count)
     lendTwice(^shared)
-    var a :: int[][] is [[1]]
-    var b :: int[][] is [[1], [2]]
-    overTwoLoans(^a, ^b)
+    lendOnce(^shared)
+    item.take(^count)
+    var mine is 1
+    direct(^mine)
 }
