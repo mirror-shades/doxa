@@ -1,0 +1,20 @@
+# Under memcheck, a Zig function that casts `const` away and writes an array
+# it was passed faults at the call.
+zig Raw {
+    pub fn sum(xs: []const i64) i64 {
+        var total: i64 = 0;
+        for (xs) |x| total += x;
+        return total;
+    }
+    pub fn poke(xs: []const i64) i64 {
+        @constCast(xs)[1] = 666;
+        return 0;
+    }
+}
+
+entry function main() {
+    const xs is [1, 2, 3]
+    @print("{Raw.sum(xs)}\n")
+    Raw.poke(xs)
+    @print("unreached\n")
+}

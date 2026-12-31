@@ -119,8 +119,45 @@ fn memcheckRead(ptr: ?*const anyopaque, site: *const DoxaFaultSite) callconv(.c)
     if (scope_arena.isReclaimed(p)) fault.doxa_fault(site, null, 0, 0, 0);
 }
 
+/// Under memcheck: what a Zig call must leave as it is. Each string and array
+/// passed to it is hashed before the call and after, and a difference faults
+/// (`docs/zig.md`, "Trust").
+fn hashString(ptr: ?[*]const u8, len: u64) callconv(.c) u64 {
+    return std.hash.Wyhash.hash(0, if (ptr) |p| p[0..@intCast(len)] else "");
+}
+
+fn hashArray(header: ?*const ArrayHeader) callconv(.c) u64 {
+    var h = std.hash.Wyhash.init(0);
+    if (header) |array| addArray(&h, array);
+    return h.final();
+}
+
+fn addArray(h: *std.hash.Wyhash, array: *const ArrayHeader) void {
+    std.hash.autoHash(h, array.len);
+    const data: [*]const u8 = @ptrCast(array.data orelse return);
+    const count: usize = @intCast(array.len);
+    switch (array.elem_tag) {
+        3 => for (@as([*]const abi.DoxaString, @ptrCast(@alignCast(data)))[0..count]) |s| {
+            std.hash.autoHash(h, hashString(s.ptr, s.len));
+        },
+        abi.ARRAY_TAG => for (@as([*]const ?*const ArrayHeader, @ptrCast(@alignCast(data)))[0..count]) |inner| {
+            if (inner) |row| addArray(h, row);
+        },
+        else => h.update(data[0 .. count * @as(usize, @intCast(array.elem_size))]),
+    }
+}
+
+fn checkUnwritten(before: u64, after: u64, site: *const DoxaFaultSite) callconv(.c) void {
+    if (before != after) fault.doxa_fault(site, null, 0, 0, 0);
+}
+
 comptime {
-    if (instrument.memcheck) @export(&memcheckRead, .{ .name = "doxa_memcheck" });
+    if (instrument.memcheck) {
+        @export(&memcheckRead, .{ .name = "doxa_memcheck" });
+        @export(&hashString, .{ .name = "doxa_hash_string" });
+        @export(&hashArray, .{ .name = "doxa_hash_array" });
+        @export(&checkUnwritten, .{ .name = "doxa_check_unwritten" });
+    }
 }
 
 // Every implementation file is a direct sibling because `src/build/runtime.zig`

@@ -234,6 +234,9 @@ proves every value outlives its uses, so it exits with status 2, like
 read into memory freed past the cap is not caught. Combine it with the other
 members (`--instrument=memcheck,memtrace`); it is a diagnostic build too.
 
+It also checks that Zig functions leave the strings and arrays they are passed
+as they were ([Trust](zig.md#trust)).
+
 ## Performance Characteristics
 
 ### Advantages

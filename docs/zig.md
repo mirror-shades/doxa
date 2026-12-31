@@ -230,6 +230,21 @@ that meets a 64-bit length slot is widened or narrowed with `@intCast` /
 - Strings cross as pointer + byte length, never as C-strings.
 - Embedded `\0` is valid and must be preserved.
 
+### Trust
+
+Zig code is trusted, as C is through a C FFI: the compiler checks a function's
+signature, not what its body does. A string or an array is lent to it for the
+call and must come back unchanged, whether or not a `const` holds it. Zig's own
+types hold a function to that, since a parameter cannot be assigned and an array
+is a `[]const T`. A cast can get around them (`@constCast`), which wrapping a C
+library whose header leaves out a `const` often needs; writing through one is a
+bug that Doxa does not catch in an ordinary build.
+
+`--instrument=memcheck` looks for it: it hashes every string and array passed to
+a Zig function, those inside a struct or another array included, before the call
+and after, and faults at the call that changed one. It does not see a write
+after the call returns, or one to memory the call was not given.
+
 ### Ownership and lifetime
 
 - String parameters are borrowed for the duration of the call.

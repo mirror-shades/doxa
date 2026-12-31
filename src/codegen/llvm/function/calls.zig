@@ -36,6 +36,9 @@ pub fn callZig(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.ZigFunct
     const sig = self.e.module.program.zig_functions[@intFromEnum(callee)];
     const symbol = try std.fmt.allocPrint(self.e.alloc, "@{s}", .{self.e.module.program.zig_function_names[@intFromEnum(callee)]});
     var text: std.ArrayListUnmanaged(u8) = .empty;
+    const outer = self.zig_loans;
+    self.zig_loans = .empty;
+    defer self.zig_loans = outer;
     for (args, sig.roles) |a, role| {
         const arg = if (role == .caller_arena)
             try std.fmt.allocPrint(self.e.alloc, "ptr {s}", .{self.name(a)})
@@ -65,6 +68,20 @@ pub fn callZig(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.ZigFunct
         .Union => try fallibleZig(self, inst, symbol, text.items, sig, args),
         else => try self.def(inst, "call {s} {s}({s})", .{ layout.doxaType(sig.ret), symbol, text.items }),
     }
+    for (self.zig_loans.items) |loan| {
+        const after = try self.tmp("call i64 {s}", .{loan.hash});
+        try self.line("call void @doxa_check_unwritten(i64 {s}, i64 {s}, ptr {s})", .{ loan.before, after, try self.e.faultSite(.zig_wrote_argument, self.span) });
+    }
+}
+
+/// Under `--instrument=memcheck`, a string or an array passed to Zig, which
+/// must come back as it was: `hash` is the call that hashes it.
+pub const ZigLoan = struct { hash: []const u8, before: []const u8 };
+
+fn watch(self: *FunctionEmitter, comptime hash: []const u8, args: anytype) Error!void {
+    if (!self.e.instrument.memcheck) return;
+    const text = try std.fmt.allocPrint(self.e.alloc, hash, args);
+    try self.zig_loans.append(self.e.alloc, .{ .hash = text, .before = try self.tmp("call i64 {s}", .{text}) });
 }
 
 /// One argument of a Zig call, as the bridge's parameters take it. A struct
@@ -73,6 +90,7 @@ fn zigArg(self: *FunctionEmitter, t: HIRType, v: []const u8) Error![]const u8 {
     return switch (t) {
         .String => blk: {
             const s = try self.stringParts(v);
+            try watch(self, "@doxa_hash_string(ptr {s}, i64 {s})", .{ s.ptr, s.len });
             break :blk std.fmt.allocPrint(self.e.alloc, "ptr {s}, i64 {s}", .{ s.ptr, s.len });
         },
         // A tetra crosses as a Zig `bool`: true when it holds.
@@ -82,6 +100,10 @@ fn zigArg(self: *FunctionEmitter, t: HIRType, v: []const u8) Error![]const u8 {
             break :blk std.fmt.allocPrint(self.e.alloc, "i1 {s}", .{try self.tmp("trunc i2 {s} to i1", .{differ})});
         },
         .Struct => |id| structLeafArgs(self, v, id),
+        .Array => blk: {
+            try watch(self, "@doxa_hash_array(ptr {s})", .{v});
+            break :blk std.fmt.allocPrint(self.e.alloc, "ptr {s}", .{v});
+        },
         else => std.fmt.allocPrint(self.e.alloc, "{s} {s}", .{ layout.doxaType(t), v }),
     };
 }

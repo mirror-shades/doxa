@@ -96,6 +96,9 @@ pub const FaultKind = enum(u32) {
     /// A place an `as` or a `match` arm narrowed was given another member
     /// while the narrowing was in force, then read as the first.
     stale_narrowing,
+    /// `--instrument=memcheck`: a Zig function wrote a string or an array it
+    /// was passed, which it only borrows. A bug in the program's Zig code.
+    zig_wrote_argument,
 
     fn headline(self: FaultKind) []const u8 {
         return switch (self) {
@@ -117,6 +120,7 @@ pub const FaultKind = enum(u32) {
             .array_length_mismatch => "Array length mismatch",
             .loan_length_changed => "Lent fixed array changed length",
             .stale_narrowing => "Narrowed value changed",
+            .zig_wrote_argument => "Zig function changed an argument it borrows",
         };
     }
 
@@ -330,7 +334,7 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
         },
         .index_out_of_bounds => writeStderr(std.fmt.bufPrint(&buffer, ": index {d}, length {d}", .{ aux0, aux1 }) catch unreachable),
         .array_length_mismatch, .loan_length_changed => writeStderr(std.fmt.bufPrint(&buffer, ": expected {d}, got {d}", .{ aux0, aux1 }) catch unreachable),
-        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten => {},
+        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten, .zig_wrote_argument => {},
     }
     writeStderr("\n");
     if (backtrace_enabled) writeBacktrace(trace);

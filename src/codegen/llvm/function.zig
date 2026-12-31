@@ -15,6 +15,7 @@ const int_range = @import("int_range.zig");
 const emit_mod = @import("emit.zig");
 const ranges_mod = @import("ranges.zig");
 const versioning = @import("versioning.zig");
+const calls = @import("function/calls.zig");
 const instructions = @import("function/instructions.zig");
 const instrument = @import("function/instrument.zig");
 const copies = @import("function/copies.zig");
@@ -80,6 +81,8 @@ pub const FunctionEmitter = struct {
     /// The span of the instruction or terminator being lowered: where a
     /// fault it raises happened.
     span: ir.SrcSpan = undefined,
+    /// What the Zig call being emitted must leave unwritten.
+    zig_loans: std.ArrayListUnmanaged(calls.ZigLoan) = .empty,
     /// Each slot's alloca, made zeroed at the top of the entry block.
     slot_storage: []const []const u8 = &.{},
     /// By value: a copy only stored inline (`storedInline`), which the
