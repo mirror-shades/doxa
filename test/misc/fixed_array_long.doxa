@@ -1,0 +1,15 @@
+# Lengths past 32 bits compile. `long` never runs: few machines have the memory.
+var none :: int[4294967296][0]
+
+function long() returns int {
+    var bytes :: byte[5000000000]
+    bytes[4999999999] is 7
+    var grid :: int[100000][100000]
+    grid[99999][99999] is 1
+    return bytes[4999999999] + grid[0][0]
+}
+
+entry function main() {
+    if @length(none) == 0 then { @print("{long()}\n") }
+    @print("{@length(none)}\n")
+}

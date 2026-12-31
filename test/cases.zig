@@ -4053,6 +4053,35 @@ const rejected_cases = [_]Case{
         .pipelines = memory_pipelines,
     },
     .{
+        .name = "a fixed array of more elements than one holds",
+        .path = "./test/syntax/fixed_array_too_long.doxa",
+        .mode = .reject,
+        .expect_error = "E6001",
+        .expect_stderr = "fixed_array_too_long.doxa:3:5: a fixed array holds at most 1099511627776 elements, counting every row's",
+    },
+    .{
+        .name = "a struct field of more elements than a fixed array holds",
+        .path = "./test/syntax/fixed_field_too_long.doxa",
+        .mode = .reject,
+        .expect_error = "E6001",
+        .expect_stderr = "fixed_field_too_long.doxa:2:40: a fixed array holds at most 1099511627776 elements, counting every row's",
+    },
+    .{
+        .name = "a fixed array's length may pass 32 bits",
+        .path = "./test/misc/fixed_array_long.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "4294967296" },
+        },
+    },
+    .{
+        .name = "a range of more elements than memory holds",
+        .path = "./test/misc/range_too_long.doxa",
+        .mode = .terminate,
+        .expect_code = 1,
+        .expect_stdout = "[2, 3, 4]\n",
+        .expect_stderr = "Out of memory",
+    },
+    .{
         .name = "a value @pop or @remove takes out is apart from a receiver it was",
         .path = "./test/misc/by_value/taken_receiver.doxa",
         .expected_print = &[_]print_result{

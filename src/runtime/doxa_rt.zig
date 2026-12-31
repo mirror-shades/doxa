@@ -65,7 +65,7 @@ pub export fn doxa_scope_reset(scope: *Scope) callconv(.c) void {
 /// Allocate `size` bytes in `scope`.
 pub export fn doxa_scope_alloc(scope: *Scope, size: i64, alignment: i64) callconv(.c) *anyopaque {
     const align_val: u29 = if (alignment > 0) @intCast(alignment) else @alignOf(u64);
-    return @ptrCast(scope_arena.alloc(scope, @intCast(size), .fromByteUnits(align_val), @returnAddress()));
+    return @ptrCast(scope_arena.alloc(scope, std.math.cast(usize, size) orelse fault.outOfMemory(), .fromByteUnits(align_val), @returnAddress()));
 }
 
 var startup_argc: i32 = 0;

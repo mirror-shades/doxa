@@ -1,0 +1,9 @@
+# The bytes of this many ints wrap to none, so the array once had a length and
+# no elements behind it.
+function most() returns int { return 2305843009213693952 }
+
+entry function main() {
+    @print("{2 to 4}\n")
+    const range is 1 to most()
+    @print("{range[2097152]}\n")
+}

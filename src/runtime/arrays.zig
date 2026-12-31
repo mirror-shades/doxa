@@ -70,7 +70,7 @@ pub fn arrayNewIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *
 pub inline fn arrayUnfilledIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *ArrayHeader {
     const cap = if (init_len == 0) 0 else @max(init_len, scope_arena.min_capacity);
     const hdr_ptr = scope_arena.create(scope, ArrayHeader);
-    const data_bytes: usize = @intCast(elem_size * cap);
+    const data_bytes = std.math.cast(usize, elem_size * cap) orelse fault.outOfMemory();
     var data_ptr: ?*anyopaque = null;
     if (data_bytes != 0) {
         data_ptr = @ptrCast(scope_arena.allocBuffer(scope, data_bytes, @returnAddress()));
@@ -100,7 +100,10 @@ pub export fn doxa_array_new(scope: *Scope, elem_size: u64, elem_tag: u64, init_
 }
 
 pub export fn doxa_array_range(scope: *Scope, start: i64, end: i64) callconv(.c) *ArrayHeader {
-    const count: u64 = if (end >= start) @intCast(end - start + 1) else 0;
+    // The program chooses both ends, so neither the count nor its bytes may
+    // wrap: an array shorter than its length says would be read past its end.
+    const count: u64 = if (end >= start) @as(u64, @bitCast(end -% start)) +| 1 else 0;
+    if (count > std.math.maxInt(i64) / 8) fault.outOfMemory();
     const hdr = arrayNewIn(scope, 8, 0, count);
     if (count == 0) return hdr;
 

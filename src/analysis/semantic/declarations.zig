@@ -519,6 +519,10 @@ fn resolveFieldLengths(self: *SemanticAnalyzer, statements: []const ast.Stmt) Er
                 type_expr = type_expr.data.Array.element_type;
                 type_info = type_info.array_type orelse break;
             }
+            if (completeness.exceedsFixedElements(slot.field_type_info)) {
+                self.reporter.reportCompileError(field.type_expr.base.location(), ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{completeness.too_many_elements});
+                self.fatal_error = true;
+            }
         }
     }
 }

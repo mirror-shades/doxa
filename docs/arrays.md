@@ -18,6 +18,8 @@ var chessboard :: string[8][8] # 8x8 string matrix
 var buffer :: int[256] # 256 integers
 ```
 
+It holds at most 1,099,511,627,776 (2^40) elements, counting every row's: `int[4000000000][4000000000]` is an error (E6001).
+
 A `const` binding can hold an array literal.
 
 ```doxa

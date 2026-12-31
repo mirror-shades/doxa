@@ -1,10 +1,30 @@
 //! Check that a type and its nested elements have representable storage.
 
+const std = @import("std");
 const ast = @import("../../../ast/ast.zig");
 const reporting = @import("../../../utils/reporting.zig");
 const SemanticAnalyzer = @import("../semantic.zig").SemanticAnalyzer;
 const ErrorCode = @import("../../../utils/errors.zig").ErrorCode;
 const ErrorList = @import("../../../utils/errors.zig").ErrorList;
+
+/// The most elements a fixed array holds, its rows multiplied out. Codegen
+/// multiplies them by an element's size, in bytes and in bits, and never
+/// overflows below this; no machine has the memory for as many.
+pub const max_fixed_elements = 1 << 40;
+
+pub const too_many_elements = std.fmt.comptimePrint("a fixed array holds at most {d} elements, counting every row's", .{max_fixed_elements});
+
+/// Whether the array `t` is written with more than `max_fixed_elements`. A
+/// length of zero counts as one: the others are multiplied out all the same.
+pub fn exceedsFixedElements(t: *const ast.TypeInfo) bool {
+    var total: u64 = 1;
+    var level: ?*const ast.TypeInfo = t;
+    while (level) |at| : (level = at.array_type) {
+        if (at.base != .Array) break;
+        total *|= @max(1, at.array_size orelse at.declared_size orelse break);
+    }
+    return total > max_fixed_elements;
+}
 
 /// What, if anything, keeps `t` from being a type codegen can lower.
 pub const Incompleteness = enum {
@@ -12,6 +32,7 @@ pub const Incompleteness = enum {
     array_element,
     fixed_row,
     fixed_member,
+    fixed_length,
     named,
     union_members,
 
@@ -19,6 +40,7 @@ pub const Incompleteness = enum {
         return switch (self) {
             .fixed_row => "a dynamic array cannot store fixed rows; use dynamic rows or a fully fixed array",
             .fixed_member => "a union cannot store a fixed array; use a dynamic array member",
+            .fixed_length => too_many_elements,
             else => null,
         };
     }
@@ -40,6 +62,7 @@ pub fn incompleteness(t: *const ast.TypeInfo) Incompleteness {
             // Dynamic arrays of arrays store pointers to headers. A fixed
             // row has no header and cannot occupy one of those slots.
             if (t.array_storage != .fixed and element.base == .Array and element.array_storage == .fixed) return .fixed_row;
+            if (t.array_storage == .fixed and exceedsFixedElements(t)) return .fixed_length;
             break :blk incompleteness(element);
         },
         .Custom, .Enum => if (t.custom_type == null) .named else .complete,

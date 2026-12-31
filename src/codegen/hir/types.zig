@@ -21,7 +21,7 @@ pub const HIRType = union(enum) {
     /// `size` is a fixed array's length (`int[3]`); null for a dynamic
     /// array. The two are distinct types with distinct representations, and
     /// fixed-to-dynamic is the explicit `array_from_fixed` conversion.
-    Array: struct { element: *const HIRType, size: ?u32 = null },
+    Array: struct { element: *const HIRType, size: ?u64 = null },
 
     Struct: StructId,
     Enum: EnumId,
