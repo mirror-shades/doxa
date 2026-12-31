@@ -1,0 +1,13 @@
+# A narrowed field, by a store over the whole struct that holds it.
+struct Holder { public value :: int | string, }
+
+entry function main() {
+    var h is $Holder { value is 5 }
+    match h.value {
+        int then {
+            h is $Holder { value is "hello {1}" }
+            @print("{h.value}\n")
+        },
+        string then @print("string\n"),
+    }
+}

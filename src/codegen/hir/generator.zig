@@ -1029,6 +1029,15 @@ pub const Lowering = struct {
         };
     }
 
+    /// Whether something other than a store to its name can write the variable
+    /// `target` names: a callee, through a global or a loan. An SSA variable
+    /// has no address, and no `const` is written once declared.
+    pub fn mayChangeUnseen(self: *const Lowering, target: StoreTarget) Error!bool {
+        if (!target.global) return self.local(target.storage) != .ssa;
+        const storage = self.g.semantic.memory.scope_manager.value_storage.get(target.storage) orelse return true;
+        return !storage.constant;
+    }
+
     /// Write `value`, already of the storage's slot type, into the storage
     /// `target` names. A heap value is placed in the arena that owns the
     /// storage: copied there when `copy` (`mustCopy`), else re-homed.

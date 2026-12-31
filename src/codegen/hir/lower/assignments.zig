@@ -13,6 +13,7 @@ const lower_expr = @import("../lower_expr.zig");
 const strings = @import("strings.zig");
 const structs = @import("structs.zig");
 const overwrite = @import("overwrite.zig");
+const patterns = @import("patterns.zig");
 
 pub fn assignment(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const assign = e.data.Assignment;
@@ -172,7 +173,7 @@ pub fn mutation(l: *Lowering, target: *ast.Expr) Error!?Mutation {
             const object = try structs.objectOf(l, fa.object, field.struct_id) orelse return null;
             const current = try l.define(.{ .field_get = .{ .object = object, .index = field.index } }, field.ty);
             return .{
-                .current = try l.convert(current, field.ty, ty),
+                .current = try patterns.readNarrowed(l, current, field.ty, ty, try l.g.typeInfoOf(target)),
                 .slot = field.ty,
                 .fixed = try fixedSlot(l, field.ty, field.info),
                 .dest = .{ .field = .{ .object = object, .index = field.index } },

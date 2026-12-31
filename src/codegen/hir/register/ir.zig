@@ -369,6 +369,8 @@ pub const Terminator = union(enum) {
     panic: ValueId,
     exit: ValueId,
     assert_fail: struct { message: ?ValueId },
+    /// A read of a narrowed place found another member there: the message.
+    stale_narrowing: ValueId,
 
     /// Call `f` with each block this terminator can transfer to.
     pub fn forEachSuccessor(self: *const Terminator, ctx: anytype, comptime f: anytype) ReturnOf(f) {
@@ -382,7 +384,7 @@ pub const Terminator = union(enum) {
                 for (s.cases) |case| try f(ctx, case.target);
                 try f(ctx, s.default);
             },
-            .@"return", .@"unreachable", .panic, .exit, .assert_fail => {},
+            .@"return", .@"unreachable", .panic, .exit, .assert_fail, .stale_narrowing => {},
         }
     }
 };
@@ -766,7 +768,7 @@ pub fn forEachTermOperand(term: *const Terminator, ctx: anytype, comptime f: any
         },
         .@"return" => |v| if (v) |value| try f(ctx, value),
         .@"unreachable" => {},
-        .panic, .exit => |v| try f(ctx, v),
+        .panic, .exit, .stale_narrowing => |v| try f(ctx, v),
         .assert_fail => |a| if (a.message) |m| try f(ctx, m),
     }
 }

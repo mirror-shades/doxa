@@ -788,7 +788,7 @@ pub const Families = struct {
                 .@"return" => |v| if (v) |value| use.mark(value) catch unreachable,
                 .branch => |br| use.mark(br.cond) catch unreachable,
                 .@"switch" => |sw| use.mark(sw.operand) catch unreachable,
-                .panic, .exit => |v| use.mark(v) catch unreachable,
+                .panic, .exit, .stale_narrowing => |v| use.mark(v) catch unreachable,
                 .assert_fail => |a| if (a.message) |m| use.mark(m) catch unreachable,
                 .jump, .@"unreachable" => {},
             }
@@ -953,6 +953,7 @@ pub const Edit = struct {
             .panic => |v| .{ .panic = map.value(v) catch unreachable },
             .exit => |v| .{ .exit = map.value(v) catch unreachable },
             .assert_fail => |a| .{ .assert_fail = .{ .message = if (a.message) |m| map.value(m) catch unreachable else null } },
+            .stale_narrowing => |v| .{ .stale_narrowing = map.value(v) catch unreachable },
         };
     }
 };

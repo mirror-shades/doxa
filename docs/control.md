@@ -303,6 +303,36 @@ Notes:
 - **Exhaustiveness**: A match on an enum or a group covers every variant or member, or ends in `else` (E1033). A match on a union whose value is used covers every member or ends in `else`, since an uncovered member would leave it without a value; as a statement, it may cover only the members it needs.
 - **Result type**: All arms must produce a compatible result type. For block arms, the last expression is the arm's value. An arm that leaves (`return`, `break`, `continue`, `@panic`) has no value and adds nothing to the match's type.
 
+### When a narrowed value changes
+
+An `as` branch or a `match` arm narrows the variable or field itself, not a copy
+of it, so a call or a store in the branch may still change it. A change that
+keeps the member is read as usual. After one that puts another member there, the
+next read of the narrowed name stops the program with a
+[fault](methods.md#runtime-faults); it never reads the new value as the old type.
+
+```doxa
+function rename(^x :: int | string) {
+    x is "none"
+}
+
+entry function main() {
+    var id :: int | string is 5
+    match id {
+        int then {
+            const before is id
+            rename(^id)
+            @print("{before}\n")   # 5: a copy, taken before the change
+            @print("{id}\n")       # ✗ faults: Narrowed value changed: it no longer holds int
+        },
+        string then @print("{id}\n"),
+    }
+}
+```
+
+To go on using the value, copy it before the change, as `before` does, or narrow
+the variable again after it.
+
 ### defer
 
 `defer` runs a statement, or a block, when the block it is written in ends:

@@ -93,6 +93,9 @@ pub const FaultKind = enum(u32) {
     /// A fixed array lent to a dynamic `^` parameter came back with another
     /// length: its storage cannot follow, so nothing is written back.
     loan_length_changed,
+    /// A place an `as` or a `match` arm narrowed was given another member
+    /// while the narrowing was in force, then read as the first.
+    stale_narrowing,
 
     fn headline(self: FaultKind) []const u8 {
         return switch (self) {
@@ -113,6 +116,7 @@ pub const FaultKind = enum(u32) {
             .string_rewritten => "String bytes written twice",
             .array_length_mismatch => "Array length mismatch",
             .loan_length_changed => "Lent fixed array changed length",
+            .stale_narrowing => "Narrowed value changed",
         };
     }
 
@@ -315,7 +319,7 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
     writeStderr(kind.headline());
     if (site) |at| writeStderr(std.fmt.bufPrint(&buffer, " at {s}:{d}:{d}", .{ std.mem.span(at.file), at.line, at.column }) catch unreachable);
     switch (kind) {
-        .panic, .assert_fail => if (text.len != 0) {
+        .panic, .assert_fail, .stale_narrowing => if (text.len != 0) {
             writeStderr(": ");
             writeStderr(text);
         },

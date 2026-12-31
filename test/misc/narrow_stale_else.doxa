@@ -1,0 +1,15 @@
+# The `else` of an `as` narrows to the members left, which may be several.
+function flip(^x :: int | string | float) {
+    x is 7
+}
+
+entry function main() {
+    var u :: int | string | float is 2.5
+    u as int then {
+        @print("int\n")
+    } else {
+        flip(^u)
+        const rest :: string | float is u
+        @print("{rest}\n")
+    }
+}

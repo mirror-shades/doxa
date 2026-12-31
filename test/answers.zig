@@ -504,6 +504,17 @@ pub const expected_each_borrow_method_results = [_]print_result{
     .{ .value = "5 5 21" },
 };
 
+pub const expected_narrow_kept_results = [_]print_result{
+    .{ .value = "kept 7" },
+    .{ .value = "stored 7" },
+    .{ .value = "before 7" },
+    .{ .value = "again flipped" },
+    .{ .value = "global 11" },
+    .{ .value = "field 9" },
+    .{ .value = "named 5" },
+    .{ .value = "after 5" },
+};
+
 pub const expected_method_alias_params_results = [_]print_result{
     .{ .value = "true 10 1" },
     .{ .value = "true 30 3" },

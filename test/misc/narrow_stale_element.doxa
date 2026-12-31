@@ -1,0 +1,18 @@
+# The element of `each ... in ^path`, changed by a callee it is lent to.
+struct Holder { public value :: int | string, }
+
+function flip(^h :: Holder) {
+    h.value is "hello {1}"
+}
+
+entry function main() {
+    var items is [$Holder { value is 1 }, $Holder { value is "two" }]
+    each n in ^items {
+        n.value as int then {
+            flip(^n)
+            @print("{n.value}\n")
+        } else {
+            @print("string\n")
+        }
+    }
+}

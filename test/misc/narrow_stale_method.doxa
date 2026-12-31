@@ -1,0 +1,18 @@
+# A narrowed field, by a method that writes its receiver.
+struct Holder {
+    public value :: int | string,
+
+    public method flip() {
+        this.value is "hello {1}"
+    }
+}
+
+entry function main() {
+    var h is $Holder { value is 5 }
+    h.value as int then {
+        h.flip()
+        h.value += 1
+    } else {
+        @print("string\n")
+    }
+}

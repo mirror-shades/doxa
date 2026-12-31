@@ -1,0 +1,18 @@
+# A callee changes the member of a local an arm has narrowed: the next read
+# meets a check, never the old member's bits.
+# Changes which member its argument holds.
+function flip(^x :: int | string) {
+    x is "hello {1}"
+}
+
+entry function main() {
+    var u :: int | string is 5
+    match u {
+        int then {
+            @print("{u}\n")
+            flip(^u)
+            @print("{u}\n")
+        },
+        string then @print("string\n"),
+    }
+}

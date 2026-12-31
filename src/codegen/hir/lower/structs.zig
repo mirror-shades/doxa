@@ -13,6 +13,7 @@ const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const conversions = @import("conversions.zig");
 const overwrite = @import("overwrite.zig");
+const patterns = @import("patterns.zig");
 
 /// `info`: the field's type as written.
 pub const FieldSlot = struct { struct_id: ir.StructId, index: u32, ty: HIRType, info: *const ast.TypeInfo };
@@ -70,7 +71,7 @@ pub fn fieldAccess(l: *Lowering, e: *ast.Expr, fa: ast.FieldAccess) Error!?Value
     const field = try fieldSlot(l, fa.object, fa.field);
     const object = try objectOf(l, fa.object, field.struct_id) orelse return null;
     const v = try l.define(.{ .field_get = .{ .object = object, .index = field.index } }, field.ty);
-    return try l.convert(v, field.ty, try l.g.typeOf(e));
+    return try patterns.readNarrowed(l, v, field.ty, try l.g.typeOf(e), try l.g.typeInfoOf(e));
 }
 
 /// `o.f is v`: an in-place field store, which the runtime re-homes into the

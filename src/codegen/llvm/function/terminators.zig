@@ -36,6 +36,7 @@ pub fn terminator(self: *FunctionEmitter, term: *const ir.Terminator) Error!void
             try self.line("unreachable", .{});
         },
         .assert_fail => |a| try self.fault(.assert_fail, if (a.message) |m| try self.stringParts(self.name(m)) else null, "0", "0"),
+        .stale_narrowing => |m| try self.fault(.stale_narrowing, try self.stringParts(self.name(m)), "0", "0"),
     }
 }
 
