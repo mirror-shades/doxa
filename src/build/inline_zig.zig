@@ -24,6 +24,7 @@ pub fn compile(build: *Build, graph: *const module_graph.ModuleGraph) ![]const [
         if (std.mem.startsWith(u8, record.stable_module_key, "std//")) {
             library.appendAssumeCapacity(try Shim.prepare(build, graph, shared, record));
         } else {
+            build.has_project_zig = true;
             var shim = try Shim.prepare(build, graph, project, record);
             defer shim.deinit(build.allocator);
             const path = try shim.objectPath(arena, build.obj_ext);

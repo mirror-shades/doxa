@@ -112,17 +112,6 @@ pub export fn doxa_exit(code: i64) callconv(.c) noreturn {
     std.process.exit(@intCast(code));
 }
 
-/// Under memcheck: fault at `site` when the program reads `ptr` and it lies
-/// in memory an arena reclaimed.
-fn memcheckRead(ptr: ?*const anyopaque, site: *const DoxaFaultSite) callconv(.c) void {
-    const p = ptr orelse return;
-    if (scope_arena.isReclaimed(p)) fault.doxa_fault(site, null, 0, 0, 0);
-}
-
-comptime {
-    if (instrument.memcheck) @export(&memcheckRead, .{ .name = "doxa_memcheck" });
-}
-
 // Every implementation file is a direct sibling because `src/build/runtime.zig`
 // stages the directory non-recursively, and Zig analyzes a file's exported
 // functions only when the file is reached.

@@ -89,6 +89,8 @@ pub const FunctionEmitter = struct {
     /// instruction is still to be written, and each location made so far.
     scope: ?u32 = null,
     head: ?u32 = null,
+    /// Under memcheck: the site this block last named (`instrument.nameSite`).
+    running: []const u8 = "",
     locations: std.AutoHashMapUnmanaged(Location, u32) = .empty,
 
     const Location = struct { line: u32, column: u32, key_stmt: ?u32 };
@@ -140,11 +142,13 @@ pub const FunctionEmitter = struct {
             self.label = try std.fmt.allocPrint(self.e.alloc, "b{d}", .{b});
             self.w = &self.bodies[b].writer;
             self.checked.clearRetainingCapacity();
+            self.running = "";
             for (block.insts) |*inst| {
                 if (ir.mayShrinkArray(&inst.op)) self.checked.clearRetainingCapacity();
                 self.setSpan(inst.span);
                 try instrument.countLine(self, inst.span);
                 try instrument.traceSite(self, inst);
+                try instrument.nameSite(self, inst);
                 try instrument.checkReads(self, inst);
                 try instructions.lower(self, inst);
             }

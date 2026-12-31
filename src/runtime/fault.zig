@@ -6,6 +6,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const instrument = @import("instrument.zig");
 const exit_hooks = @import("exit_hooks.zig");
+const memcheck = @import("memcheck.zig");
 const win32 = @import("win32.zig");
 
 /// Write a slice to a raw WASI file descriptor. `std.Io.Threaded`'s syscall
@@ -74,9 +75,13 @@ pub const FaultKind = enum(u32) {
     parse_int,
     parse_float,
     parse_byte,
-    /// `--instrument=memcheck`: a read of memory its arena reclaimed. The
-    /// verifier rules this out, so it is a compiler or runtime bug.
+    /// `--instrument=memcheck`: the program or the runtime used memory its
+    /// arena reclaimed. The verifier rules this out, so it is a compiler or
+    /// runtime bug.
     use_after_reclaim,
+    /// `--instrument=memcheck`: a Zig function did, which it can by keeping a
+    /// slice it was only lent.
+    zig_use_after_reclaim,
     /// An arena or map could not get memory from the system. Raised by the
     /// runtime, which has no site for it: under `-g` the backtrace names the
     /// program's frames.
@@ -94,7 +99,7 @@ pub const FaultKind = enum(u32) {
     /// length: its storage cannot follow, so nothing is written back.
     loan_length_changed,
 
-    fn headline(self: FaultKind) []const u8 {
+    pub fn headline(self: FaultKind) []const u8 {
         return switch (self) {
             .panic => "Panic",
             .assert_fail => "Assertion failed",
@@ -107,7 +112,8 @@ pub const FaultKind = enum(u32) {
             .parse_int => "Not a valid int",
             .parse_float => "Not a valid float",
             .parse_byte => "Not a valid byte",
-            .use_after_reclaim => "Read of memory its arena reclaimed",
+            .use_after_reclaim => "Use of memory its arena reclaimed",
+            .zig_use_after_reclaim => "Zig code used memory its arena reclaimed",
             .out_of_memory => "Out of memory",
             .stack_overflow => "Stack overflow",
             .string_rewritten => "String bytes written twice",
@@ -326,9 +332,10 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
         },
         .index_out_of_bounds => writeStderr(std.fmt.bufPrint(&buffer, ": index {d}, length {d}", .{ aux0, aux1 }) catch unreachable),
         .array_length_mismatch, .loan_length_changed => writeStderr(std.fmt.bufPrint(&buffer, ": expected {d}, got {d}", .{ aux0, aux1 }) catch unreachable),
-        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten => {},
+        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .zig_use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten => {},
     }
     writeStderr("\n");
+    memcheck.explain(kind, site);
     if (backtrace_enabled) writeBacktrace(trace);
     instrument.flush();
     std.process.exit(kind.exitCode());
@@ -349,7 +356,7 @@ pub export fn doxa_out_of_memory() callconv(.c) noreturn {
 
 /// Under memcheck, an append found its spare room already written.
 pub fn stringRewritten() noreturn {
-    report(.string_rewritten, null, "", 0, 0, .{ .unwind_from = @returnAddress() });
+    report(.string_rewritten, memcheck.site(), "", 0, 0, .{ .unwind_from = @returnAddress() });
 }
 
 /// Report the fault at `site` and terminate (`fault.report`).
@@ -421,6 +428,7 @@ pub const owns_traps = switch (builtin.os.tag) {
 /// thread breaks this: each thread would then need its guarantee and its stack
 /// recorded as it starts.
 pub fn installHandlers() void {
+    if (instrument.memcheck) main_thread = std.Thread.getCurrentId();
     switch (builtin.os.tag) {
         .windows => {
             var reserve: u32 = windows_handler_stack;
@@ -461,6 +469,7 @@ fn handleWindowsCrash(info: *std.os.windows.EXCEPTION_POINTERS) callconv(.winapi
     if (windowsTrapName(record.ExceptionCode)) |name| {
         const address: ?usize = if (record.ExceptionCode == std.os.windows.EXCEPTION_ACCESS_VIOLATION) record.ExceptionInformation[1] else null;
         const context = std.debug.cpu_context.fromWindowsContext(info.ContextRecord);
+        if (address) |at| reportReclaimed(at, &context);
         reportCrash(name, address, &context);
     }
     return std.os.windows.EXCEPTION_CONTINUE_SEARCH;
@@ -481,6 +490,7 @@ fn handlePosixTrap(sig: std.posix.SIG, info: *const std.posix.siginfo_t, raw_con
             }
             reportStackOverflow(captureTrap(context));
         };
+        reportReclaimed(address, context);
     }
     const name = switch (sig) {
         .SEGV, .BUS => "Invalid memory access",
@@ -542,6 +552,16 @@ fn captureTrap(context: ?std.debug.CpuContextPtr) std.debug.StackTrace {
 /// Set once a crash is being reported: a trap inside the report leaves the
 /// rest to the system.
 var crashing = std.atomic.Value(bool).init(false);
+
+/// Under memcheck, a trap at `address` may be a use of reclaimed memory, whose
+/// pages trap for this. It is then a fault like any other, and ends the program
+/// here.
+fn reportReclaimed(address: usize, context: ?std.debug.CpuContextPtr) void {
+    if (!instrument.memcheck) return;
+    const found = memcheck.trapped(address, std.Thread.getCurrentId() == main_thread) orelse return;
+    if (crashing.swap(true, .acq_rel)) return;
+    report(found.kind, found.site, "", 0, 0, .{ .captured = captureTrap(context) });
+}
 
 /// A crash's line, `<name>` and `at address 0x…` where the trap names one,
 /// then the Doxa frames that led to it, after the exit hooks. The caller
@@ -625,6 +645,10 @@ const pthread = struct {
     extern "c" fn pthread_get_stackaddr_np(thread: std.c.pthread_t) usize;
     extern "c" fn pthread_get_stacksize_np(thread: std.c.pthread_t) usize;
 };
+
+/// The thread that runs the program, recorded by `installHandlers` under
+/// memcheck.
+var main_thread: std.Thread.Id = undefined;
 
 /// The main thread's stack, recorded by `installHandlers`.
 var main_stack: ?StackRange = null;

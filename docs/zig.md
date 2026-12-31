@@ -243,7 +243,8 @@ that meets a 64-bit length slot is widened or narrowed with `@intCast` /
   a Doxa arena pointer across calls: values crossing in are borrowed for the
   call, copied with an owned allocation if they must outlive it, and every owned
   buffer is released explicitly, since arena scopes do not cover Zig-owned
-  memory.
+  memory. `--instrument=memcheck` finds a module that breaks this
+  ([Checking memory](memory.md#checking-memory)).
 - Doxa's arenas belong to the thread that runs the program, and their
   allocations take no lock. A thread a module starts may use Zig's own
   allocators, but must not call the runtime's exported functions that allocate
