@@ -379,7 +379,10 @@ input.
 `std.json` parses a document into a handle-based tree and writes one back out.
 A `Node` is a small generation-checked handle into a single document slot, so
 retaining one past the next `parse` is safe: it reads as `Kind.Invalid` rather
-than a dangling value.
+than a dangling value. Its other methods then give `nothing`, as for a field that
+is not there, so take what you need from a document before parsing another, or
+calling a function that does. There is one document being written, too: a
+function called between `beginObject()` and `finish()` must not write its own.
 
 ```doxa
 module std from @std()
