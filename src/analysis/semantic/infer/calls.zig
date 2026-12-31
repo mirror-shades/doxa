@@ -272,6 +272,7 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
     // globals its callee writes.
     try effects.call(self, func_type);
     try changes.call(self, func_type, expr);
+    try self.startup.call(func_type, expr.base.location());
     const expected_arg_count: usize = func_type.params.len;
     var provided_arg_count: usize = 0;
     var has_placeholders: bool = false;

@@ -686,10 +686,45 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "a global used before the statement that sets it",
+        .path = "./test/misc/startup/early.doxa",
+        .mode = .reject,
+        .expect_error = "E3007",
+        .expect_errors = 8,
+        .expect_stderr = "early.doxa:12:10: this call leads to early.doxa:30, which uses the global 'table' before it is set: declare it above this, or give it a constant value",
+    },
+    .{
+        .name = "a global of a constant value is set before any code runs",
+        .path = "./test/misc/startup/constants.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "first 6 abc! [1, 2, 3, 4] [43] 0 -42 .Green string 9, count 6, numbers [1, 2, 3, 4], empty [43], text abc!" },
+            .{ .value = "big 77 grid 8 point -42 [\"a\", \"b\", \"c\"]" },
+            .{ .value = "zero 9 [\"z\"]" },
+        },
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "a file is set up after the files its globals need",
+        .path = "./test/misc/startup/modules.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "total 31 base [10, 20]" },
+            .{ .value = "main" },
+        },
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "two files whose globals need each other",
+        .path = "./test/misc/startup/cycle.doxa",
+        .mode = .reject,
+        .expect_error = "E3007",
+        .expect_errors = 1,
+        .expect_stderr = "which uses the global 'names' before it is set: these files' globals need each other, so neither file can be set up first",
+    },
+    .{
         .name = "a struct is written over the one it replaces, which nothing else shows",
         .path = "./test/misc/overwrite_heap_struct.doxa",
         .expected_print = &[_]print_result{
-            .{ .value = "early 3 g1/1/1" },
+            .{ .value = "early 3 early5/5/5" },
             .{ .value = "held global g1/1/1 1" },
             .{ .value = "held row a1/1/1 1" },
             .{ .value = "held pure a1/1/1 2" },

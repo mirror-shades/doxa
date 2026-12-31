@@ -1,0 +1,5 @@
+module b from "./b_second.doxa"
+
+public var total is b.sum() + 1
+public const SCALE is 10
+public function scaled(n :: int) returns int { return n * SCALE }

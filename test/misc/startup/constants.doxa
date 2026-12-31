@@ -1,0 +1,35 @@
+# A global whose value is constant is set before any code runs, so a function an
+# earlier statement calls finds it set, and what it stores there is kept.
+enum Color { Red, Green }
+struct Point { public x :: int, public tags :: string[], }
+
+const LIMIT is 6 * 7
+var first is look()
+const COPY is LIMIT + 1
+var count is 5
+var text is "abc"
+var numbers is [1, 2, 3]
+var empty :: int[] is []
+var grid :: int[1000][3]
+var big :: int[4000000]
+var zero :: Point
+var point is $Point { x is -LIMIT, tags is ["a", "b"] }
+var color is Color.Green
+var either :: int | string is "s"
+@print("first {first}, count {count}, numbers {numbers}, empty {empty}, text {text}\n")
+@print("big {big[2097152]} grid {grid[999][2]} point {point.x} {point.tags}\n")
+
+function look() returns string {
+    count += 1
+    text += "!"
+    @push(numbers, 4)
+    @push(empty, COPY)
+    big[2097152] is 77
+    grid[999][2] is 8
+    @push(point.tags, "c")
+    zero is $Point { x is 9, tags is ["z"] }
+    const kind is either as string then "string" else "int"
+    return "{count} {text} {numbers} {empty} {big[0]} {point.x} {color} {kind} {zero.x}"
+}
+
+entry function main() { @print("zero {zero.x} {zero.tags}\n") }

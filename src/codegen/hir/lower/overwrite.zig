@@ -95,14 +95,3 @@ pub fn write(l: *Lowering, object: ValueId, ty: HIRType, parts: []const Part) Er
         },
     };
 }
-
-/// A new struct `ty` of `parts` in `into`.
-pub fn make(l: *Lowering, into: ValueId, ty: HIRType, parts: []const Part) Error!ValueId {
-    const fields = l.g.semantic.struct_table.fields(ty.Struct).?;
-    const values = try l.g.alloc.alloc(ValueId, parts.len);
-    for (fields, parts, values) |field, part, *v| v.* = switch (part) {
-        .value => |value| try l.rehome(into, value, field.hir_type),
-        .fields => |nested| try make(l, into, field.hir_type, nested),
-    };
-    return l.define(.{ .struct_new = .{ .arena = into, .fields = values } }, ty);
-}

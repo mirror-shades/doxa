@@ -37,7 +37,7 @@ pub fn assignment(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     };
     if (slot_type == .Struct) if (try l.homeOf(target)) |home| {
         const parts = try overwrite.partsOf(l, assign.value.?, slot_type, home) orelse return null;
-        try l.overwriteVariable(target, assign.name.lexeme, slot_type, parts);
+        try overwrite.write(l, try l.readStorage(target, assign.name.lexeme), slot_type, parts);
         return try lower_expr.result(l, e, try l.readStorage(target, assign.name.lexeme), slot_type);
     };
     // A string stored into a variable is built in the variable's arena.

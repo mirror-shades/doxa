@@ -77,6 +77,7 @@ other files as functions that take it as their first argument.
 | `patterns.zig`, `exhaustiveness.zig` | Match patterns, and whether the arms cover the subject |
 | `effects.zig`, `borrows.zig`, `elements.zig` | What a body writes, borrows, and may bind without copying |
 | `changes.zig` | Which places a body changes through the bodies it calls, and the loans that breaks |
+| `startup.zig` | The order globals are set in, and uses of one before it is |
 | `type_ops.zig` | Copying types, array sizes, annotations |
 | `zig_interop.zig` | Functions declared in Zig |
 

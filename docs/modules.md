@@ -73,6 +73,15 @@ A type, function, or global from another file is named only through an import
 or a namespace. There is no implicit global table: two files may each declare a
 `Node`, and each sees its own unless it imports the other's.
 
+### Setting up globals
+
+Importing a file runs none of its code but its globals' declarations. All of
+these run before the entry file's top-level code, and a file's run after those of
+the files they need: `var total is b.sum()` waits for the globals of `b` that
+`sum` uses, through any number of calls. Files may import each other, but if
+their globals need each other neither can be set up first, and that is an error
+(E3007). A [constant global](syntax.md#top-level-code) is always set already.
+
 ### Re-exports
 
 `public module m from S` and `public import n from S` expose the binding to the

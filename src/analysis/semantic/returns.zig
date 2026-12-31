@@ -23,6 +23,10 @@ const program = @import("program.zig");
 const patterns = @import("patterns.zig");
 
 pub fn validateFunctionBodyWithStruct(self: *SemanticAnalyzer, func: anytype, func_span: ast.SourceSpan, expected_return_type: ast.TypeInfo, enclosing: ?Enclosing) !void {
+    // A call runs its defaults too, so they are the body's.
+    const outer_code = self.startup.enter(if (program.registeredSignature(self, func.name.lexeme, enclosing)) |signature| .{ .body = signature } else null);
+    defer self.startup.current = outer_code;
+
     // Create function scope with parameters
     const func_scope = try self.memory.scope_manager.createScope(self.current_scope, self.memory);
 

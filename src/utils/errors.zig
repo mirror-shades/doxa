@@ -401,6 +401,7 @@ pub const ErrorCode = struct {
     // 3xxx - Memory & Ownership
     pub const INVALID_BORROW_SOURCE = "E3005";
     pub const BORROW_CONFLICT = "E3006";
+    pub const GLOBAL_USED_BEFORE_SET = "E3007";
 
     // 5xxx - Functions & Calls
     pub const INVALID_FUNCTION_CALL = "E5002";

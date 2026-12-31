@@ -24,7 +24,11 @@ const returns = @import("returns.zig");
 
 pub fn validateStatements(self: *SemanticAnalyzer, statements: []ast.Stmt) ErrorList!void {
     var prev_was_terminator = false;
+    const at_top_level = self.current_scope == self.moduleScope(self.current_module);
+    const outer_code = self.startup.current;
+    defer self.startup.current = outer_code;
     for (statements, 0..) |stmt, i| {
+        if (at_top_level) _ = self.startup.enterStatement(&stmt);
         if (prev_was_terminator) {
             self.reporter.reportWarning(
                 stmt.base.location(),

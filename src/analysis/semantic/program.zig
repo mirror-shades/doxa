@@ -17,6 +17,7 @@ const ModuleRecord = graph_mod.ModuleRecord;
 const ModuleId = graph_mod.ModuleId;
 const effects = @import("effects.zig");
 const changes = @import("changes.zig");
+const startup = @import("startup.zig");
 const borrows = @import("borrows.zig");
 const types = @import("../../types/types.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
@@ -62,6 +63,8 @@ pub fn analyzeProgram(self: *SemanticAnalyzer) ErrorList!void {
     try settleGuardedReceivers(self);
     try self.changes.settle();
     try changes.report(self);
+    if (self.fatal_error) return error.SemanticError;
+    try startup.settle(self);
     if (self.fatal_error) return error.SemanticError;
 
     try reportUnused(self, entry_scope);

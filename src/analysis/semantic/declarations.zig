@@ -182,7 +182,10 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
         }
     }
 
+    const outer_code = self.startup.current;
+    defer self.startup.current = outer_code;
     for (statements, 0..) |*stmt, i| {
+        if (at_file_scope) _ = self.startup.enterStatement(stmt);
         switch (stmt.data) {
             .VarDecl => |decl| {
                 // A module namespace is not a value and cannot be bound to a variable.
@@ -285,7 +288,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                     continue;
                 }
                 if (at_file_scope) {
-                    try self.recordGlobalSite(.{
+                    try self.recordGlobalDeclaration(.{
                         .symbol = .{
                             .module = self.current_module,
                             .name = decl.name.lexeme,

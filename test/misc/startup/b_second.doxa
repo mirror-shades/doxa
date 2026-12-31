@@ -1,0 +1,5 @@
+module a from "./a_first.doxa"
+
+public var base is values()
+public function sum() returns int { return base[0] + base[1] }
+function values() returns int[] { return [a.scaled(1), a.scaled(2)] }

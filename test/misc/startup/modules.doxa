@@ -1,0 +1,8 @@
+# An imported file is set up after the files its initializers reach, whatever
+# the files are called and though both import each other.
+import total from "./a_first.doxa"
+import base from "./b_second.doxa"
+
+@print("total {total} base {base}\n")
+
+entry function main() { @print("main\n") }
