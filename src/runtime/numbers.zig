@@ -117,17 +117,36 @@ pub export fn doxa_int_to_string(scope: *Scope, value: i64, out_ptr: *?[*]u8, ou
     out_len.* = ds.len;
 }
 
-/// The longest text `formatFloat` produces: a sign, "0.", the 323 zeros
-/// before the smallest subnormal's first digit, and 17 significant digits.
-/// The longest integral value (309 digits and ".0") fits well beneath it.
-pub const max_float_text_len = 1 + 2 + 323 + 17;
+/// What Zig's float formatter asks for to write any double in full, which is
+/// for a subnormal. The longest integral value (a sign, 309 digits and ".0")
+/// fits well beneath it.
+pub const max_float_text_len = std.fmt.float.bufferSize(.decimal, f64);
+
+/// The longest int's text: a sign and 19 digits.
+pub const max_int_text_len = 1 + 19;
 
 /// Room for any scalar's text: a float's is the longest.
 pub const Scratch = [max_float_text_len]u8;
 
-/// An int's text.
+/// An int's text. It is written from the last digit back, and ends
+/// `max_int_text_len` bytes into `buf`.
 pub fn intText(buf: *Scratch, value: i64) []const u8 {
-    return std.fmt.bufPrint(buf, "{d}", .{value}) catch unreachable;
+    var rest = @abs(value);
+    var at: usize = max_int_text_len;
+    while (rest >= 10) : (rest /= 100) {
+        at -= 2;
+        buf[at..][0..2].* = std.fmt.digits2(@intCast(rest % 100));
+    }
+    // An odd digit is left over, or the int is 0.
+    if (rest > 0 or at == max_int_text_len) {
+        at -= 1;
+        buf[at] = '0' + @as(u8, @intCast(rest));
+    }
+    if (value < 0) {
+        at -= 1;
+        buf[at] = '-';
+    }
+    return buf[at..max_int_text_len];
 }
 
 /// A byte's text, `0x` and two hex digits.
@@ -138,12 +157,46 @@ pub fn byteText(buf: *Scratch, value: u8) []const u8 {
 /// A float's text: the shortest positional decimal that reads back as the same
 /// value, with ".0" on an integral one so a float never reads as an int.
 pub fn formatFloat(buf: *Scratch, value: f64) []const u8 {
+    const text = std.fmt.float.render(buf, value, .{ .mode = .decimal }) catch unreachable;
     const integral = value - std.math.floor(value) == 0;
-    const rendered = if (integral)
-        std.fmt.bufPrint(buf, "{d}.0", .{value})
-    else
-        std.fmt.bufPrint(buf, "{d}", .{value});
-    return rendered catch unreachable;
+    if (!integral) return text;
+    buf[text.len..][0..2].* = ".0".*;
+    return buf[0 .. text.len + 2];
+}
+
+test "an int's text" {
+    var buf: Scratch = undefined;
+    var expected: [32]u8 = undefined;
+    var power: i64 = 1;
+    for (0..19) |i| {
+        for ([_]i64{ power - 1, power, power + 1, power *| 9 }) |value| {
+            for ([_]i64{ value, -value }) |signed| {
+                const want = try std.fmt.bufPrint(&expected, "{d}", .{signed});
+                try std.testing.expectEqualStrings(want, intText(&buf, signed));
+            }
+        }
+        if (i < 18) power *= 10;
+    }
+    try std.testing.expectEqualStrings("9223372036854775807", intText(&buf, std.math.maxInt(i64)));
+    try std.testing.expectEqualStrings("-9223372036854775808", intText(&buf, std.math.minInt(i64)));
+}
+
+test "a float's text at the limits" {
+    var buf: Scratch = undefined;
+    const max = formatFloat(&buf, -std.math.floatMax(f64));
+    try std.testing.expectEqual(1 + 309 + 2, max.len);
+    try std.testing.expect(std.mem.endsWith(u8, max, "0.0"));
+    // 17 digits, as far below the point as they go.
+    const small = formatFloat(&buf, -2.2250738585072014e-308);
+    try std.testing.expectEqual(1 + 2 + 324, small.len);
+    try std.testing.expectEqual(-2.2250738585072014e-308, try std.fmt.parseFloat(f64, small));
+    const least = formatFloat(&buf, -std.math.floatTrueMin(f64));
+    try std.testing.expectEqual(-std.math.floatTrueMin(f64), try std.fmt.parseFloat(f64, least));
+    try std.testing.expectEqualStrings("-0.0", formatFloat(&buf, -0.0));
+    try std.testing.expectEqualStrings("0.25", formatFloat(&buf, 0.25));
+    try std.testing.expectEqualStrings("inf", formatFloat(&buf, std.math.inf(f64)));
+    try std.testing.expectEqualStrings("-inf", formatFloat(&buf, -std.math.inf(f64)));
+    try std.testing.expectEqualStrings("nan", formatFloat(&buf, std.math.nan(f64)));
 }
 
 pub export fn doxa_float_to_string(scope: *Scope, value: f64, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {

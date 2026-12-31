@@ -2118,6 +2118,19 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "a concatenation formats its numbers once",
+        .path = "./test/misc/concat_number_text.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "-9223372036854775808 9223372036854775807 0 -7 10 -100" },
+            .{ .value = "0.25 -1.5 3.0 0.0 1000000000000000000000.0" },
+            .{ .value = "17 1213" },
+            .{ .value = "303 001|-9223372036854775808" },
+            .{ .value = "1111111111 1.5 11111111 0.1" },
+            .{ .value = "2222222222 3.0 22222222 0.2" },
+            .{ .value = "a1<a>0.5;2<a1<a>0.5;>1.0;3<a1<a>0.5;2<a1<a>0.5;>1.0;>1.5;" },
+        },
+    },
+    .{
         .name = "json writer text",
         .path = "./test/misc/json_writer_text.doxa",
         .expected_print = &[_]print_result{

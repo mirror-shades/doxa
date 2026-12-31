@@ -1,0 +1,32 @@
+# A concatenation formats its numbers once, into a buffer of its own. One with
+# too many parts or too much text for it formats them twice, to the same text.
+
+const least is 0 - 9223372036854775807 - 1
+const most is 9223372036854775807
+const huge is 1.0e300
+const tiny is 1.0e-300
+
+function sizes(a :: float, b :: float) returns int {
+    const line is "{a} {b} {a} {b}"
+    return @length(line)
+}
+
+@print("{least} {most} {0} {-7} {10} {-100}\n")
+@print("{0.25} {-1.5} {3.0} {0.0} {1.0e21}\n")
+
+# Three of these fit in the buffer, four do not.
+@print("{sizes(1.5, 2.25)} {sizes(huge, tiny)}\n")
+const text is "{huge}|{tiny}|{huge}|{tiny}|{least}"
+@print("{@find(text, "|")} {@slice(text, @length(text) - 24, 24)}\n")
+
+# More parts than the buffer has places for.
+each n in 1 to 2 {
+    @print("{n}{n}{n}{n}{n}{n}{n}{n}{n}{n} {n * 1.5} {n}{n}{n}{n}{n}{n}{n}{n} {n * 0.1}\n")
+}
+
+# A part may be the string that is appended to.
+var log is "a"
+each n in 1 to 3 {
+    log += "{n}<{log}>{n * 0.5};"
+}
+@print("{log}\n")
