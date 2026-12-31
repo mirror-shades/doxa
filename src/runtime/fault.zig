@@ -411,7 +411,10 @@ pub const owns_traps = switch (builtin.os.tag) {
 /// that runs it.
 ///
 /// Windows: a first-in-line vectored handler reports `EXCEPTION_STACK_OVERFLOW`
-/// as the `stack_overflow` fault, and the unhandled-exception filter reports
+/// as the `stack_overflow` fault, and under memcheck a use of reclaimed memory.
+/// That one cannot wait for the filter: Windows unwinds the stack to reach it,
+/// and Zig's `memcpy`, where many such uses are, has no unwind information, so
+/// the process would end with nothing said. The unhandled-exception filter reports
 /// every other trap no handler took as a crash. The filter, not a vectored
 /// handler, so an exception some code handles itself is never reported.
 ///
@@ -433,7 +436,7 @@ pub fn installHandlers() void {
         .windows => {
             var reserve: u32 = windows_handler_stack;
             _ = win32.SetThreadStackGuarantee(&reserve);
-            _ = std.os.windows.ntdll.RtlAddVectoredExceptionHandler(1, handleWindowsOverflow);
+            _ = std.os.windows.ntdll.RtlAddVectoredExceptionHandler(1, handleWindowsFirst);
             _ = win32.SetUnhandledExceptionFilter(handleWindowsCrash);
         },
         .linux, .macos => {
@@ -469,7 +472,6 @@ fn handleWindowsCrash(info: *std.os.windows.EXCEPTION_POINTERS) callconv(.winapi
     if (windowsTrapName(record.ExceptionCode)) |name| {
         const address: ?usize = if (record.ExceptionCode == std.os.windows.EXCEPTION_ACCESS_VIOLATION) record.ExceptionInformation[1] else null;
         const context = std.debug.cpu_context.fromWindowsContext(info.ContextRecord);
-        if (address) |at| reportReclaimed(at, &context);
         reportCrash(name, address, &context);
     }
     return std.os.windows.EXCEPTION_CONTINUE_SEARCH;
@@ -577,9 +579,11 @@ fn reportCrash(name: []const u8, address: ?usize, context: ?std.debug.CpuContext
     instrument.flush();
 }
 
-fn handleWindowsOverflow(info: *std.os.windows.EXCEPTION_POINTERS) callconv(.winapi) c_long {
-    if (info.ExceptionRecord.ExceptionCode != std.os.windows.EXCEPTION_STACK_OVERFLOW) return std.os.windows.EXCEPTION_CONTINUE_SEARCH;
+fn handleWindowsFirst(info: *std.os.windows.EXCEPTION_POINTERS) callconv(.winapi) c_long {
+    const record = info.ExceptionRecord;
     const context = std.debug.cpu_context.fromWindowsContext(info.ContextRecord);
+    if (record.ExceptionCode == std.os.windows.EXCEPTION_ACCESS_VIOLATION) reportReclaimed(record.ExceptionInformation[1], &context);
+    if (record.ExceptionCode != std.os.windows.EXCEPTION_STACK_OVERFLOW) return std.os.windows.EXCEPTION_CONTINUE_SEARCH;
     const trace = captureTrap(&context);
     const reporter = std.Thread.spawn(.{ .stack_size = report_thread_stack }, reportStackOverflow, .{trace}) catch {
         // No thread, so no stack to read debug information on: the fault's
