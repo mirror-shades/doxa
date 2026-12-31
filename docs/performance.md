@@ -109,8 +109,8 @@ What the measurements since then show:
   runs. Each figure compares the means of two ten-run suites. Work since then
   removes some of the checks, and its effect on those five is not measured yet.
 - **String searches** on Linux x64 (Skylake), as medians of 71 interleaved
-  samples: `strscan` took 0.897 ms to C's 0.949 ms, and `strsplit` 3.633 ms to
-  C's 6.430 ms.
+  samples: `strscan` took 0.897 ms to C's 0.949 ms, and `strsplit` 3.633 ms. (C's
+  `strsplit` did more work then, so its time is not given.)
 - **Counting over a shrinking string**, `strpop`, on the same machine: a median
   of 72.26 µs over 41 samples, to C's 72.00 µs. It took 1,797.96 µs before its
   loop was compiled twice.
@@ -126,8 +126,14 @@ doxa run test/benchmark/suite.doxa -- --runs 10 --write
 
 Each workload has a C twin, and both print the same output. Doxa's side is
 compiled with `--opt=2` and C's with `zig cc -O2 -mcpu=native
--ffp-contract=off`. Both target the host CPU, and both use LLVM's generic tuning;
-a difference in either once skewed every ratio here.
+-ffp-contract=off -fomit-frame-pointer`, using the Zig bundled with Doxa. Both
+target the host CPU, and both use LLVM's generic tuning; a difference in either
+once skewed every ratio here.
+
+The C twins of `strsplit` and `strfmt` changed on 2026-12-31, so their earlier
+rows in `stats.csv` do not compare with later ones. `strsplit` in C used to
+allocate and copy every part, where Doxa keeps views of the text. `strfmt` in C
+used to format each line twice, and the float as an integer.
 
 `--write` appends the run to `test/benchmark/stats.csv`; without it the suite only
 prints. Each row names its commit (`-dirty` when tracked files differ), host and

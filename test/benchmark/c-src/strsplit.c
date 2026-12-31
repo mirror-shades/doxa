@@ -24,11 +24,12 @@ static long long monotonic_ns(void) {
 }
 
 typedef struct {
-    char *bytes;
+    const char *bytes;
     size_t len;
 } Part;
 
-/* Each part is its own allocation, as on the Doxa side. */
+/* Each part is a view into `text`, as `@slice` is on the Doxa side: only the
+   array of parts is allocated. */
 static Part *split(const char *text, size_t len, size_t *count) {
     size_t cap = 16;
     size_t n = 0;
@@ -40,10 +41,8 @@ static Part *split(const char *text, size_t len, size_t *count) {
                 cap *= 2;
                 parts = realloc(parts, cap * sizeof(Part));
             }
-            size_t part_len = i - start;
-            parts[n].bytes = malloc(part_len == 0 ? 1 : part_len);
-            memcpy(parts[n].bytes, text + start, part_len);
-            parts[n].len = part_len;
+            parts[n].bytes = text + start;
+            parts[n].len = i - start;
             n++;
             start = i + 1;
         }
@@ -101,7 +100,6 @@ int main(void) {
         char *back = join(parts, part_count, &back_len);
         checksum += (long long)part_count + (long long)back_len;
         if (back_len == text_len && memcmp(back, text, text_len) == 0) checksum += 1;
-        for (size_t i = 0; i < part_count; i++) free(parts[i].bytes);
         free(parts);
         free(back);
     }

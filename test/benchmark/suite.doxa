@@ -96,21 +96,38 @@ function doxaCompile(src :: string, out :: string) returns string {
     return "{doxaBinary()} compile {src} -o {out} --opt={opt_level}"
 }
 
-# Compile C with `zig cc` — the exact toolchain Doxa uses internally for
-# .ll -> .o (see src/build/program.zig). Both sides are given the host CPU explicitly
+# The Zig that `doxaBinary` compiles with, `<prefix>/lib/zig/zig` beside its
+# `<prefix>/bin/doxa` (see src/install.zig). A `zig` found on PATH may be another
+# version, with another LLVM.
+function bundledZig() returns string {
+    const binary is doxaBinary()
+    var end is @length(binary)
+    var levels is 0
+    while end > 0 and levels < 2 {
+        end -= 1
+        if binary[end] == "/" or binary[end] == "\\" then levels += 1
+    }
+    const prefix is if levels == 2 then @slice(binary, 0, end) else "."
+    return "{prefix}/lib/zig/zig"
+}
+
+# Compile C with the `zig cc` Doxa itself uses for .ll -> .o (see
+# src/build/program.zig). Both sides are given the host CPU explicitly
 # (`-mcpu=native`): Doxa's native path passes an explicit `-target`, which
 # makes `zig cc` stop auto-detecting the host CPU, so the compiler adds
 # `-mcpu=native` for native builds itself. Naming it on the C side too keeps
 # the target-feature set identical (no SSE2-vs-AVX2 confound).
 # -ffp-contract=off is passed to both so neither forms FMAs the other
 # cannot, keeping floating-point results bit-identical.
+# -fomit-frame-pointer because `zig cc` keeps frame pointers, and the code Doxa
+# generates has none.
 # zig cc does not auto-append .exe on Windows, so add it explicitly there.
 function cCompile(src :: string, out :: string) returns string {
     var exe_suffix is ""
     if std.host.isWindows() then {
         exe_suffix is ".exe"
     }
-    return "zig cc {src} -o {out}{exe_suffix} -O{opt_level} -mcpu=native -ffp-contract=off"
+    return "{bundledZig()} cc {src} -o {out}{exe_suffix} -O{opt_level} -mcpu=native -ffp-contract=off -fomit-frame-pointer"
 }
 
 # Runs one binary once, adding its wall and self-reported compute time.
