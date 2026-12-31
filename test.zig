@@ -24,6 +24,9 @@ test {
     _ = @import("src/analysis/consteval.zig");
     _ = @import("src/analysis/constant_folder.zig");
     _ = @import("src/analysis/semantic/types/unions.zig");
+    _ = @import("src/cli/docs.zig");
+    _ = @import("src/cli/guides.zig");
+    _ = @import("src/cli/markdown.zig");
     _ = @import("src/common/type_spelling.zig");
     _ = @import("src/runtime/arrays.zig");
     _ = @import("src/runtime/scope_arena.zig");

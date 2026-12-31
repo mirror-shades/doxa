@@ -38,6 +38,29 @@ cd example
 doxa run src/main.doxa
 ```
 
+## Read the docs offline
+
+`doxa docs` shows the documentation in the terminal. It comes with the install,
+so it needs no network and always describes the version you have.
+
+```sh
+doxa docs                    # what there is: modules, intrinsics and guides
+doxa docs http               # everything in `std.http`, one line each
+doxa docs http.readRequest   # one function, method or type
+doxa docs @slice             # an intrinsic
+doxa docs arrays             # a guide
+doxa docs match              # what the guides say about a keyword
+doxa docs control#defer      # one section of a guide
+doxa docs --search timeout   # everything that mentions a word
+```
+
+`math` and `methods` are both a module and a guide. The plain name is the
+module, and `math.md` is the guide.
+
+On Linux and macOS, text longer than the screen opens in `$PAGER`, or in `less`
+without one. Set `PAGER` to an empty string to print it instead, and `NO_COLOR`
+to turn styles off. Output to a pipe or a file is plain text.
+
 ## Usage
 
 ```bash
@@ -49,6 +72,8 @@ Usage:
   doxa compile [build options] [compile options] <file.doxa> -o <output>
   doxa report <binary | file.doxa> [--json] [--cache-dir=<dir>]
                                   # Show what --instrument / --emit-* found
+  doxa docs [name]                # Show the docs for a module, function, @intrinsic or guide
+  doxa docs --search <words>      # List everything in the docs that mentions them
   doxa --lsp [--lsp-debug-io]     # Start the language server; optionally trace raw I/O
   doxa --lsp-debug <file.doxa>    # Run the in-process LSP debug harness
   doxa --help, -h                 # Show this help message
