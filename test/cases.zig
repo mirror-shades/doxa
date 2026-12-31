@@ -150,7 +150,7 @@ const shared_cases = [_]Case{
     .{
         .name = "lowering preserves analyzed branch types, field order and length receiver effects",
         .path = "./test/misc/analyzed_values.doxa",
-        .expected_print = &.{ .{ .value = "loaded 2 2" }, .{ .value = "12 1 2" }, .{ .value = "union a union union 7" } },
+        .expected_print = &.{ .{ .value = "loaded 2 2" }, .{ .value = "21 1 2" }, .{ .value = "union a union union 7" } },
     },
     .{
         .name = "a block comment runs from ## to ##",
@@ -4081,6 +4081,16 @@ const rejected_cases = [_]Case{
             .{ .value = "9223372036854775805 9223372036854775807 254 255 " },
             .{ .value = "<5><7> 0:5 1:6 2:7<2><1> 0:-1 1:0 00:11 01:12 10:22 11:23" },
             .{ .value = "27" },
+        },
+    },
+    .{
+        .name = "a struct literal evaluates its fields in the order it writes them",
+        .path = "./test/misc/struct_literal_order.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "21 43 65 78 12345678" },
+            .{ .value = "n5 43 [1, 2] 12345" },
+            .{ .value = "34 [1] 22 [3, 9, 9] 33 [3, 9, 9] 14" },
+            .{ .value = "stopped 1" },
         },
     },
     .{

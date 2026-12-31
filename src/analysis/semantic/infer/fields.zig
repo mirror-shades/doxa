@@ -296,7 +296,7 @@ pub fn structLiteral(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.T
     const decl_fields = try structFieldTypes(self, custom.struct_fields orelse &.{});
     type_info.* = .{ .base = .Custom, .custom_type = .{ .ref = ref }, .struct_fields = decl_fields, .is_mutable = false };
 
-    const written_indices = try self.allocator.alloc(usize, decl_fields.len);
+    const declared_indices = try self.allocator.alloc(usize, struct_lit.fields.len);
     var unknown: usize = 0;
     for (struct_lit.fields, 0..) |lit_field, index| {
         // A literal sets each field once.
@@ -313,7 +313,7 @@ pub fn structLiteral(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.T
             break;
         } else for (decl_fields, 0..) |decl_field, decl_index| {
             if (!std.mem.eql(u8, decl_field.name, lit_field.name.lexeme)) continue;
-            written_indices[decl_index] = index;
+            declared_indices[index] = decl_index;
             // A private field is set only by the struct itself.
             const inside = if (self.enclosing) |enclosing| enclosing.ref.eql(ref) else false;
             if (!decl_field.is_public and !inside) {
@@ -344,7 +344,7 @@ pub fn structLiteral(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.T
     if (unknown == 0 and decl_fields.len == struct_lit.fields.len and !self.fatal_error) {
         try self.struct_literals.put(self.allocator, expr.base.id, .{
             .id = try self.struct_table.idFor(ref),
-            .written_indices = written_indices,
+            .declared_indices = declared_indices,
         });
     }
     // A field the literal misnames already explains a wrong count.

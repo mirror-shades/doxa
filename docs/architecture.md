@@ -109,7 +109,7 @@ error instead of guessing.
 | The entity a name outside local scope denotes | `resolutions` |
 | Constant values, by storage | `constants` |
 | The branch a constant condition selects | `selected_then` (filled by folding) |
-| The order of a struct literal's fields | `struct_literals` |
+| Which declared field each one a struct literal writes sets | `struct_literals` |
 | Which `@` builtin a call is | `intrinsics` |
 | The source path `?` displays | `peek_paths` |
 | Which parameters a body writes | `effects` |

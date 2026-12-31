@@ -131,8 +131,9 @@ pub const MemberLoan = struct {
 
 pub const StructLiteralPlan = struct {
     id: @import("../../codegen/hir/types.zig").StructId,
-    /// Index into the written fields for each field in declaration order.
-    written_indices: []const usize,
+    /// Which declared field each written one sets, in the order the literal
+    /// writes them: the order they are evaluated in.
+    declared_indices: []const usize,
 };
 
 /// Storage identities outlive their scopes. Retain constant values for

@@ -46,9 +46,10 @@ pub fn partsOf(l: *Lowering, source: *ast.Expr, ty: HIRType, into: ValueId) Erro
     const plan = try structs.literalPlan(l, e);
     const declared = l.g.semantic.struct_table.fields(plan.id).?;
     const parts = try l.g.alloc.alloc(Part, declared.len);
-    for (declared, plan.written_indices, parts) |field, written_index, *part| {
-        const written = e.data.StructLiteral.fields[written_index].value;
-        part.* = if (field.hir_type == .Struct)
+    for (e.data.StructLiteral.fields, plan.declared_indices) |set, index| {
+        const field = declared[index];
+        const written = set.value;
+        parts[index] = if (field.hir_type == .Struct)
             .{ .fields = try partsOf(l, written, field.hir_type, into) orelse return null }
         else if (try conversions.checkedForm(l, written, field.hir_type, field.type_info)) |fixed|
             .{ .value = try conversions.writtenAs(l, written, field.hir_type, fixed, into) orelse return null }

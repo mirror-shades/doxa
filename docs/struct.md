@@ -36,6 +36,22 @@ const p is Point.New(5, 2)
 p.getDelta()? # 3
 ```
 
+A literal sets every field once, in any order. The values are evaluated in the
+order the literal writes them, whatever order the struct declares its fields in.
+
+```doxa
+struct Span { public start :: int, public length :: int }
+
+var calls is ""
+function traced(name :: string, value :: int) returns int {
+    calls += name
+    return value
+}
+
+const span is $Span { length is traced("l", 5), start is traced("s", 2) }
+@print("{calls}\n")   # ls
+```
+
 ## Visibility
 
 A private member belongs to its struct alone:

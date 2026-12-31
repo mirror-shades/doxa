@@ -97,8 +97,8 @@ pub fn fieldAssignment(l: *Lowering, object: *ast.Expr, field_token: ast.Token, 
     return try l.nothing();
 }
 
-/// The struct the literal `e` makes, and which written field each declared
-/// one is.
+/// The struct the literal `e` makes, and which declared field each written
+/// one sets.
 pub fn literalPlan(l: *Lowering, e: *ast.Expr) Error!@TypeOf(l.g.semantic.struct_literals.get(0).?) {
     return l.g.semantic.struct_literals.get(e.base.id) orelse {
         l.g.reporter.reportInternal("missing analyzed struct literal field mapping", .{}, @src());
@@ -114,17 +114,16 @@ pub fn structLiteral(l: *Lowering, e: *ast.Expr) Error!?ValueId {
 pub fn structLiteralIn(l: *Lowering, e: *ast.Expr, arena: ValueId) Error!?ValueId {
     const saved = try l.enter(e.base.location());
     defer l.leave(saved);
-    const literal_data = e.data.StructLiteral;
     const plan = try literalPlan(l, e);
     const struct_id = plan.id;
     const declared = l.g.semantic.struct_table.fields(struct_id).?;
 
-    // Fields are laid out in declared order, whatever order the literal
-    // writes them in, and evaluated in that order.
+    // Fields are evaluated in the order the literal writes them, and laid out
+    // in the order the struct declares them.
     const values = try l.g.alloc.alloc(ValueId, declared.len);
-    for (declared, plan.written_indices, values) |field, written_index, *out| {
-        const written = literal_data.fields[written_index];
-        out.* = if (try conversions.checkedForm(l, written.value, field.hir_type, field.type_info)) |fixed|
+    for (e.data.StructLiteral.fields, plan.declared_indices) |written, index| {
+        const field = declared[index];
+        values[index] = if (try conversions.checkedForm(l, written.value, field.hir_type, field.type_info)) |fixed|
             try conversions.writtenAs(l, written.value, field.hir_type, fixed, arena) orelse return null
         else
             try l.placedAs(written.value, field.hir_type, arena) orelse return null;
