@@ -103,6 +103,10 @@ pub fn internalCall(self: *SemanticAnalyzer, expr: *ast.Expr, type_info: *ast.Ty
     // not know is taken to.
     const in_place = if (builtin_methods.getMethodInfoByName(method_name)) |info| info.mutates_arg else true;
     if (in_place) try effects.write(self, method_call.receiver);
+    switch (method_call.method.type) {
+        .POP, .REMOVE => try changes.take(self, expr.base.id, method_call.receiver),
+        else => {},
+    }
     type_info.* = result.*;
 }
 

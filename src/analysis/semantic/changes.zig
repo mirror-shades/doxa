@@ -11,6 +11,15 @@
 //! settled here, once every body is analyzed: a callee that changes a global
 //! by its own name while a `^` loan or an `each ... in ^path` holds it, and a
 //! `^` parameter that is itself a global.
+//!
+//! It also decides which `@pop` and `@remove` copy what they take out. An array
+//! holds its structs by pointer, so the value taken out is the element itself,
+//! and that is a move unless something still reads or writes the element. Only
+//! a method's `this` can: it is its receiver in place, while every other name
+//! for an element is a copy, or is copied by the rules of `effects.zig` and
+//! `elements.zig` when the array changes. So the value is copied where a method
+//! may be running, in this body or in one that led to it, on something inside
+//! the array (`settleTaken`).
 
 const std = @import("std");
 const ast = @import("../../ast/ast.zig");
@@ -104,6 +113,10 @@ pub const Changes = struct {
     lent: std.AutoHashMapUnmanaged(Param, Places) = .empty,
     loans: std.ArrayListUnmanaged(Loan) = .empty,
     pairs: std.ArrayListUnmanaged(Pair) = .empty,
+    /// Each `@pop` and `@remove` in a body, and the array it takes from.
+    taken: std.ArrayListUnmanaged(struct { node: ast.NodeId, from: Signature, array: Place }) = .empty,
+    /// Those that copy what they take.
+    copied: std.AutoHashMapUnmanaged(ast.NodeId, void) = .empty,
 
     pub fn init(alloc: std.mem.Allocator) Changes {
         return .{ .arena = .init(alloc) };
@@ -163,6 +176,54 @@ pub const Changes = struct {
                     if (try self.add(Param, &self.lent, h.to, place)) changed = true;
                 }
             }
+        }
+    }
+
+    /// The changes are settled: which values taken out of an array a method's
+    /// receiver may still be, or be inside.
+    pub fn settleTaken(self: *Changes, overlapping: *const std.AutoHashMapUnmanaged(Signature, void)) !void {
+        if (self.taken.items.len == 0) return;
+        const alloc = self.arena.allocator();
+        // The places inside an array that are the receiver of each body, or
+        // of one that led to it.
+        var live: std.AutoHashMapUnmanaged(Signature, Places) = .empty;
+        var lent = self.lent.iterator();
+        while (lent.next()) |entry| {
+            if (entry.key_ptr.index != null) continue;
+            for (entry.value_ptr.keys()) |place| {
+                if (place.cut) _ = try self.add(Signature, &live, entry.key_ptr.signature, place);
+            }
+        }
+        // The `^` parameters that may hold a receiver no global does: a call
+        // handed a method both, or a body one led to handed it on.
+        var holders: std.AutoHashMapUnmanaged(Param, void) = .empty;
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (self.calls.items) |c| {
+                if (c.from == c.to) continue;
+                for (try self.copyOf(Signature, &live, c.from)) |place| {
+                    if (try self.add(Signature, &live, c.to, place)) changed = true;
+                }
+            }
+            for (self.handed.items) |h| {
+                const from = h.from orelse continue;
+                if (h.place.root != .param) continue;
+                if (!overlapping.contains(from) and !holders.contains(.{ .signature = from, .index = h.place.root.param })) continue;
+                if (!(try holders.getOrPut(alloc, h.to)).found_existing) changed = true;
+            }
+        }
+        for (self.taken.items) |t| {
+            const copies = overlaps: {
+                if (t.array.root == .param and (overlapping.contains(t.from) or
+                    holders.contains(.{ .signature = t.from, .index = t.array.root.param }))) break :overlaps true;
+                const receivers = live.get(t.from) orelse break :overlaps false;
+                for (try self.globalsOf(t.from, t.array)) |array| {
+                    for (receivers.keys()) |receiver| if (receiver.overlaps(array)) break :overlaps true;
+                }
+                break :overlaps false;
+            };
+            if (copies) try self.copied.put(alloc, t.node, {});
         }
     }
 
@@ -251,6 +312,14 @@ pub fn write(self: *SemanticAnalyzer, path: *const ast.Expr, field: ?[]const u8)
 pub fn hand(self: *SemanticAnalyzer, path: *const ast.Expr, to: Param) !void {
     for (try placesOf(self, path, null)) |place| {
         try self.changes.handed.append(self.changes.arena.allocator(), .{ .from = self.effects.current, .place = place, .to = to });
+    }
+}
+
+/// The body takes an element out of the analyzed `array` at `node`.
+pub fn take(self: *SemanticAnalyzer, node: ast.NodeId, array: *const ast.Expr) !void {
+    const current = self.effects.current orelse return;
+    for (try placesOf(self, array, null)) |place| {
+        try self.changes.taken.append(self.changes.arena.allocator(), .{ .node = node, .from = current, .array = place });
     }
 }
 

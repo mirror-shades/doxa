@@ -62,6 +62,7 @@ pub fn analyzeProgram(self: *SemanticAnalyzer) ErrorList!void {
     self.elements.settle(&self.effects, &self.checked_signatures);
     try settleGuardedReceivers(self);
     try self.changes.settle();
+    try self.changes.settleTaken(&self.effects.overlapping);
     try changes.report(self);
     if (self.fatal_error) return error.SemanticError;
     try startup.settle(self);

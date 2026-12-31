@@ -1,0 +1,128 @@
+# `@pop` and `@remove` hand over the element itself, which a method's `this` can
+# still be, or be inside. The value taken out is copied then, so a write through
+# either never shows in the other: whichever body takes it out, however it
+# reaches the array, and wherever the value goes.
+import deal, table from "./taken_receiver_table.doxa"
+
+struct Sub { public k :: int, }
+struct Holder { public it :: It, }
+struct It {
+    public v :: int,
+    public xs :: int[],
+    public sub :: Sub,
+    public kids :: It[],
+
+    public method touch() {
+        this.v is 9
+        this.sub.k is 9
+        @push(this.xs, 9)
+    }
+    public method popped() {
+        const gone is @pop(items)
+        this.touch()
+        @print("popped {gone.show()}\n")
+    }
+    public method removed() {
+        const gone is @remove(items, 0)
+        this.touch()
+        @print("removed {gone.show()}\n")
+    }
+    public method written() {
+        var gone is @pop(items)
+        gone.touch()
+        @print("this {this.show()}\n")
+    }
+    public method pushed() {
+        @push(other, @pop(items))
+        this.touch()
+        @print("pushed {other[0].show()}\n")
+    }
+    public method stored() {
+        holder.it is @pop(items)
+        this.touch()
+        @print("stored {holder.it.show()}\n")
+    }
+    public method called() {
+        const gone is take()
+        this.touch()
+        @print("called {gone.show()}\n")
+    }
+    public method lent() {
+        const gone is grab(^items)
+        this.touch()
+        @print("lent {gone.show()}\n")
+    }
+    public method kept() {
+        keep()
+        this.touch()
+        @print("kept {other[0].show()}\n")
+    }
+    public method inside() {
+        const gone is @pop(items)
+        this.touch()
+        @print("inside {gone.kids[0].show()}\n")
+    }
+    public method narrowed() {
+        const u :: int | It is @pop(items)
+        this.touch()
+        u as It then { @print("narrowed {u.show()}\n") } else { }
+    }
+    public method steals(^pile :: It[]) returns tetra {
+        var gone is grab(^pile)
+        gone.touch()
+        @print("quantifier {this.show()}\n")
+        return true
+    }
+    public method takesKid() {
+        const kid is @pop(this.kids)
+        this.touch()
+        @print("own {kid.show()}\n")
+    }
+    public method show() returns string { return "{this.v} {this.xs} {this.sub.k}" }
+}
+
+function make(v :: int) returns It { return $It { v is v, xs is [v], sub is $Sub { k is v }, kids is [] } }
+
+var items :: It[] is []
+var other :: It[] is []
+var holder is $Holder { it is make(0) }
+
+function take() returns It { return @pop(items) }
+function keep() { @push(other, @pop(items)) }
+function grab(^pile :: It[]) returns It { return @pop(pile) }
+function any(^row :: It[]) returns tetra { return exists it in row where it.steals(^row) }
+function reset() {
+    @clear(items)
+    @clear(other)
+    @push(items, make(1))
+    @push(items[0].kids, make(2))
+}
+
+entry function main() {
+    reset()
+    items[0].popped()
+    reset()
+    items[0].removed()
+    reset()
+    items[0].written()
+    reset()
+    items[0].pushed()
+    reset()
+    items[0].stored()
+    reset()
+    items[0].called()
+    reset()
+    items[0].lent()
+    reset()
+    items[0].kept()
+    reset()
+    items[0].kids[0].inside()
+    reset()
+    items[0].narrowed()
+    reset()
+    items[0].takesKid()
+    var row is [make(1)]
+    @print("{any(^row)}\n")
+    table[0].discard()
+    @print("file {deal().v}\n")
+}

@@ -129,7 +129,7 @@ pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
                     try l.effect(.{ .array_push = .{ .array = now, .value = try place.moved(l, now, v, element) } });
                 },
                 .pop => {
-                    const v = try l.define(.{ .array_pop = .{ .operand = target } }, element);
+                    const v = try taken(l, e, try l.define(.{ .array_pop = .{ .operand = target } }, element), element);
                     return try lower_expr.result(l, e, v, element);
                 },
                 .insert => {
@@ -140,7 +140,7 @@ pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
                 },
                 .remove => {
                     const at = try l.exprAs(args[0], .Int) orelse return null;
-                    const v = try l.define(.{ .array_remove = .{ .array = try place.now(l), .index = at } }, element);
+                    const v = try taken(l, e, try l.define(.{ .array_remove = .{ .array = try place.now(l), .index = at } }, element), element);
                     return try lower_expr.result(l, e, v, element);
                 },
                 .clear => try l.effect(.{ .array_clear = .{ .operand = target } }),
@@ -208,4 +208,11 @@ fn typeName(info: *const ast.TypeInfo) []const u8 {
         .Custom => "custom",
         .Error => unreachable, // a program with an error is never lowered
     };
+}
+
+/// The element `v`, an `element`, that `e` took out of an array: moved, or
+/// copied where a method's `this` may be it, or be inside it (`changes.zig`).
+fn taken(l: *Lowering, e: *const ast.Expr, v: ValueId, element: HIRType) Error!ValueId {
+    if (!l.g.isMutable(element) or !l.g.semantic.changes.copied.contains(e.base.id)) return v;
+    return l.place(try l.arena(), v, element, true);
 }
