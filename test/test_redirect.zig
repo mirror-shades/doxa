@@ -101,3 +101,44 @@ test "redirect: a write that fails says why" {
         \\
     , capture.stderr);
 }
+
+test "redirect: a write to stderr, or a read, that fails says why" {
+    // Linux has a file that is always full, and lets a directory be stdin.
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The program runs itself with the redirections, and passes on what the
+    // child wrote to stdout.
+    try tmp.dir.writeFile(io, .{ .sub_path = "streams.doxa", .data =
+        \\import io, process from @std()
+        \\entry function main() {
+        \\    if process.argc() > 1 then {
+        \\        io.println("eprint: {io.eprint("x")}")
+        \\        io.println("eprintln: {io.eprintln("x")}")
+        \\        io.println("input: {io.input()}")
+        \\        io.println("inputByte: {io.inputByte()}")
+        \\        return
+        \\    }
+        \\    const self is process.argv(0) as string else return
+        \\    const child is process.execCapture("'{self}' child 2>/dev/full </") as process.Run else return
+        \\    io.print(child.stdout)
+        \\}
+        \\
+    });
+    var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = cwd_buffer[0..try tmp.dir.realPath(io, &cwd_buffer)];
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+
+    const capture = try doxa.run(allocator, io, .{ .args = &.{ "run", "streams.doxa" }, .cwd = cwd });
+    defer capture.deinit(allocator);
+    try testing.expectEqualStrings(
+        \\eprint: { kind: .Other, res: "NoSpaceLeft" }
+        \\eprintln: { kind: .Other, res: "NoSpaceLeft" }
+        \\input: { kind: .InvalidInput, res: "IsDir" }
+        \\inputByte: { kind: .InvalidInput, res: "IsDir" }
+        \\
+    , capture.stdout);
+}
