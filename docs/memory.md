@@ -22,7 +22,11 @@ Nothing can outlive its allocating scope. This means:
 - Any value returned from a scope must be deep-copied into the parent scope's arena.
   The compiler satisfies this either by cloning after the fact or, for a value
   built directly in the `return`, by constructing it in the parent arena.
-- There are no dangling pointers, no use-after-free, no memory leaks.
+- There are no dangling pointers and no use-after-free.
+- Memory is freed when its scope ends, not when its value is replaced. A scope
+  that ends leaks nothing; storage that lives as long as the program, such as a
+  global, keeps what it held before
+  ([Retention](#seeing-where-memory-goes)).
 - Deep copies are the cost of this guarantee; aliases are the escape hatch.
 
 ### Plain Stores Copy; Only `^` Shares
@@ -245,7 +249,7 @@ as they were ([Trust](zig.md#trust)).
 - **Bulk deallocation:** Scopes clean up in O(1) by rewinding their arena; the node and up to 64 KiB of its buffers are kept for the next scope
 - **Cache-friendly:** Related data allocated contiguously within the arena
 - **No GC pauses:** Deterministic cleanup timing, scope-exit bounded
-- **Memory safe:** No dangling pointers, no use-after-free, no leaks by construction
+- **Memory safe:** No dangling pointers, no use-after-free
 
 ### Trade-offs
 - **Memory usage:** Arenas hold all memory until scope exit (no incremental free, except the old buffer of a large array that grows)
@@ -270,7 +274,7 @@ Scope cleanup prevents cycles by design. A value's arena outlives all references
 Objects can't outlive their scope. There are no pointers in user code; aliases are scoped to the call.
 
 ### Memory Leaks
-Scopes guarantee cleanup. A function's arena is freed when it returns, and a loop's at the end of every iteration.
+Scopes guarantee cleanup. A function's arena is freed when it returns, and a loop's at the end of every iteration. What grows is storage that outlives them: each array, built string or union's struct stored into a global leaves the one it replaced in memory until the program ends. `--emit-memory` and `--instrument=memtrace` show where.
 
 ### Large Allocations
 Controlled through scope-based cleanup timing: a loop body's allocations are reclaimed every iteration, a block's at its `}`, and a helper function's when it returns.
