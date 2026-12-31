@@ -2118,6 +2118,24 @@ const shared_cases = [_]Case{
         },
     },
     .{
+        .name = "json writer text",
+        .path = "./test/misc/json_writer_text.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "empty: [\"\"]" },
+            .{ .value = "no escape: [\"plain\"]" },
+            .{ .value = "only escapes: [\"\\\"\\\\\\n\\\"\"]" },
+            .{ .value = "escape first: [\"\\nab\"]" },
+            .{ .value = "escape last: [\"ab\\n\"]" },
+            .{ .value = "escapes between runs: [\"ab\\\"cd\\\\\\\\ef\\tg\"]" },
+            .{ .value = "control bytes: [\"a\\u0001b\\u001fc\\b\\f\\r\"]" },
+            .{ .value = "two, three and four bytes: [\"é\\n€\\\"😀\"]" },
+            .{ .value = "cut short after an escape: refused" },
+            .{ .value = "next document: [\"after\"]" },
+            .{ .value = "stray byte in a key: refused" },
+            .{ .value = "next document: {\"ké\\n\":1}" },
+        },
+    },
+    .{
         .name = "http router",
         .path = "./test/misc/http_router.doxa",
         .expected_print = &[_]print_result{

@@ -76,8 +76,14 @@ zig JSON {
         if (writerStateType().failure) |err| return err;
     }
 
+    /// The room is checked here, so that only a full buffer costs a call.
     fn appendSlice(s: []const u8) @"DoxaError_error.Err"!void {
-        try writerStateType().buffer.appendSlice(std.heap.page_allocator, s);
+        const buffer = &writerStateType().buffer;
+        if (buffer.capacity - buffer.items.len < s.len) {
+            @branchHint(.unlikely);
+            try buffer.ensureUnusedCapacity(std.heap.page_allocator, s.len);
+        }
+        buffer.appendSliceAssumeCapacity(s);
     }
 
     fn appendNumber(comptime fmt: []const u8, args: anytype) @"DoxaError_error.Err"!void {
@@ -85,10 +91,20 @@ zig JSON {
     }
 
     // String escaping derived from Para (MIT), Copyright 2025 mirror-shades
+    //
+    // Bytes that need no escape are appended a run at a time. Only a byte of
+    // 0x80 or more can make text invalid UTF-8, so the check waits until one
+    // has been seen. What was appended by then is never read: the refusal holds
+    // for the rest of the document.
     fn appendQuoted(bytes: []const u8) @"DoxaError_error.Err"!void {
-        if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
         try appendSlice("\"");
-        for (bytes) |c| {
+        var run: usize = 0;
+        var high: u8 = 0;
+        for (bytes, 0..) |c, i| {
+            high |= c;
+            if (c >= 0x20 and c != '"' and c != '\\') continue;
+            try appendSlice(bytes[run..i]);
+            run = i + 1;
             switch (c) {
                 '"' => try appendSlice("\\\""),
                 '\\' => try appendSlice("\\\\"),
@@ -98,16 +114,14 @@ zig JSON {
                 '\r' => try appendSlice("\\r"),
                 '\t' => try appendSlice("\\t"),
                 else => {
-                    if (c < 0x20) {
-                        const hex = "0123456789abcdef";
-                        try appendSlice("\\u00");
-                        try appendSlice(&.{ hex[c >> 4], hex[c & 0x0F] });
-                    } else {
-                        try appendSlice(&.{c});
-                    }
+                    const hex = "0123456789abcdef";
+                    try appendSlice("\\u00");
+                    try appendSlice(&.{ hex[c >> 4], hex[c & 0x0F] });
                 },
             }
         }
+        if (high >= 0x80 and !std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
+        try appendSlice(bytes[run..]);
         try appendSlice("\"");
     }
 
