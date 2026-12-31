@@ -3359,6 +3359,44 @@ const intrinsicSource =
     \\}
 ;
 
+const textSource =
+    \\function comma(s :: string) returns int { return @find(s, ",") }
+    \\function join(n :: int) returns string {
+    \\    var out is ""
+    \\    for i while i < n do i += 1 { @push(out, "ab") }
+    \\    return out
+    \\}
+    \\public entry function main() { @print("{comma(join(3))}\\n") }
+;
+
+test "strings: a one-byte search tests a word, and an append keeps its buffer's address" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    const text = try emitIrFor(allocator, &tmp, textSource, "--opt=0");
+    defer allocator.free(text);
+    try expectContains(functionBody(text, "comma") orelse return error.FunctionNotEmitted, "@llvm.cttz.i64(");
+
+    // The runtime is given a copy of the buffer, which is stored back: given
+    // the buffer's own address, LLVM would reload the length on each append.
+    const join = functionBody(text, "join") orelse return error.FunctionNotEmitted;
+    const call = std.mem.indexOf(u8, join, "call void @doxa_str_append_string(") orelse return error.TestExpectedContains;
+    var args = std.mem.splitSequence(u8, join[call..], ", ptr ");
+    _ = args.next();
+    const copy = args.next() orelse return error.TestExpectedContains;
+    const reload = try std.fmt.allocPrint(allocator, "load %DoxaStringBuffer, ptr {s}\n", .{copy});
+    defer allocator.free(reload);
+    try expectContains(join[call..], reload);
+
+    // A word's lowest set bit is its first byte only on a little-endian target.
+    // The runtime need not build for this one; only the IR is read.
+    const big = try probeArtifact(allocator, &tmp, &.{.{ .path = "probe.doxa", .data = textSource }}, &.{ "--arch=s390x", "--os=linux", "--opt=0", "--strip" }, "ll", .ir_only);
+    defer allocator.free(big);
+    const bytewise = functionBody(big, "comma") orelse return error.FunctionNotEmitted;
+    try testing.expect(std.mem.indexOf(u8, bytewise, "cttz") == null);
+    try expectContains(bytewise, "load i8, ptr ");
+}
+
 test "intrinsics: each is its own instructions, with at most one check and no runtime call" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

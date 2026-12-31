@@ -1129,6 +1129,42 @@ const shared_cases = [_]Case{
         .max_bytes_asked = 1_000_000,
     },
     .{
+        .name = "memory: opt=0 one-byte searches match a scan and appends keep older strings",
+        .path = "./test/misc/memory/string_byte_search.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "8820 strings, 0 wrong" },
+            .{ .value = "2 1 0," },
+            .{ .value = "68 1 5," },
+            .{ .value = "143 1 0," },
+            .{ .value = "218 1 5," },
+            .{ .value = "294 1 0," },
+            .{ .value = "394 1 5," },
+            .{ .value = "494 1 0," },
+            .{ .value = "594 1 5," },
+            .{ .value = "690 1 9," },
+        },
+        .build_args = &.{"--opt=0"},
+        .pipelines = memory_pipelines,
+    },
+    .{
+        .name = "memory: one-byte searches match a scan and appends keep older strings",
+        .path = "./test/misc/memory/string_byte_search.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "8820 strings, 0 wrong" },
+            .{ .value = "2 1 0," },
+            .{ .value = "68 1 5," },
+            .{ .value = "143 1 0," },
+            .{ .value = "218 1 5," },
+            .{ .value = "294 1 0," },
+            .{ .value = "394 1 5," },
+            .{ .value = "494 1 0," },
+            .{ .value = "594 1 5," },
+            .{ .value = "690 1 9," },
+        },
+        .build_args = &.{"--opt=2"},
+        .pipelines = memory_pipelines,
+    },
+    .{
         // Copied out of each of its 200 calls, the 10 KB string alone would
         // ask for 40 MB.
         .name = "memory: a call's result that is only returned is made once, in the caller's arena",

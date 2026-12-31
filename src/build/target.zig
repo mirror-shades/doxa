@@ -92,6 +92,16 @@ pub const TargetTriple = struct {
         return std.mem.startsWith(u8, self.triple, "wasm");
     }
 
+    /// Whether a word's first byte is its most significant one. An arch Zig
+    /// does not name fails the build later, so its answer does not matter.
+    pub fn isBigEndian(self: TargetTriple) bool {
+        const arch = if (self.isCross())
+            std.meta.stringToEnum(std.Target.Cpu.Arch, std.mem.sliceTo(self.triple, '-')) orelse return false
+        else
+            builtin.cpu.arch;
+        return arch.endian() == .big;
+    }
+
     /// Append `-target <triple>` to `args`. Native builds still pass an
     /// explicit host triple so the bundled Zig resolves its own C runtime
     /// objects instead of the host's; some host `crt1.o` files carry

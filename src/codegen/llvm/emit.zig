@@ -76,6 +76,8 @@ pub const Emitter = struct {
         /// which `__doxa_enter` records so a backtrace stops at the entry.
         /// WebAssembly keeps none, and has no frames for a backtrace to walk.
         return_addresses: bool,
+        /// A word's first byte is its most significant one.
+        big_endian: bool,
     };
 
     const BoxKey = struct { group: bool, id: u32 };
@@ -558,6 +560,7 @@ const prelude =
     \\declare void @doxa_str_insert(ptr, ptr, i64, i64, ptr, i64, ptr, ptr)
     \\declare void @doxa_str_remove(ptr, ptr, i64, i64, ptr, ptr)
     \\declare i64 @doxa_find_str(ptr, i64, ptr, i64)
+    \\declare i64 @llvm.cttz.i64(i64, i1 immarg)
     \\declare i64 @doxa_int_from_string(ptr, i64, ptr)
     \\declare double @doxa_float_from_string(ptr, i64, ptr)
     \\declare i64 @doxa_byte_from_string(ptr, i64, ptr)

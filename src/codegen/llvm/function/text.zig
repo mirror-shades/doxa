@@ -68,6 +68,7 @@ pub fn find(self: *FunctionEmitter, inst: *const ir.Inst, string: ValueId, needl
     const call = "call i64 @doxa_find_str(ptr {s}, i64 {s}, ptr {s}, i64 {s})";
     const args = .{ a.ptr, a.len, b.ptr, b.len };
     if (width != 1 and width != 2) return self.def(inst, call, args);
+    if (width == 1 and !self.e.target.big_endian) return findByte(self, inst, a, b);
 
     const prep = try self.split("find.prep");
     const loop = try self.split("find.loop");
@@ -111,6 +112,64 @@ pub fn find(self: *FunctionEmitter, inst: *const ir.Inst, string: ValueId, needl
     try self.def(inst, "phi i64 [ -1, %{s} ], [ {s}, %{s} ], [ -1, %{s} ]", .{ from, i, loop, step });
 }
 
+/// `find` of a one-byte literal on a little-endian target. The first eight
+/// bytes are tested at once, a shorter string byte by byte, and the runtime's
+/// vector search takes over when they hold no match.
+///
+/// `x` is the word xor the needle in every byte, so a match is a zero byte.
+/// `(x - 0x01…) & ~x & 0x80…` marks each zero byte. A borrow can mark a byte
+/// after one as well, never before it, so the lowest mark is the first match.
+fn findByte(self: *FunctionEmitter, inst: *const ir.Inst, a: FunctionEmitter.Parts, b: FunctionEmitter.Parts) Error!void {
+    const ones: i64 = 0x0101010101010101;
+    const highs: i64 = @bitCast(@as(u64, 0x8080808080808080));
+    const word = try self.split("find.word");
+    const hit = try self.split("find.hit");
+    const miss = try self.split("find.miss");
+    const slow = try self.split("find.slow");
+    const short = try self.split("find.short");
+    const loop = try self.split("find.loop");
+    const step = try self.split("find.step");
+    const done = try self.split("find.done");
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ try self.tmp("icmp uge i64 {s}, 8", .{a.len}), word, short });
+
+    try self.enter(word);
+    const want = try self.tmp("zext i8 {s} to i64", .{try self.tmp("load i8, ptr {s}, align 1", .{b.ptr})});
+    const every = try self.tmp("mul i64 {s}, {d}", .{ want, ones });
+    const x = try self.tmp("xor i64 {s}, {s}", .{ try self.tmp("load i64, ptr {s}, align 1", .{a.ptr}), every });
+    const less = try self.tmp("sub i64 {s}, {d}", .{ x, ones });
+    const zeros = try self.tmp("and i64 {s}, {s}", .{ less, try self.tmp("xor i64 {s}, -1", .{x}) });
+    const marks = try self.tmp("and i64 {s}, {d}", .{ zeros, highs });
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ try self.tmp("icmp ne i64 {s}, 0", .{marks}), hit, miss });
+    try self.enter(hit);
+    const bit = try self.tmp("call i64 @llvm.cttz.i64(i64 {s}, i1 true)", .{marks});
+    const at = try self.tmp("lshr i64 {s}, 3", .{bit});
+    try self.line("br label %{s}", .{done});
+    try self.enter(miss);
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ try self.tmp("icmp ugt i64 {s}, 8", .{a.len}), slow, done });
+    try self.enter(slow);
+    // From the start again, which keeps the offset and the -1 as they are.
+    const far = try self.tmp("call i64 @doxa_find_str(ptr {s}, i64 {s}, ptr {s}, i64 {s})", .{ a.ptr, a.len, b.ptr, b.len });
+    try self.line("br label %{s}", .{done});
+
+    try self.enter(short);
+    try self.line("br label %{s}", .{loop});
+    try self.enter(loop);
+    const next = try self.temp();
+    const i = try self.tmp("phi i64 [ 0, %{s} ], [ {s}, %{s} ]", .{ short, next, step });
+    const body = try self.split("find.byte");
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ try self.tmp("icmp ult i64 {s}, {s}", .{ i, a.len }), body, done });
+    try self.enter(body);
+    const got = try self.tmp("load i8, ptr {s}, align 1", .{try self.tmp("getelementptr inbounds i8, ptr {s}, i64 {s}", .{ a.ptr, i })});
+    const same = try self.tmp("icmp eq i8 {s}, {s}", .{ got, try self.tmp("load i8, ptr {s}, align 1", .{b.ptr}) });
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ same, done, step });
+    try self.enter(step);
+    try self.line("{s} = add nuw i64 {s}, 1", .{ next, i });
+    try self.line("br label %{s}", .{loop});
+
+    try self.enter(done);
+    try self.def(inst, "phi i64 [ {s}, %{s} ], [ -1, %{s} ], [ {s}, %{s} ], [ -1, %{s} ], [ {s}, %{s} ]", .{ at, hit, miss, far, slow, loop, i, body });
+}
+
 fn literalLength(f: *const ir.Function, v: ValueId) ?usize {
     const def = f.values[@intFromEnum(v)].def;
     if (def != .inst) return null;
@@ -135,11 +194,12 @@ pub fn substring(self: *FunctionEmitter, inst: *const ir.Inst, string: ValueId, 
 /// are copied in and its length moves; a part never overlaps that room, which
 /// no string shows. Anything else — moving, growing, an empty part, a length
 /// that overflows — and every append under memcheck, which checks the room's
-/// poison, calls the runtime.
+/// poison, calls the runtime. The inline path gives the runtime a copy of
+/// `buffer`: a call that took its own address would make LLVM reload the length
+/// on every append.
 pub fn appendString(self: *FunctionEmitter, arena: []const u8, buffer: []const u8, from: FunctionEmitter.Parts, part: FunctionEmitter.Parts) Error!void {
     const call = "call void @doxa_str_append_string(ptr {s}, ptr {s}, ptr {s}, i64 {s}, ptr {s}, i64 {s})";
-    const call_args = .{ arena, buffer, from.ptr, from.len, part.ptr, part.len };
-    if (self.e.instrument.memcheck) return self.line(call, call_args);
+    if (self.e.instrument.memcheck) return self.line(call, .{ arena, buffer, from.ptr, from.len, part.ptr, part.len });
     const buf_ptr = try self.tmp("load ptr, ptr {s}", .{buffer});
     const len_slot = try self.tmp("getelementptr inbounds %DoxaStringBuffer, ptr {s}, i32 0, i32 1", .{buffer});
     const buf_len = try self.tmp("load i64, ptr {s}", .{len_slot});
@@ -168,7 +228,10 @@ pub fn appendString(self: *FunctionEmitter, arena: []const u8, buffer: []const u
     try self.line("store i64 {s}, ptr {s}", .{ total, len_slot });
     try self.line("br label %{s}", .{done});
     try self.enter(slow);
-    try self.line(call, call_args);
+    const moved = try self.alloca("%DoxaStringBuffer");
+    try self.line("store %DoxaStringBuffer {s}, ptr {s}", .{ try self.tmp("load %DoxaStringBuffer, ptr {s}", .{buffer}), moved });
+    try self.line(call, .{ arena, moved, from.ptr, from.len, part.ptr, part.len });
+    try self.line("store %DoxaStringBuffer {s}, ptr {s}", .{ try self.tmp("load %DoxaStringBuffer, ptr {s}", .{moved}), buffer });
     try self.line("br label %{s}", .{done});
     try self.enter(done);
 }

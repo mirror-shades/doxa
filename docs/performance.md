@@ -61,7 +61,10 @@ compiler can change little about them. In Doxa the compiler owns all three.
 
 - A string's bytes are written once, so slices are views and appending is linear.
 - A search for a two-byte literal, or for a one-byte one near the start, is
-  inline. Other searches call the runtime's vector search.
+  inline; the one-byte search tests eight bytes at once. Other searches call the
+  runtime's vector search.
+- Appending one string is inline while the buffer has room, and its length can
+  stay in a register: only a copy of the buffer is handed to the runtime.
 
 **Arithmetic**
 
