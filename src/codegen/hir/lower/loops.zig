@@ -61,6 +61,16 @@ pub fn loop(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     l.b.switchTo(latch);
     if (!l.b.isDead(latch)) {
         try l.b.defVar(body_var, try l.b.define(.{ .scope_reset = .{ .arena = try l.b.useVar(body_var) } }, .arena));
+        if (lp.range) {
+            const bounds = lp.condition.?.data.Binary;
+            const at = (try l.exprAs(bounds.left.?, .Int)).?;
+            const last = (try l.exprAs(bounds.right.?, .Int)).?;
+            const below = try l.b.define(.{ .cmp = .{ .op = .Lt, .lhs = at, .rhs = last } }, .cond);
+            const step = try l.b.createBlock();
+            try l.b.branch(below, .{ .block = step }, .{ .block = exit });
+            try l.b.seal(step);
+            l.b.switchTo(step);
+        }
         const stepped = if (lp.step) |step| try lower_control.effect(l, step) else try l.nothing();
         if (stepped != null) try l.b.jump(.{ .block = header });
     }

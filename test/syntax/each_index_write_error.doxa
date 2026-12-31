@@ -1,0 +1,12 @@
+# The index of an `each` is a constant, over an array and over a range.
+function bump(^n :: int) { n += 1 }
+entry function main() {
+    each v at k in [10, 20] {
+        @print("{v}\n")
+        k += 1
+    }
+    each v at k in 1 to 2 {
+        @print("{v}\n")
+        bump(^k)
+    }
+}

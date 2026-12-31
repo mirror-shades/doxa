@@ -4074,6 +4074,24 @@ const rejected_cases = [_]Case{
         },
     },
     .{
+        .name = "each over a range keeps its own counter, and ends at the last int",
+        .path = "./test/misc/each_range.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "1 2 3 4 1 2 3 4 " },
+            .{ .value = "9223372036854775805 9223372036854775807 254 255 " },
+            .{ .value = "<5><7> 0:5 1:6 2:7<2><1> 0:-1 1:0 00:11 01:12 10:22 11:23" },
+            .{ .value = "27" },
+        },
+    },
+    .{
+        .name = "the index of an each is not written",
+        .path = "./test/syntax/each_index_write_error.doxa",
+        .mode = .reject,
+        .expect_error = "E1015",
+        .expect_errors = 2,
+        .expect_stderr = "Cannot assign to immutable variable 'k'",
+    },
+    .{
         .name = "a range of more elements than memory holds",
         .path = "./test/misc/range_too_long.doxa",
         .mode = .terminate,

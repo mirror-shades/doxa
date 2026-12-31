@@ -181,6 +181,7 @@ var numbers is [10, 20]
 each item in numbers { @print("{item}\n") }
 each item at index in numbers { @print("{index}: {item}\n") }
 each item in ^numbers { item += 1 }   # the body changes the elements
+each n in 1 to 3 { @print("{n}\n") }   # a range, which builds no array
 ```
 
 The second is this loop, except that the collection (or a range's end) is
@@ -199,10 +200,10 @@ for i while i < @length(numbers) do i += 1 {
 
 **Each Loop Notes**:
 
-- The `at` variable provides an immutable copy of the current index
+- The `at` variable provides an immutable copy of the current index, which counts from 0 over a range too
 - Nested loops create independent index copies
 - Over a `string`, iteration is byte-by-byte — `@length` and indexing are byte-based (see [strings.md](strings.md)) — so each item is a one-byte `string`
-- `item` is a copy of the element, as every plain store is: changing it leaves the collection alone.
+- `item` is a copy of the element, as every plain store is: changing it leaves the collection alone, and over a range does not change which numbers follow.
 - The copy costs nothing when nothing could tell it from the element: a loop that writes neither `item` nor the collection reads each element in place, whatever its size. The compiler decides this per loop, and copies where a write, a `^` loan or a call in the body may reach either. Writing another field of the same struct (`this.total += item.score` over `this.items`) does not count.
 - `each n in ^neutrons { n.x_pos += 1 }` lends the collection to the body, so `n` is the element itself and writing it changes `neutrons`. The collection must be a variable or a field path, and the body may not otherwise write, resize or lend it; see [alias.md](alias.md).
 - Without `^`, a body that resizes the collection changes how many iterations run: the length is read before each one.

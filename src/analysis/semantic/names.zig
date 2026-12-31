@@ -324,11 +324,17 @@ pub fn functionNamed(self: *SemanticAnalyzer, e: *const ast.Expr) ErrorList!?Res
 
 /// Mark a declaration used when its initializer is an `as` cast whose
 /// branches read the declared name. The branches are analyzed before the
-/// declaration's binding exists, so the cast carries their use.
+/// declaration's binding exists, so the cast carries their use. So is the name
+/// an `each` gives its counter: `each i in 1 to 3` says how many times.
 pub fn markUsedByInitializer(variable: *Variable, initializer: ?*const ast.Expr) void {
     const expr = initializer orelse return;
-    if (expr.data != .Cast) return;
-    if (expr.data.Cast.decl_used) variable.used = true;
+    const used = switch (expr.data) {
+        .Cast => |cast| cast.decl_used,
+        .Variable => |name| name.synthetic,
+        .Binary => |b| b.left.?.data == .Variable and b.left.?.data.Variable.synthetic,
+        else => false,
+    };
+    if (used) variable.used = true;
 }
 
 /// Record that the binding `storage` names the function its initializer
