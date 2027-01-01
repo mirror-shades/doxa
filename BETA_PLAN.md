@@ -430,6 +430,33 @@ Split into three independently verifiable tracks.
         internal (`paradoxical_not_error.doxa`).
 - [x] Unused warnings name an unused struct, enum or group a "type" and come
       out in source order within each scope (`test/test_cli.zig`).
+- [ ] Found in a broad review of the compiler, 2026-12-31. It ran 519 random
+      valid programs against a model of what each should print, and the negative
+      fuzzer on seeds 11 to 13, which were clean. Linux x64 only.
+  - [x] Appending an empty string to an empty one copied out of a struct or an
+        array stopped the program with a runtime panic, in a default build
+        (`roomFor` in `src/runtime/strings.zig`,
+        `memory/append_empty_string.doxa`).
+  - [x] Methods and struct functions parsed their own parameter lists. They
+        refused defaults, which the docs promise, with a misleading `E2032`;
+        accepted a missing comma; and took an untyped parameter as `nothing`.
+        They now share the functions' parser (`method_default_params.doxa`,
+        `method_parameter_comma_error.doxa`, `method_parameter_type_error.doxa`,
+        `method_default_this_error.doxa`).
+  - [x] `~` for a `^` parameter was an internal error. Now `E1027`
+        (`alias_default_argument_error.doxa`).
+  - [ ] `0.0 / 0.0` prints `-nan` on x64, and `@float("nan")` prints `nan`.
+        ARM is expected to print `nan` for both (not run), so output may depend
+        on the target. Print every NaN one way.
+  - [ ] Decide whether an out-of-bounds read whose result is unused must fault.
+        It does not today, at any `--opt` level or under memcheck. Overflow and
+        division by zero always do. [methods.md](docs/methods.md) says both that a
+        check goes only where the fault cannot happen ("Runtime faults") and that
+        it may go when nothing uses the value ("Collection"). Suggested: keep the
+        behavior and correct the first.
+  - [ ] An output or cache directory under a missing `/proc` directory
+        (`-o /proc/x/y`) hangs: `createDirPath` in Zig 0.16 retries for ever where
+        `mkdir` answers "not found" below a directory that exists. Low priority.
 
 ### 2B — Inline Zig freeze
 
