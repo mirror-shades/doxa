@@ -365,8 +365,8 @@ pub fn outOfMemory() noreturn {
 }
 
 /// The out-of-memory fault, for any Zig in the program whose allocation
-/// failed with no error result to return it through: a `std.tui` draw call
-/// (`docs/zig.md`, "Runtime services"). It ends the program as an arena
+/// failed with no error result to return it through (`docs/zig.md`, "Runtime
+/// services"). It ends the program as an arena
 /// allocation that fails does.
 pub export fn doxa_out_of_memory() callconv(.c) noreturn {
     report(.out_of_memory, null, "", 0, 0, .{ .unwind_from = @returnAddress() });

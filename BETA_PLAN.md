@@ -44,7 +44,7 @@ promises.
 | Surface | Beta decision |
 | --- | --- |
 | Language | Freeze current scalar/composite types, arrays/storage kinds, structs/methods, unions, groups, alias parameters, loops/control flow, modules, inline Zig, stdlib (after the error migration below), LSP subset. No new features. |
-| `std.tui` | **Experimental/deferred**: headless sessions under pipes only. A real terminal returns `error.Err` with `Kind.Unsupported`; POSIX/Windows terminal backends are post-beta. Do not advertise terminal UI as supported. |
+| `std.tui` | **Removed**: beta has no terminal UI library. (Changed 2027-01-01; was: experimental, headless sessions only.) |
 | Uninitialized struct/group declarations | A struct defaults to its fields' defaults; a fixed array, or an array field written with a length, to that many defaulted elements; a union to its first type. Enums and groups, and anything whose default would hold one, are **rejected** with `E1030`. A struct whose default would hold itself is rejected with `E2034`. An array field written with a length is a fixed array, as a variable is: its elements may change, its length may not (`E6018`). (Changed 2026-12-18; was: reject every uninitialized struct.) |
 | Discarded-value / unused-variable warnings | Unused variables, functions and parameters warn (`W2006`–`W2008`). Warnings for a value discarded in an `if`/`as` block, and for an `as` binding unused because both branches return, are **deferred** to post-beta. (Corrected 2026-12-21; the general unused warnings already existed.) |
 | Inline Zig | Freeze the matrix documented in `docs/zig.md`; unsupported signatures/forms must produce located compile errors, never `NotImplemented`. |
@@ -145,8 +145,6 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 | `src/analysis/semantic/infer/cast.zig:226` | Narrowing through `a.b.c` and `this.field` | The compiler rejects these reads. See [Unions](docs/unions.md) |
 | `src/codegen/hir/lower/arrays.zig:64` | Flat struct literal built in the arena and then copied instead of written in place | Performance only. Done 2026-12-30 in PR #54 |
 | `src/codegen/hir/lower/loops.zig:83`, `src/codegen/hir/lower/patterns.zig:98`, `src/analysis/semantic/type_ops.zig:180` | `exists x in <const array> where x == arg` lowers to a runtime loop and string `match` lowers to a sequential `doxa_str_eq` chain; `const_literal` arrays are still heap-allocated in `__doxa_init` instead of becoming a static table | Correct today; performance only. Post-beta: keep constant elements visible to lowering and emit a length-dispatched compare chain (or perfect-hash lookup) shared by `exists`, `match` and `if` chains |
-| `std/tui/tui.zig:17, 66`, `std/tui/posix.zig:5`, `std/tui/windows.zig:6` | Terminal backends and kitty-keyboard cleanup | `std.tui` is experimental/headless in beta |
-| `std/tui/text.zig:17` | Unicode-generated width tables and UAX #29 segmentation | Experimental module; rename "Phase 7" to a post-beta label so it is not read as a phase of this plan |
 | `src/build/debug_info.zig:79`, `src/debug_split.zig:19` | Big-endian debug info | Big-endian is not a beta target |
 | `std/io/io.doxa:82` | WASI stdin read | WASI is not a beta target |
 | `src/inline_zig/compiler.zig:564` | Zig 0.16 `netReadWindows` lacks `STATUS_LOCAL_DISCONNECT` (B058) | Upstream Zig; revisit on the next Zig bump |
@@ -503,7 +501,7 @@ behavior stable and documented.
 
 ---
 
-## Phase 3 — Standard library and TUI beta decision
+## Phase 3 — Standard library
 
 Steps 1 and 2 of the [plan to retire `std.zerr`](docs/drafts/stdlib-errors/migration.md)
 land before the signature freeze below. Step 3, the fatal `!T` form, is post-beta.
@@ -546,7 +544,7 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
 - [ ] Repeat the Phase 0 cutoff checks on the migrated revision and record
       the new cutoff.
 - [ ] Freeze public stdlib signatures per module, after the error migration.
-      Reviewed 2026-12-26. `std.tui` is experimental and stays outside the freeze.
+      Reviewed 2026-12-26. `std.tui` was outside the freeze, and has been removed since.
   - [x] make the changes the review called for:
     - `http.respond` takes headers as `string[]`. As one text, a line ending in
       untrusted text could add headers to the answer.
@@ -593,15 +591,13 @@ land before the signature freeze below. Step 3, the fatal `!T` form, is post-bet
         `test/test_redirect.zig`). Still untested: `host.cpu`, whose failure
         cannot be provoked, and what Windows calls a missing directory in
         `process.execArgsIn`.
-- [x] Implement the TUI decision: `std.tui` remains experimental/headless-only;
-      terminal entry returns `error.Err` with `Kind.Unsupported`; test headless and
-      unsupported-terminal paths; keep docs/README consistent with no terminal
-      UI promise. `test/test_tui_terminal.zig` opens a pseudo-terminal on Linux
-      and macOS. A Windows console is not tested.
+- [x] Remove `std.tui`, its tests and its docs. It was experimental, refused
+      every real terminal, and no program used it. (Changed 2027-01-01; was: keep
+      it, headless-only.)
 - [x] Explicitly defer WASI-only gaps and non-supported debug-info formats.
 
 **Exit:** `std.zerr` removed; stdlib reference matches exports; no undocumented/stubbed public
-functions on the beta surface; TUI clearly experimental and tested.
+functions on the beta surface; `std.tui` removed.
 
 ---
 
@@ -739,8 +735,7 @@ cross-platform CI, and a tested release candidate.
 - Analyzing imports from open editor buffers. They are read from disk.
 - Inline-Zig composite/fallible edge cases beyond the frozen matrix.
 - Fatal inline-Zig `!T` returns ([plan](docs/drafts/stdlib-errors/migration.md), step 3).
-- Full TUI terminal backends (POSIX termios/size/SIGWINCH, Windows
-  console/code page/input, kitty-keyboard cleanup).
+- A terminal UI library.
 - Warnings for discarded `if`/`as` block values and for `as` bindings unused
   because both branches return.
 - Narrowing through deeper paths (`a.b.c`, `this.field`).

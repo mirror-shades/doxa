@@ -444,6 +444,5 @@ extern fn doxa_out_of_memory() callconv(.c) noreturn;
 `doxa_out_of_memory` ends the program with the out-of-memory fault, as a Doxa
 allocation that fails does: the exit hooks run, `Out of memory` prints, and
 the program exits with status 1. It is for Zig whose allocation failed where
-it has no error result to return the failure through, such as `std.tui`'s
-drawing calls. A function that has an error result returns
+it has no error result to return the failure through. A function that has an error result returns
 `error.OutOfMemory`, which reaches Doxa as any other error does.

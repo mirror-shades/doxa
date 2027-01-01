@@ -9,7 +9,6 @@ const testing = std.testing;
 
 const errors = @import("../std/error.zig");
 const http = @import("../std/http/http.zig");
-const tui = @import("../std/tui/tui.zig");
 
 fn ErrorOf(comptime function: anytype) type {
     return @typeInfo(@typeInfo(@TypeOf(function)).@"fn".return_type.?).error_union.error_set;
@@ -29,8 +28,7 @@ const Library = std.Io.File.OpenError ||
     ErrorOf(http.performRequest) ||
     ErrorOf(http.respond) ||
     ErrorOf(http.setLimit) ||
-    ErrorOf(http.wsSend) ||
-    ErrorOf(tui.enter);
+    ErrorOf(http.wsSend);
 
 test "std error: the table names only errors the library can return" {
     // `anyerror` here would let every name through.

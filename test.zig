@@ -39,8 +39,4 @@ test {
     _ = @import("src/build/project_cache.zig");
     _ = @import("src/build/shared_cache.zig");
     _ = @import("src/instrument/report.zig");
-    _ = @import("std/tui/input.zig");
-    _ = @import("std/tui/screen.zig");
-    _ = @import("std/tui/text.zig");
-    _ = @import("std/tui/tui.zig");
 }

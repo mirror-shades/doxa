@@ -2814,43 +2814,6 @@ const shared_cases = [_]Case{
         .expect_code = 1,
         .expect_stderr = "exit hook\nOut of memory\n",
     },
-    // `std.tui` sessions under a pipe: headless,
-    // a session reads a case's input as typed keys and writes its stream to
-    // stdout, which the first line pins, up to `leave`.
-    .{
-        .name = "a headless tui session decodes crafted input into events",
-        .path = "./test/misc/tui/tui_events.doxa",
-        .input = "hi\x01\x1b[1;5A\x1bx\x1b[97;6u\x1b[97:65;4u\x1bOP\x1b[15~\x1b[Z\r\x7f日本" ++
-            "\x1b[200~one\r\ntwo\x1b[201~\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<35;10;6M\x1b[<65;1;1M\x1b[?62;22c\x1b",
-        .expected_print = answers.expected_tui_events_results[0..],
-    },
-    .{
-        .name = "a headless tui session writes what each present changed, in synchronized output",
-        .path = "./test/misc/tui/tui_frames.doxa",
-        .expected_print = answers.expected_tui_frames_results[0..],
-    },
-    .{
-        .name = "the tui calls that do nothing, and the ones that need a session",
-        .path = "./test/misc/tui/tui_quiet.doxa",
-        .expected_print = answers.expected_tui_quiet_results[0..],
-    },
-    .{
-        .name = "a tui Rect lays out by cuts, insets, centering and near-equal shares",
-        .path = "./test/misc/tui/tui_layout.doxa",
-        .expected_print = answers.expected_tui_layout_results[0..],
-    },
-    .{
-        .name = "a headless tui session writes every attribute, form of color and border",
-        .path = "./test/misc/tui/tui_styles.doxa",
-        .expected_print = answers.expected_tui_styles_results[0..],
-    },
-    .{
-        .name = "a fault inside a tui session ends with status 1 and its line",
-        .path = "./test/misc/tui/tui_fault.doxa",
-        .mode = .terminate,
-        .expect_code = 1,
-        .expect_stderr = "Index out of bounds at tui_fault.doxa:9:14: index 5, length 3",
-    },
     .{
         .name = "an if without else is a statement",
         .path = "./test/misc/if_statement_no_else.doxa",
