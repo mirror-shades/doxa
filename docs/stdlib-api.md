@@ -246,6 +246,192 @@ public struct Run {
 
 </details>
 
+### `Options`
+
+```doxa
+public struct Options
+```
+
+What `start` and `launch` can be told besides the program and its arguments.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public struct Options {
+    # The working directory, or "" for this program's own.
+    public dir :: string,
+    # Set in the program's environment over this one's own, as for `execArgsEnv`.
+    public env_keys :: string[],
+    public env_values :: string[],
+    # Left out of it.
+    public env_without :: string[],
+    # One end of a connection that the program is to have, such as
+    # `channel.Pair.theirs`, or -1. It is the program's from then on, also if the
+    # program does not start: this one can no longer use it.
+    public lend :: int,
+    # The environment variable that tells the program its number for it.
+    public lend_as :: string,
+
+    # Nothing but the program and its arguments.
+    public function new() returns Options {
+        return $Options { dir is "", env_keys is [], env_values is [], env_without is [], lend is -1, lend_as is "" }
+    }
+}
+```
+
+</details>
+
+#### `Options.new`
+
+```doxa
+public function new() returns Options
+```
+
+Nothing but the program and its arguments.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function new() returns Options {
+        return $Options { dir is "", env_keys is [], env_values is [], env_without is [], lend is -1, lend_as is "" }
+    }
+```
+
+</details>
+
+### `Child`
+
+```doxa
+public struct Child
+```
+
+A program that `start` started, running beside this one.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public struct Child {
+    # The system's number for it.
+    public process :: int,
+    # Ready for `wait.any` once the program has ended, and until `ended` or
+    # `wait` tells how. -1 where the system has no such thing.
+    public source :: int,
+
+    # How the program ended, or `nothing` while it runs. This tells it once: from
+    # then on the child is gone, and asking again is `InvalidInput`,
+    # `InvalidHandle`.
+    public method ended() returns Term | nothing | error.Err {
+        const found is Process.ended(this.process, false) as Ending else { return found }
+        if not found.over then return nothing
+        return found.term
+    }
+
+    # Wait for the program to end, and return how it did. As with `ended`, the
+    # child is gone then.
+    public method wait() returns Term | error.Err {
+        const found is Process.ended(this.process, true) as Ending else { return found }
+        return found.term
+    }
+
+    # Ask the program to end, which it can take its time for, or refuse.
+    public method stop() returns nothing | error.Err {
+        return Process.stop(this.process, false)
+    }
+
+    # End the program at once.
+    public method kill() returns nothing | error.Err {
+        return Process.stop(this.process, true)
+    }
+}
+```
+
+</details>
+
+#### `Child.ended`
+
+```doxa
+public method ended() returns Term | nothing | error.Err
+```
+
+How the program ended, or `nothing` while it runs. This tells it once: from
+then on the child is gone, and asking again is `InvalidInput`,
+`InvalidHandle`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method ended() returns Term | nothing | error.Err {
+        const found is Process.ended(this.process, false) as Ending else { return found }
+        if not found.over then return nothing
+        return found.term
+    }
+```
+
+</details>
+
+#### `Child.wait`
+
+```doxa
+public method wait() returns Term | error.Err
+```
+
+Wait for the program to end, and return how it did. As with `ended`, the
+child is gone then.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method wait() returns Term | error.Err {
+        const found is Process.ended(this.process, true) as Ending else { return found }
+        return found.term
+    }
+```
+
+</details>
+
+#### `Child.stop`
+
+```doxa
+public method stop() returns nothing | error.Err
+```
+
+Ask the program to end, which it can take its time for, or refuse.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method stop() returns nothing | error.Err {
+        return Process.stop(this.process, false)
+    }
+```
+
+</details>
+
+#### `Child.kill`
+
+```doxa
+public method kill() returns nothing | error.Err
+```
+
+End the program at once.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method kill() returns nothing | error.Err {
+        return Process.stop(this.process, true)
+    }
+```
+
+</details>
+
 ### `exec`
 
 ```doxa
@@ -403,6 +589,50 @@ environment, over this process's own.
 ```doxa
 public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | error.Err {
     return Process.captureArgs(program, arguments, env_keys, env_values)
+}
+```
+
+</details>
+
+### `start`
+
+```doxa
+public function start(program :: string, arguments :: string[], options :: Options) returns Child | error.Err
+```
+
+Start `program` with `arguments`, no shell, and carry on without waiting for
+its end. It shares this process's input and output. A program that does not
+exist is `NotFound` here, as for `execArgs`. Every child's end has to be taken
+with `ended` or `wait`, or the system keeps it in its list of processes.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function start(program :: string, arguments :: string[], options :: Options) returns Child | error.Err {
+    return Process.start(program, arguments, options, false)
+}
+```
+
+</details>
+
+### `launch`
+
+```doxa
+public function launch(program :: string, arguments :: string[], options :: Options) returns int | error.Err
+```
+
+Start `program` as `start` does, but on its own, as a launcher would: it has
+no input, no terminal can stop it along with this program, and nobody is told
+of its end. Returns the system's number for it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function launch(program :: string, arguments :: string[], options :: Options) returns int | error.Err {
+    const child is Process.start(program, arguments, options, true) as Child else { return child }
+    return child.process
 }
 ```
 
@@ -710,6 +940,25 @@ The whole content of the file `path`.
 ```doxa
 public function read(path :: string) returns string | error.Err {
     return File.read(path)
+}
+```
+
+</details>
+
+### `readUpTo`
+
+```doxa
+public function readUpTo(path :: string, most :: int) returns string | error.Err
+```
+
+The beginning of the file `path`, at most `most` bytes of it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function readUpTo(path :: string, most :: int) returns string | error.Err {
+    return File.readUpTo(path, most)
 }
 ```
 
@@ -2583,6 +2832,26 @@ Pause the program for `ms` milliseconds. Zero or less returns at once.
 ```doxa
 public function sleep(ms :: int) {
     Time.sleepMs(@string(ms));
+}
+```
+
+</details>
+
+### `sleepUs`
+
+```doxa
+public function sleepUs(us :: int)
+```
+
+Pause the program for `us` microseconds. Zero or less returns at once. The
+system can wake it some 50 microseconds late, or more when it is busy.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function sleepUs(us :: int) {
+    Time.sleepUs(us)
 }
 ```
 
@@ -4670,6 +4939,1237 @@ The smallest `byte`, 0x00.
 ```doxa
 public function minByte() returns byte {
     return 0x00
+}
+```
+
+</details>
+
+## `std.text`
+
+### `Store`
+
+```doxa
+public struct Store
+```
+
+Texts that change for as long as the program runs: titles, labels, the lines
+of a list. An arena frees nothing before its block ends, so a string variable
+that outlives the work on it keeps every string it ever held. A store writes
+each text over the old ones, and its size follows what it holds and not what it
+has held. A text is named by its number, counted from 0.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public struct Store {
+    # All texts, in words of eight bytes, which cost as much to write as single
+    # bytes would. A text begins on a word. The word before it says whose it is
+    # and how long, as number * SPAN + bytes.
+    words :: int[],
+    # Where each text begins, and its bytes, as start * SPAN + bytes.
+    runs :: int[],
+    used :: int,
+    live :: int,
+    # How many words may be used before texts are slid down over dead ones.
+    room :: int,
+    # While they are: everything before `packed` is in place, and `ahead` is the
+    # next to look at. A few are slid with each text that is written, so that no
+    # call has to wait for all of them.
+    sliding :: tetra,
+    packed :: int,
+    ahead :: int,
+
+    # A store with no texts.
+    public function new() returns Store {
+        return $Store { words is [], runs is [], used is 0, live is 0, room is 0, sliding is false, packed is 0, ahead is 0 }
+    }
+
+    # Add `text`, and return its number.
+    public method add(text :: string) returns int {
+        @push(this.runs, 0)
+        const number is @length(this.runs) - 1
+        this.set(number, text)
+        return number
+    }
+
+    # Make `text` the text `number`. Like `get`, `length` and `equals`, this
+    # faults on a number that `add` has not returned.
+    public method set(number :: int, text :: string) {
+        const n is @length(text)
+        const old is this.length(number)
+        this.live += n - old
+        # What takes as many words goes where the old text was.
+        if n > 0 and wordsIn(n) == wordsIn(old) then {
+            const place is this.start(number)
+            this.runs[number] is place * SPAN + n
+            this.sign(number)
+            for i while i < wordsIn(n) do i += 1 {
+                this.words[place + i] is Text.wordAt(text, i)
+            }
+            return
+        }
+        this.runs[number] is 0
+        if n == 0 then return
+        const count is wordsIn(n)
+        if not this.sliding and this.used + 1 + count > this.room then {
+            this.sliding is true
+            this.packed is 0
+            this.ahead is 0
+        }
+        if this.sliding then this.slide((1 + count) * PACE + LEAST)
+        const base is this.used + 1
+        this.runs[number] is base * SPAN + n
+        this.used is base + count
+        if @length(this.words) < base then @push(this.words, 0)
+        this.sign(number)
+        const there is @length(this.words) - base
+        const over is @min(there, count)
+        for i while i < over do i += 1 {
+            this.words[base + i] is Text.wordAt(text, i)
+        }
+        for i is over while i < count do i += 1 {
+            @push(this.words, Text.wordAt(text, i))
+        }
+    }
+
+    # The text `number`, copied out.
+    public method get(number :: int) returns string {
+        return Text.textAt(this.words, this.start(number), this.length(number))
+    }
+
+    # Whether the text `number` is `text`, without copying it out.
+    public method equals(number :: int, text :: string) returns tetra {
+        if this.length(number) != @length(text) then return false
+        return Text.isAt(this.words, this.start(number), text)
+    }
+
+    # How many bytes the text `number` has.
+    public method length(number :: int) returns int {
+        return this.runs[number] % SPAN
+    }
+
+    # How many texts there are.
+    public method count() returns int {
+        return @length(this.runs)
+    }
+
+    # How many bytes all texts have together.
+    public method held() returns int {
+        return this.live
+    }
+
+    # How many bytes the store takes for them.
+    public method capacity() returns int {
+        return @length(this.words) * 8
+    }
+
+    method start(number :: int) returns int {
+        return this.runs[number] // SPAN
+    }
+
+    # Writes before a text whose it is.
+    method sign(number :: int) {
+        this.words[this.start(number) - 1] is number * SPAN + this.length(number)
+    }
+
+    # Slides texts down until about so many words have moved, or all are in place.
+    method slide(most :: int) {
+        var left is most
+        while this.ahead < this.used and left > 0 {
+            const place is this.ahead + 1
+            const number is this.words[place - 1] // SPAN
+            const bytes is this.words[place - 1] % SPAN
+            const count is wordsIn(bytes)
+            this.ahead is place + count
+            left -= LOOK
+            # Dead unless the text it was written for is still here.
+            if this.runs[number] == place * SPAN + bytes then {
+                const target is this.packed + 1
+                if target < place then {
+                    for i is -1 while i < count do i += 1 {
+                        this.words[target + i] is this.words[place + i]
+                    }
+                    this.runs[number] is target * SPAN + bytes
+                    left -= count + 1
+                }
+                this.packed is target + count
+            }
+        }
+        if this.ahead < this.used then return
+        this.used is this.packed
+        this.sliding is false
+        if this.used * 2 > this.room then this.room is this.used * 2
+    }
+}
+```
+
+</details>
+
+#### `Store.new`
+
+```doxa
+public function new() returns Store
+```
+
+A store with no texts.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function new() returns Store {
+        return $Store { words is [], runs is [], used is 0, live is 0, room is 0, sliding is false, packed is 0, ahead is 0 }
+    }
+```
+
+</details>
+
+#### `Store.add`
+
+```doxa
+public method add(text :: string) returns int
+```
+
+Add `text`, and return its number.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method add(text :: string) returns int {
+        @push(this.runs, 0)
+        const number is @length(this.runs) - 1
+        this.set(number, text)
+        return number
+    }
+```
+
+</details>
+
+#### `Store.set`
+
+```doxa
+public method set(number :: int, text :: string)
+```
+
+Make `text` the text `number`. Like `get`, `length` and `equals`, this
+faults on a number that `add` has not returned.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method set(number :: int, text :: string) {
+        const n is @length(text)
+        const old is this.length(number)
+        this.live += n - old
+        # What takes as many words goes where the old text was.
+        if n > 0 and wordsIn(n) == wordsIn(old) then {
+            const place is this.start(number)
+            this.runs[number] is place * SPAN + n
+            this.sign(number)
+            for i while i < wordsIn(n) do i += 1 {
+                this.words[place + i] is Text.wordAt(text, i)
+            }
+            return
+        }
+        this.runs[number] is 0
+        if n == 0 then return
+        const count is wordsIn(n)
+        if not this.sliding and this.used + 1 + count > this.room then {
+            this.sliding is true
+            this.packed is 0
+            this.ahead is 0
+        }
+        if this.sliding then this.slide((1 + count) * PACE + LEAST)
+        const base is this.used + 1
+        this.runs[number] is base * SPAN + n
+        this.used is base + count
+        if @length(this.words) < base then @push(this.words, 0)
+        this.sign(number)
+        const there is @length(this.words) - base
+        const over is @min(there, count)
+        for i while i < over do i += 1 {
+            this.words[base + i] is Text.wordAt(text, i)
+        }
+        for i is over while i < count do i += 1 {
+            @push(this.words, Text.wordAt(text, i))
+        }
+    }
+```
+
+</details>
+
+#### `Store.get`
+
+```doxa
+public method get(number :: int) returns string
+```
+
+The text `number`, copied out.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method get(number :: int) returns string {
+        return Text.textAt(this.words, this.start(number), this.length(number))
+    }
+```
+
+</details>
+
+#### `Store.equals`
+
+```doxa
+public method equals(number :: int, text :: string) returns tetra
+```
+
+Whether the text `number` is `text`, without copying it out.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method equals(number :: int, text :: string) returns tetra {
+        if this.length(number) != @length(text) then return false
+        return Text.isAt(this.words, this.start(number), text)
+    }
+```
+
+</details>
+
+#### `Store.length`
+
+```doxa
+public method length(number :: int) returns int
+```
+
+How many bytes the text `number` has.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method length(number :: int) returns int {
+        return this.runs[number] % SPAN
+    }
+```
+
+</details>
+
+#### `Store.count`
+
+```doxa
+public method count() returns int
+```
+
+How many texts there are.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method count() returns int {
+        return @length(this.runs)
+    }
+```
+
+</details>
+
+#### `Store.held`
+
+```doxa
+public method held() returns int
+```
+
+How many bytes all texts have together.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method held() returns int {
+        return this.live
+    }
+```
+
+</details>
+
+#### `Store.capacity`
+
+```doxa
+public method capacity() returns int
+```
+
+How many bytes the store takes for them.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public method capacity() returns int {
+        return @length(this.words) * 8
+    }
+```
+
+</details>
+
+### `words`
+
+```doxa
+public function words(text :: string) returns string[]
+```
+
+What spaces, tabs and line ends divide, without them. None is empty.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function words(text :: string) returns string[] {
+    var found :: string[] is []
+    var start is 0
+    for i while i <= @length(text) do i += 1 {
+        if i == @length(text) or text[i] == " " or text[i] == "\n" or text[i] == "\t" or text[i] == "\r" then {
+            if i > start then @push(found, @slice(text, start, i - start))
+            start is i + 1
+        }
+    }
+    return found
+}
+```
+
+</details>
+
+### `lines`
+
+```doxa
+public function lines(text :: string) returns string[]
+```
+
+The lines of `text`, without the `\n` or `\r\n` that ends each. A line end at
+the end of `text` begins no further line.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function lines(text :: string) returns string[] {
+    var found :: string[] is []
+    var start is 0
+    for i while i < @length(text) do i += 1 {
+        if text[i] == "\n" then {
+            const end is if i > start and text[i - 1] == "\r" then i - 1 else i
+            @push(found, @slice(text, start, end - start))
+            start is i + 1
+        }
+    }
+    if start < @length(text) then @push(found, @slice(text, start, @length(text) - start))
+    return found
+}
+```
+
+</details>
+
+### `split`
+
+```doxa
+public function split(text :: string, separator :: string) returns string[]
+```
+
+The parts of `text` between each `separator`, one more than there are
+separators, so some can be empty. An empty separator divides nothing.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function split(text :: string, separator :: string) returns string[] {
+    var found :: string[] is []
+    const size is @length(separator)
+    var start is 0
+    if size > 0 then {
+        var i is 0
+        while i + size <= @length(text) {
+            if text[i] == separator[0] and @slice(text, i, size) == separator then {
+                @push(found, @slice(text, start, i - start))
+                i += size
+                start is i
+            } else {
+                i += 1
+            }
+        }
+    }
+    @push(found, @slice(text, start, @length(text) - start))
+    return found
+}
+```
+
+</details>
+
+### `startsWith`
+
+```doxa
+public function startsWith(text :: string, beginning :: string) returns tetra
+```
+
+Whether `text` begins with `beginning`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function startsWith(text :: string, beginning :: string) returns tetra {
+    const n is @length(beginning)
+    return @length(text) >= n and @slice(text, 0, n) == beginning
+}
+```
+
+</details>
+
+### `endsWith`
+
+```doxa
+public function endsWith(text :: string, ending :: string) returns tetra
+```
+
+Whether `text` ends with `ending`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function endsWith(text :: string, ending :: string) returns tetra {
+    const n is @length(ending)
+    return @length(text) >= n and @slice(text, @length(text) - n, n) == ending
+}
+```
+
+</details>
+
+### `printable`
+
+```doxa
+public function printable(text :: string) returns string
+```
+
+`text` without what could harm where it is shown in one line, for text that
+somebody else wrote: control characters, line ends included, characters that
+turn the direction of the text around them, and bytes that are not UTF-8.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function printable(text :: string) returns string {
+    return Text.printable(text)
+}
+```
+
+</details>
+
+### `cut`
+
+```doxa
+public function cut(text :: string, most :: int) returns string
+```
+
+The beginning of `text`, at most `most` bytes of it, that divides no UTF-8
+character.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function cut(text :: string, most :: int) returns string {
+    return @slice(text, 0, Text.cutAt(text, most))
+}
+```
+
+</details>
+
+## `std.sort`
+
+### `ascending`
+
+```doxa
+public function ascending(^list :: int[] | float[] | string[])
+```
+
+Sort `list` in place, the least first. Strings are compared byte by byte, so
+every capital letter comes before every small one.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function ascending(^list :: int[] | float[] | string[]) {
+    const places is order(list)
+    match list {
+        int[] then {
+            const old is list
+            each index at i in places { list[i] is old[index] }
+        }
+        float[] then {
+            const old is list
+            each index at i in places { list[i] is old[index] }
+        }
+        string[] then {
+            const old is list
+            each index at i in places { list[i] is old[index] }
+        }
+    }
+}
+```
+
+</details>
+
+### `order`
+
+```doxa
+public function order(keys :: int[] | float[] | string[]) returns int[]
+```
+
+The indices of `keys` in ascending order of the keys, and equal keys in the
+order they are in. It sorts what has no order of its own, or several arrays
+that belong together: take the structs, or the rows, in the order of a key.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function order(keys :: int[] | float[] | string[]) returns int[] {
+    match keys {
+        int[] then { return Sort.ints(keys) }
+        float[] then { return Sort.floats(keys) }
+        string[] then { return Sort.strings(keys) }
+    }
+}
+```
+
+</details>
+
+## `std.wait`
+
+### `any`
+
+```doxa
+public function any(sources :: int[], timeout_ms :: int) returns tetra[] | error.Err
+```
+
+Wait until one of `sources` has something for the program, or `timeout_ms`
+have passed: 0 does not wait, and a negative timeout waits for good. The
+result says for each source whether it is ready. A source is a number that
+another module gives out for what it waits for: `channel.source()`,
+`process.Child.source`, `stops()`; on Linux and macOS it is a file descriptor.
+-1 stands for none, and is never ready. One that is closed is `InvalidInput`,
+`InvalidHandle`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function any(sources :: int[], timeout_ms :: int) returns tetra[] | error.Err {
+    return Wait.any(sources, timeout_ms)
+}
+```
+
+</details>
+
+### `stops`
+
+```doxa
+public function stops() returns int | error.Err
+```
+
+A source that is ready once the program is asked to stop: by Ctrl+C, by the
+system, or as its terminal closes. From the first call on that no longer ends
+the program, which has to look at `isStopping` and end by itself. Programs it
+starts are not affected.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function stops() returns int | error.Err {
+    return Wait.stops()
+}
+```
+
+</details>
+
+### `isStopping`
+
+```doxa
+public function isStopping() returns tetra
+```
+
+Whether the program has been asked to stop since the first call of `stops`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function isStopping() returns tetra {
+    return Wait.isStopping()
+}
+```
+
+</details>
+
+## `std.channel`
+
+### `Kind`
+
+```doxa
+public enum Kind
+```
+
+What an `Event` says: a program has connected to a listener, a message is
+there to be taken, or the peer has ended and its connection with it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public enum Kind {
+    Opened,
+    Message,
+    Ended,
+}
+```
+
+</details>
+
+### `Event`
+
+```doxa
+public struct Event
+```
+
+Something that has happened on `connection`. `code` is what the sender gave
+`begin` for a `Message`, and 0 for the others.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public struct Event {
+    public kind :: Kind,
+    public connection :: int,
+    public code :: int,
+}
+```
+
+</details>
+
+### `Pair`
+
+```doxa
+public struct Pair
+```
+
+The two ends of a new connection: this program's, and the one to lend to a
+program it starts (`process.Options.lend`).
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public struct Pair {
+    public connection :: int,
+    public theirs :: int,
+}
+```
+
+</details>
+
+### `listen`
+
+```doxa
+public function listen(path :: string) returns int | error.Err
+```
+
+Take connections at the socket `path`, from programs of the same user only.
+Each is an `Opened` event. Returns the listener, for `close`. A socket that a
+crashed program left there is replaced; one that is being served, or any other
+file, is `AlreadyExists`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function listen(path :: string) returns int | error.Err {
+    return Channel.listen(path)
+}
+```
+
+</details>
+
+### `connect`
+
+```doxa
+public function connect(path :: string) returns int | error.Err
+```
+
+Connect to the program that listens at the socket `path`. Without one it is
+`NotFound`, or `Unreachable` where a crashed one has left its socket.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function connect(path :: string) returns int | error.Err {
+    return Channel.connect(path)
+}
+```
+
+</details>
+
+### `pair`
+
+```doxa
+public function pair() returns Pair | error.Err
+```
+
+Make a connection for a program that is about to be started. Nobody else can
+reach it, so what comes from it comes from that program.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function pair() returns Pair | error.Err {
+    return Channel.pair()
+}
+```
+
+</details>
+
+### `inherited`
+
+```doxa
+public function inherited(name :: string) returns int | error.Err
+```
+
+The connection that this program was started with, whose number is in the
+environment variable `name`. That variable is then gone, so that programs this
+one starts do not take the connection for theirs. `NotFound` when it is not set.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function inherited(name :: string) returns int | error.Err {
+    return Channel.inherited(name)
+}
+```
+
+</details>
+
+### `adopt`
+
+```doxa
+public function adopt(handle :: int) returns int | error.Err
+```
+
+Make the stream socket `handle`, which this program has from elsewhere, a
+connection, which then owns it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function adopt(handle :: int) returns int | error.Err {
+    return Channel.adopt(handle)
+}
+```
+
+</details>
+
+### `source`
+
+```doxa
+public function source() returns int | error.Err
+```
+
+What `wait.any` waits on for all connections and listeners together. It is
+ready as long as `next` may have something.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function source() returns int | error.Err {
+    return Channel.source()
+}
+```
+
+</details>
+
+### `next`
+
+```doxa
+public function next() returns Event | nothing
+```
+
+The next event, or `nothing` if none is there; it never waits. Peers take
+turns, so a busy one does not hide the others. The values of the message it
+tells of can be taken until the next call. What could not be sent yet goes out
+here too, so a program that serves has to keep calling it.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function next() returns Event | nothing {
+    const found is Channel.next()
+    if found.kind == 1 then return $Event { kind is Kind.Opened, connection is found.connection, code is 0 }
+    if found.kind == 2 then return $Event { kind is Kind.Message, connection is found.connection, code is found.code }
+    if found.kind == 3 then return $Event { kind is Kind.Ended, connection is found.connection, code is 0 }
+    return nothing
+}
+```
+
+</details>
+
+### `processOf`
+
+```doxa
+public function processOf(connection :: int) returns int
+```
+
+The system's number for the program behind a connection that a listener took,
+or 0 where it is not known: for the others, and on macOS.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function processOf(connection :: int) returns int {
+    return Channel.processOf(connection)
+}
+```
+
+</details>
+
+### `close`
+
+```doxa
+public function close(handle :: int) returns nothing | error.Err
+```
+
+End a connection, without an `Ended` event, or stop a listener and delete its
+socket. One that is not there is `InvalidInput`, `InvalidHandle`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function close(handle :: int) returns nothing | error.Err {
+    return Channel.close(handle)
+}
+```
+
+</details>
+
+### `takeInt`
+
+```doxa
+public function takeInt() returns int
+```
+
+The message's next value, written with `putInt`. Like every `take`, it
+returns 0 or "" if the message has no such value left, and `isWhole` is false
+from then on: take everything, and check once.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function takeInt() returns int {
+    return Channel.takeInt()
+}
+```
+
+</details>
+
+### `takeInt32`
+
+```doxa
+public function takeInt32() returns int
+```
+
+The message's next value, written with `putInt32`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function takeInt32() returns int {
+    return Channel.takeInt32()
+}
+```
+
+</details>
+
+### `takeFloat`
+
+```doxa
+public function takeFloat() returns float
+```
+
+The message's next value, written with `putFloat`. Infinity and NaN, which
+only another language can have sent, count as no value.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function takeFloat() returns float {
+    return Channel.takeFloat()
+}
+```
+
+</details>
+
+### `takeText`
+
+```doxa
+public function takeText() returns string
+```
+
+The message's next value, written with `putText`. It need not be UTF-8.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function takeText() returns string {
+    return Channel.takeText()
+}
+```
+
+</details>
+
+### `takeRest`
+
+```doxa
+public function takeRest() returns string
+```
+
+All that is left of the message, as it was sent.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function takeRest() returns string {
+    return Channel.takeRest()
+}
+```
+
+</details>
+
+### `isWhole`
+
+```doxa
+public function isWhole() returns tetra
+```
+
+Whether the message held exactly the values that were taken from it. Check
+this before acting on any of them.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function isWhole() returns tetra {
+    return Channel.isWhole()
+}
+```
+
+</details>
+
+### `isSpoiled`
+
+```doxa
+public function isSpoiled() returns tetra
+```
+
+Whether a value was taken that the message did not have. A loop over a count
+that the peer has sent should end on this, or a wrong count keeps it running
+long after the message is over.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function isSpoiled() returns tetra {
+    return Channel.isSpoiled()
+}
+```
+
+</details>
+
+### `begin`
+
+```doxa
+public function begin(connection :: int, code :: int)
+```
+
+Begin a message to `connection`, of a kind the two programs have agreed on:
+`code` is from 1 to 4294967295. Put its values next, then `finish`. One that
+was begun before and not finished is dropped.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function begin(connection :: int, code :: int) {
+    Channel.begin(connection, code)
+}
+```
+
+</details>
+
+### `putInt`
+
+```doxa
+public function putInt(value :: int)
+```
+
+Add an integer, in eight bytes.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function putInt(value :: int) {
+    Channel.putInt(value)
+}
+```
+
+</details>
+
+### `putInt32`
+
+```doxa
+public function putInt32(value :: int)
+```
+
+Add an integer in four bytes, for a protocol that has them. One that does not
+fit is refused by `finish`.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function putInt32(value :: int) {
+    Channel.putInt32(value)
+}
+```
+
+</details>
+
+### `putFloat`
+
+```doxa
+public function putFloat(value :: float)
+```
+
+Add a float, in eight bytes.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function putFloat(value :: float) {
+    Channel.putFloat(value)
+}
+```
+
+</details>
+
+### `putText`
+
+```doxa
+public function putText(value :: string)
+```
+
+Add a text: its length in four bytes, then its bytes.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function putText(value :: string) {
+    Channel.putText(value)
+}
+```
+
+</details>
+
+### `putRest`
+
+```doxa
+public function putRest(value :: string)
+```
+
+Add the bytes of `value` alone, as the message's last value.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function putRest(value :: string) {
+    Channel.putRest(value)
+}
+```
+
+</details>
+
+### `finish`
+
+```doxa
+public function finish() returns nothing | error.Err
+```
+
+Send the message that was begun. One that cannot be sent is dropped whole:
+`Closed` if the peer has ended, and `InvalidInput` if there is no such
+connection or if the message is more than 1 MiB or holds a value that does not
+fit. Over a connection this program made with `connect` or was given, it
+waits until the peer has room. To others it never waits: one that leaves
+4 MiB unread is cut off, and its `Ended` event follows.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function finish() returns nothing | error.Err {
+    return Channel.finish()
+}
+```
+
+</details>
+
+### `unread`
+
+```doxa
+public function unread(connection :: int) returns int
+```
+
+How many bytes `connection` has not read yet: a program can leave out what a
+slow peer can miss.
+
+<details>
+<summary>Source</summary>
+
+```doxa
+public function unread(connection :: int) returns int {
+    return Channel.unread(connection)
 }
 ```
 

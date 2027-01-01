@@ -1,0 +1,74 @@
+zig Sort {
+    const std = @import("std");
+
+    extern fn doxa_out_of_memory() callconv(.c) noreturn;
+
+    // Memory for one call, reset when the next call begins. The wrapper copies
+    // a returned array into the caller's arena before returning.
+    fn scratch() std.mem.Allocator {
+        const State = struct {
+            var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        };
+        _ = State.arena.reset(.{ .retain_with_limit = 64 * 1024 });
+        return State.arena.allocator();
+    }
+
+    /// The indices of `keys` in the order of what is there, equal ones in the
+    /// order they are in.
+    fn order(comptime T: type, keys: []const T) []const i64 {
+        const found = scratch().alloc(i64, keys.len) catch doxa_out_of_memory();
+        for (found, 0..) |*index, i| index.* = @intCast(i);
+        std.sort.pdq(i64, found, keys, struct {
+            fn before(all: []const T, a: i64, b: i64) bool {
+                const x = all[@intCast(a)];
+                const y = all[@intCast(b)];
+                const how = if (T == []const u8) std.mem.order(u8, x, y) else std.math.order(x, y);
+                return if (how == .eq) a < b else how == .lt;
+            }
+        }.before);
+        return found;
+    }
+
+    pub fn ints(keys: []const i64) []const i64 {
+        return order(i64, keys);
+    }
+
+    pub fn floats(keys: []const f64) []const i64 {
+        return order(f64, keys);
+    }
+
+    pub fn strings(keys: []const []const u8) []const i64 {
+        return order([]const u8, keys);
+    }
+}
+
+# Sort `list` in place, the least first. Strings are compared byte by byte, so
+# every capital letter comes before every small one.
+public function ascending(^list :: int[] | float[] | string[]) {
+    const places is order(list)
+    match list {
+        int[] then {
+            const old is list
+            each index at i in places { list[i] is old[index] }
+        }
+        float[] then {
+            const old is list
+            each index at i in places { list[i] is old[index] }
+        }
+        string[] then {
+            const old is list
+            each index at i in places { list[i] is old[index] }
+        }
+    }
+}
+
+# The indices of `keys` in ascending order of the keys, and equal keys in the
+# order they are in. It sorts what has no order of its own, or several arrays
+# that belong together: take the structs, or the rows, in the order of a key.
+public function order(keys :: int[] | float[] | string[]) returns int[] {
+    match keys {
+        int[] then { return Sort.ints(keys) }
+        float[] then { return Sort.floats(keys) }
+        string[] then { return Sort.strings(keys) }
+    }
+}

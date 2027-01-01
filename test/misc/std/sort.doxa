@@ -1,0 +1,41 @@
+# std.sort: each kind of list, equal keys, and lists that have no order.
+import sort from @std()
+
+struct Row {
+    public name :: string,
+    public size :: int,
+}
+
+entry function main() {
+    var ints :: int[] is [3, -1, 2, 3, 0]
+    sort.ascending(^ints)
+    var floats :: float[] is [2.5, -0.5, 1.0]
+    sort.ascending(^floats)
+    var names :: string[] is ["pear", "Fig", "apple", "", "app"]
+    sort.ascending(^names)
+    @print("{ints} {floats} {names}\n")
+
+    var none :: string[] is []
+    sort.ascending(^none)
+    @print("{none} {sort.order(none)}\n")
+
+    # Equal keys stay in the order they are in.
+    const rows :: Row[] is [$Row { name is "b", size is 2 }, $Row { name is "a", size is 1 }, $Row { name is "c", size is 2 }, $Row { name is "d", size is 1 }]
+    var sizes :: int[] is []
+    each row in rows { @push(sizes, row.size) }
+    each index in sort.order(sizes) { @print("{rows[index].name}{rows[index].size} ") }
+    @print("\n")
+
+    var many :: int[] is []
+    var seed is 1
+    for i while i < 5000 do i += 1 {
+        seed is (seed * 1103515245 + 12345) % 2147483648
+        @push(many, seed // 65536 % 700)
+    }
+    sort.ascending(^many)
+    var sorted is true
+    for i is 1 while i < 5000 do i += 1 {
+        if many[i - 1] > many[i] then sorted is false
+    }
+    @print("many {sorted}\n")
+}

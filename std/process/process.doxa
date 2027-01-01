@@ -33,10 +33,73 @@ struct EnvValue {
     public value :: string,
 }
 
+# What `start` and `launch` can be told besides the program and its arguments.
+public struct Options {
+    # The working directory, or "" for this program's own.
+    public dir :: string,
+    # Set in the program's environment over this one's own, as for `execArgsEnv`.
+    public env_keys :: string[],
+    public env_values :: string[],
+    # Left out of it.
+    public env_without :: string[],
+    # One end of a connection that the program is to have, such as
+    # `channel.Pair.theirs`, or -1. It is the program's from then on, also if the
+    # program does not start: this one can no longer use it.
+    public lend :: int,
+    # The environment variable that tells the program its number for it.
+    public lend_as :: string,
+
+    # Nothing but the program and its arguments.
+    public function new() returns Options {
+        return $Options { dir is "", env_keys is [], env_values is [], env_without is [], lend is -1, lend_as is "" }
+    }
+}
+
+# A program that `start` started, running beside this one.
+public struct Child {
+    # The system's number for it.
+    public process :: int,
+    # Ready for `wait.any` once the program has ended, and until `ended` or
+    # `wait` tells how. -1 where the system has no such thing.
+    public source :: int,
+
+    # How the program ended, or `nothing` while it runs. This tells it once: from
+    # then on the child is gone, and asking again is `InvalidInput`,
+    # `InvalidHandle`.
+    public method ended() returns Term | nothing | error.Err {
+        const found is Process.ended(this.process, false) as Ending else { return found }
+        if not found.over then return nothing
+        return found.term
+    }
+
+    # Wait for the program to end, and return how it did. As with `ended`, the
+    # child is gone then.
+    public method wait() returns Term | error.Err {
+        const found is Process.ended(this.process, true) as Ending else { return found }
+        return found.term
+    }
+
+    # Ask the program to end, which it can take its time for, or refuse.
+    public method stop() returns nothing | error.Err {
+        return Process.stop(this.process, false)
+    }
+
+    # End the program at once.
+    public method kill() returns nothing | error.Err {
+        return Process.stop(this.process, true)
+    }
+}
+
+struct Ending {
+    public over :: tetra,
+    public term :: Term,
+}
+
 zig Process {
     const errors = @import("../error.zig");
     const std = @import("std");
     const builtin = @import("builtin");
+    const engine = @import("child.zig");
 
     extern fn doxa_argc() callconv(.c) i32;
     extern fn doxa_argv(index: i32) callconv(.c) ?[*:0]const u8;
@@ -197,6 +260,61 @@ zig Process {
         return run(alloc, try argvOf(alloc, program, args), try environOf(alloc, env_keys, env_values));
     }
 
+    /// Where `program` may lie: as it is written, or in each folder of `PATH`.
+    fn candidatesOf(alloc: std.mem.Allocator, program: []const u8, path: []const u8) ![]const [*:0]const u8 {
+        var found: std.ArrayList([*:0]const u8) = .empty;
+        if (std.mem.indexOfScalar(u8, program, '/') != null) {
+            try found.append(alloc, try alloc.dupeZ(u8, program));
+        } else if (program.len > 0) {
+            var folders = std.mem.splitScalar(u8, path, ':');
+            // An empty one is the working directory.
+            while (folders.next()) |folder| try found.append(alloc, try std.fmt.allocPrintSentinel(alloc, "{s}{s}{s}", .{ folder, if (folder.len > 0) "/" else "./", program }, 0));
+        }
+        return found.items;
+    }
+
+    pub fn start(program: []const u8, args: []const []const u8, options: DoxaStruct_Options, alone: bool) @"DoxaError_error.Err"!DoxaStruct_Child {
+        if (builtin.os.tag == .windows or builtin.os.tag == .wasi) return error.OperationUnsupported;
+        const alloc = scratch();
+        const lend: std.c.fd_t = if (options.lend < 0) -1 else std.math.cast(std.c.fd_t, options.lend) orelse return error.InvalidHandle;
+        var lent = lend;
+        errdefer if (lent >= 0) {
+            _ = std.c.close(lent);
+        };
+        try checkArgument(options.dir);
+        const given = try argvOf(alloc, program, args);
+        const argv = try alloc.allocSentinel(?[*:0]const u8, given.len, null);
+        for (argv, given) |*to, arg| to.* = try alloc.dupeZ(u8, arg);
+        var env: std.process.Environ.Map = if (try environOf(alloc, options.env_keys, options.env_values)) |changed| changed.* else if (doxa_environ()) |parent| try parent.clone(alloc) else .init(alloc);
+        for (options.env_without) |key| _ = env.orderedRemove(key);
+        if (lend >= 0 and options.lend_as.len > 0) {
+            if (!std.process.Environ.Map.validateKeyForPut(options.lend_as)) return error.InvalidEnvironment;
+            try env.put(options.lend_as, "3");
+        }
+        const block = try env.createPosixBlock(alloc, .{});
+        const plan: engine.Plan = .{
+            .argv = argv.ptr,
+            .candidates = try candidatesOf(alloc, program, env.get("PATH") orelse "/usr/local/bin:/bin:/usr/bin"),
+            .env = block.slice.ptr,
+            .dir = if (options.dir.len > 0) try alloc.dupeZ(u8, options.dir) else null,
+            .lend = lend,
+            .alone = alone,
+        };
+        // The engine closes it from here on.
+        lent = -1;
+        const started = try engine.start(plan);
+        return .{ .process = started.process, .source = started.source };
+    }
+
+    pub fn ended(process: i64, patient: bool) @"DoxaError_error.Err"!DoxaStruct_Ending {
+        const term = try engine.ended(process, patient) orelse return .{ .over = false, .term = .{ .kind = 3, .code = 0 } };
+        return .{ .over = true, .term = termOf(term) };
+    }
+
+    pub fn stop(process: i64, by_force: bool) @"DoxaError_error.Err"!void {
+        return engine.stop(process, by_force);
+    }
+
     pub fn argCount() i64 {
         return doxa_argc();
     }
@@ -274,6 +392,22 @@ public function execCaptureArgs(program :: string, arguments :: string[]) return
 # environment, over this process's own.
 public function execCaptureEnv(program :: string, arguments :: string[], env_keys :: string[], env_values :: string[]) returns Run | error.Err {
     return Process.captureArgs(program, arguments, env_keys, env_values)
+}
+
+# Start `program` with `arguments`, no shell, and carry on without waiting for
+# its end. It shares this process's input and output. A program that does not
+# exist is `NotFound` here, as for `execArgs`. Every child's end has to be taken
+# with `ended` or `wait`, or the system keeps it in its list of processes.
+public function start(program :: string, arguments :: string[], options :: Options) returns Child | error.Err {
+    return Process.start(program, arguments, options, false)
+}
+
+# Start `program` as `start` does, but on its own, as a launcher would: it has
+# no input, no terminal can stop it along with this program, and nobody is told
+# of its end. Returns the system's number for it.
+public function launch(program :: string, arguments :: string[], options :: Options) returns int | error.Err {
+    const child is Process.start(program, arguments, options, true) as Child else { return child }
+    return child.process
 }
 
 # The program's command-line arguments, the program's own path first.

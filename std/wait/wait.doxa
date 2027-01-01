@@ -1,0 +1,46 @@
+module error from "../error.doxa"
+
+zig Wait {
+    const errors = @import("../error.zig");
+    const engine = @import("wait.zig");
+
+    pub fn any(sources: []const i64, timeout_ms: i64) @"DoxaError_error.Err"![]const bool {
+        return engine.any(sources, timeout_ms);
+    }
+
+    pub fn stops() @"DoxaError_error.Err"!i64 {
+        return engine.stops();
+    }
+
+    pub fn isStopping() bool {
+        return engine.isStopping();
+    }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
+}
+
+# Wait until one of `sources` has something for the program, or `timeout_ms`
+# have passed: 0 does not wait, and a negative timeout waits for good. The
+# result says for each source whether it is ready. A source is a number that
+# another module gives out for what it waits for: `channel.source()`,
+# `process.Child.source`, `stops()`; on Linux and macOS it is a file descriptor.
+# -1 stands for none, and is never ready. One that is closed is `InvalidInput`,
+# `InvalidHandle`.
+public function any(sources :: int[], timeout_ms :: int) returns tetra[] | error.Err {
+    return Wait.any(sources, timeout_ms)
+}
+
+# A source that is ready once the program is asked to stop: by Ctrl+C, by the
+# system, or as its terminal closes. From the first call on that no longer ends
+# the program, which has to look at `isStopping` and end by itself. Programs it
+# starts are not affected.
+public function stops() returns int | error.Err {
+    return Wait.stops()
+}
+
+# Whether the program has been asked to stop since the first call of `stops`.
+public function isStopping() returns tetra {
+    return Wait.isStopping()
+}

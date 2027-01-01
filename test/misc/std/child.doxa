@@ -1,0 +1,57 @@
+# std.process.start: how children end, what they get, and what goes wrong.
+import channel, process, wait from @std()
+
+function shell(script :: string, options :: process.Options) returns process.Child {
+    return process.start("sh", ["-c", script], options) as process.Child else { @panic("sh does not start") }
+}
+
+entry function main() {
+    const plain is process.Options.new()
+    @print("{process.start("no-such-program", [], plain)}\n")
+    @print("{process.start("./test/misc/std/child.doxa", [], plain)}\n")
+    var nowhere is process.Options.new()
+    nowhere.dir is "/no/such/folder"
+    @print("{process.start("sh", [], nowhere)}\n")
+
+    var options is process.Options.new()
+    options.dir is "/"
+    options.env_keys is ["GIVEN"]
+    options.env_values is ["yes"]
+    options.env_without is ["HOME"]
+    const child is shell("test \"$PWD $GIVEN $HOME\" = '/ yes ' && exit 3", options)
+    const ready is wait.any([child.source], 10000) as tetra[] else { @panic("cannot wait") }
+    @print("{ready} {child.ended()} then {child.ended()}\n")
+
+    # It runs until it is told to stop.
+    const long is shell("exec sleep 60", plain)
+    const early is wait.any([long.source], 20) as tetra[] else { return }
+    @print("{early} {long.ended()}")
+    long.stop()
+    @print(" {long.wait()}\n")
+
+    # A connection from birth. This end sees the child's end, as no copy of the
+    # other is left here. The child sends one message of code 9 holding "hi".
+    const pair is channel.pair() as channel.Pair else { @panic("pair") }
+    var lent is process.Options.new()
+    lent.lend is pair.theirs
+    lent.lend_as is "LINK"
+    const speaker is shell("printf '\\002\\000\\000\\000\\011\\000\\000\\000hi' >&$LINK", lent)
+    const source is channel.source() as int else { return }
+    var open is true
+    while open {
+        const event is channel.next()
+        event as channel.Event then {
+            @print("{event.kind} {event.code} [{channel.takeRest()}] ")
+            if event.kind == channel.Kind.Ended then open is false
+        } else {
+            wait.any([source], 10000)
+        }
+    }
+    const end is speaker.wait() as process.Term else { return }
+    @print("{end.succeeded()}\n")
+
+    # Started on its own, a program is nobody's child here.
+    const own is process.launch("sh", ["-c", "exit 0"], plain)
+    own as int then { @print("launched {own > 0}") } else { @print("{own}") }
+    @print(" {process.launch("no-such-program", [], plain)}\n")
+}

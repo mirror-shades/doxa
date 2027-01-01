@@ -1,0 +1,78 @@
+# std.text: a store against a plain list of strings through random changes, and
+# the functions on their edge cases.
+import text from @std()
+
+function pick(^seed :: int, count :: int) returns int {
+    seed is (seed * 1103515245 + 12345) % 2147483648
+    return seed // 65536 % count
+}
+
+function body(^seed :: int, most :: int) returns string {
+    var out is ""
+    const n is pick(^seed, most)
+    const tag is pick(^seed, 9000)
+    while @length(out) < n {
+        @push(out, "{tag}-{@length(out)};")
+    }
+    return out
+}
+
+function compareWithList() {
+    var seed is 7
+    var most is 0
+    var top is 0
+    var store is text.Store.new()
+    var model :: string[] is []
+    for i while i < 100 do i += 1 {
+        const first is body(^seed, 20)
+        @assert(store.add(first) == i, "number {i}")
+        @push(model, first)
+    }
+    for turn while turn < 6000 do turn += 1 {
+        const r is pick(^seed, 100)
+        const long is if pick(^seed, 40) == 0 then 6000 else 60
+        const now is if pick(^seed, 8) == 0 then "" else body(^seed, long)
+        store.set(r, now)
+        model[r] is now
+        if turn % 200 == 0 then {
+            var live is 0
+            for i while i < 100 do i += 1 {
+                @assert(store.get(i) == model[i], "turn {turn} text {i}")
+                @assert(store.equals(i, model[i]), "turn {turn} equals {i}")
+                live += @length(model[i])
+            }
+            @assert(store.held() == live, "held")
+            most is @max(most, store.capacity())
+            top is @max(top, live)
+        }
+    }
+    # Room is twice what is in use, and a quarter more is written while texts
+    # slide down; the smallest room counts for more the fewer there are.
+    @print("store: {store.count()} texts, bounded {most < top * 4 + 16384}\n")
+}
+
+function shown(parts :: string[]) returns string {
+    var out is ""
+    each part in parts {
+        @push(out, "[{part}]")
+    }
+    return out
+}
+
+entry function main() {
+    compareWithList()
+    var store is text.Store.new()
+    const a is store.add("one")
+    const b is store.add("")
+    store.set(a, "three")
+    store.set(b, "a text of more than eight bytes")
+    @print("{store.get(a)} {store.length(a)} {store.equals(a, "one")} {store.equals(a, "three")} {store.get(b)}\n")
+
+    @print("words {shown(text.words("  a\tbc \r\n d"))} {shown(text.words(" \n"))}{shown(text.words(""))}.\n")
+    @print("lines {shown(text.lines("a\n\nb\r\nc"))} {shown(text.lines("a\n"))} {shown(text.lines("\n"))}{shown(text.lines(""))}.\n")
+    @print("split {shown(text.split("a,b,,", ","))} {shown(text.split("a::b:c", "::"))} {shown(text.split("", ","))} {shown(text.split("ab", ""))}\n")
+    @print("starts {text.startsWith("swen", "sw")} {text.startsWith("s", "sw")} {text.startsWith("s", "")}\n")
+    @print("ends {text.endsWith("a.txt", ".txt")} {text.endsWith("txt", ".txt")} {text.endsWith("", "")}\n")
+    @print("printable {text.printable("a\n\tb\u{202e}c日\u{7f}é")}.\n")
+    @print("cut [{text.cut("a日本", 3)}] [{text.cut("a日本", 4)}] [{text.cut("a日本", 99)}] [{text.cut("abc", -1)}]\n")
+}

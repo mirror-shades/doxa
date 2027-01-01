@@ -1,0 +1,304 @@
+zig Text {
+    const std = @import("std");
+
+    // Memory for one call, reset when the next call begins. The wrapper copies
+    // a returned string into the caller's arena before returning.
+    fn scratch() std.mem.Allocator {
+        const State = struct {
+            var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        };
+        _ = State.arena.reset(.{ .retain_with_limit = 64 * 1024 });
+        return State.arena.allocator();
+    }
+
+    /// The eight bytes of `text` from `i * 8` on, with zeros after its end.
+    pub fn wordAt(text: []const u8, i: i64) i64 {
+        const rest = text[@as(usize, @intCast(i)) * 8 ..];
+        if (rest.len >= 8) return @bitCast(rest[0..8].*);
+        var last = [_]u8{0} ** 8;
+        @memcpy(last[0..rest.len], rest);
+        return @bitCast(last);
+    }
+
+    /// The `n` bytes that begin at the word `start`.
+    pub fn textAt(words_: []const i64, start: i64, n: i64) []const u8 {
+        return std.mem.sliceAsBytes(words_[@intCast(start)..])[0..@intCast(n)];
+    }
+
+    pub fn isAt(words_: []const i64, start: i64, text: []const u8) bool {
+        return std.mem.eql(u8, textAt(words_, start, @intCast(text.len)), text);
+    }
+
+    extern fn doxa_out_of_memory() callconv(.c) noreturn;
+
+    pub fn printable(text: []const u8) []const u8 {
+        const out = scratch().alloc(u8, text.len) catch doxa_out_of_memory();
+        var len: usize = 0;
+        var i: usize = 0;
+        while (i < text.len) {
+            const size = std.unicode.utf8ByteSequenceLength(text[i]) catch 0;
+            const point: ?u21 = if (size == 0 or i + size > text.len) null else std.unicode.utf8Decode(text[i..][0..size]) catch null;
+            const shown = point orelse {
+                i += 1;
+                continue;
+            };
+            switch (shown) {
+                // Control characters, then what ends a line or turns the
+                // direction of the text around it.
+                0...0x1f, 0x7f...0x9f, 0x2028...0x202e, 0x2066...0x2069 => {},
+                else => {
+                    @memcpy(out[len..][0..size], text[i..][0..size]);
+                    len += size;
+                },
+            }
+            i += size;
+        }
+        return out[0..len];
+    }
+
+    pub fn cutAt(text: []const u8, most: i64) i64 {
+        if (most <= 0) return 0;
+        if (most >= text.len) return @intCast(text.len);
+        var end: usize = @intCast(most);
+        // A character is at most three bytes behind its last one. More of these
+        // in a row are no UTF-8, and are cut anywhere.
+        var back: usize = 0;
+        while (end > 0 and back < 3 and text[end] & 0xc0 == 0x80) : (back += 1) end -= 1;
+        return @intCast(if (text[end] & 0xc0 == 0x80) @as(usize, @intCast(most)) else end);
+    }
+}
+
+# A run's place and its length are one number, as place * SPAN + bytes.
+const SPAN is 2147483648
+# How many words are slid for each that is written, and at least. With 4, the
+# array is at most a quarter longer than `room` when all of it has been slid.
+const PACE is 4
+const LEAST is 512
+# What it costs to look at a run, in words slid.
+const LOOK is 4
+
+# Texts that change for as long as the program runs: titles, labels, the lines
+# of a list. An arena frees nothing before its block ends, so a string variable
+# that outlives the work on it keeps every string it ever held. A store writes
+# each text over the old ones, and its size follows what it holds and not what it
+# has held. A text is named by its number, counted from 0.
+public struct Store {
+    # All texts, in words of eight bytes, which cost as much to write as single
+    # bytes would. A text begins on a word. The word before it says whose it is
+    # and how long, as number * SPAN + bytes.
+    words :: int[],
+    # Where each text begins, and its bytes, as start * SPAN + bytes.
+    runs :: int[],
+    used :: int,
+    live :: int,
+    # How many words may be used before texts are slid down over dead ones.
+    room :: int,
+    # While they are: everything before `packed` is in place, and `ahead` is the
+    # next to look at. A few are slid with each text that is written, so that no
+    # call has to wait for all of them.
+    sliding :: tetra,
+    packed :: int,
+    ahead :: int,
+
+    # A store with no texts.
+    public function new() returns Store {
+        return $Store { words is [], runs is [], used is 0, live is 0, room is 0, sliding is false, packed is 0, ahead is 0 }
+    }
+
+    # Add `text`, and return its number.
+    public method add(text :: string) returns int {
+        @push(this.runs, 0)
+        const number is @length(this.runs) - 1
+        this.set(number, text)
+        return number
+    }
+
+    # Make `text` the text `number`. Like `get`, `length` and `equals`, this
+    # faults on a number that `add` has not returned.
+    public method set(number :: int, text :: string) {
+        const n is @length(text)
+        const old is this.length(number)
+        this.live += n - old
+        # What takes as many words goes where the old text was.
+        if n > 0 and wordsIn(n) == wordsIn(old) then {
+            const place is this.start(number)
+            this.runs[number] is place * SPAN + n
+            this.sign(number)
+            for i while i < wordsIn(n) do i += 1 {
+                this.words[place + i] is Text.wordAt(text, i)
+            }
+            return
+        }
+        this.runs[number] is 0
+        if n == 0 then return
+        const count is wordsIn(n)
+        if not this.sliding and this.used + 1 + count > this.room then {
+            this.sliding is true
+            this.packed is 0
+            this.ahead is 0
+        }
+        if this.sliding then this.slide((1 + count) * PACE + LEAST)
+        const base is this.used + 1
+        this.runs[number] is base * SPAN + n
+        this.used is base + count
+        if @length(this.words) < base then @push(this.words, 0)
+        this.sign(number)
+        const there is @length(this.words) - base
+        const over is @min(there, count)
+        for i while i < over do i += 1 {
+            this.words[base + i] is Text.wordAt(text, i)
+        }
+        for i is over while i < count do i += 1 {
+            @push(this.words, Text.wordAt(text, i))
+        }
+    }
+
+    # The text `number`, copied out.
+    public method get(number :: int) returns string {
+        return Text.textAt(this.words, this.start(number), this.length(number))
+    }
+
+    # Whether the text `number` is `text`, without copying it out.
+    public method equals(number :: int, text :: string) returns tetra {
+        if this.length(number) != @length(text) then return false
+        return Text.isAt(this.words, this.start(number), text)
+    }
+
+    # How many bytes the text `number` has.
+    public method length(number :: int) returns int {
+        return this.runs[number] % SPAN
+    }
+
+    # How many texts there are.
+    public method count() returns int {
+        return @length(this.runs)
+    }
+
+    # How many bytes all texts have together.
+    public method held() returns int {
+        return this.live
+    }
+
+    # How many bytes the store takes for them.
+    public method capacity() returns int {
+        return @length(this.words) * 8
+    }
+
+    method start(number :: int) returns int {
+        return this.runs[number] // SPAN
+    }
+
+    # Writes before a text whose it is.
+    method sign(number :: int) {
+        this.words[this.start(number) - 1] is number * SPAN + this.length(number)
+    }
+
+    # Slides texts down until about so many words have moved, or all are in place.
+    method slide(most :: int) {
+        var left is most
+        while this.ahead < this.used and left > 0 {
+            const place is this.ahead + 1
+            const number is this.words[place - 1] // SPAN
+            const bytes is this.words[place - 1] % SPAN
+            const count is wordsIn(bytes)
+            this.ahead is place + count
+            left -= LOOK
+            # Dead unless the text it was written for is still here.
+            if this.runs[number] == place * SPAN + bytes then {
+                const target is this.packed + 1
+                if target < place then {
+                    for i is -1 while i < count do i += 1 {
+                        this.words[target + i] is this.words[place + i]
+                    }
+                    this.runs[number] is target * SPAN + bytes
+                    left -= count + 1
+                }
+                this.packed is target + count
+            }
+        }
+        if this.ahead < this.used then return
+        this.used is this.packed
+        this.sliding is false
+        if this.used * 2 > this.room then this.room is this.used * 2
+    }
+}
+
+function wordsIn(bytes :: int) returns int {
+    return (bytes + 7) // 8
+}
+
+# What spaces, tabs and line ends divide, without them. None is empty.
+public function words(text :: string) returns string[] {
+    var found :: string[] is []
+    var start is 0
+    for i while i <= @length(text) do i += 1 {
+        if i == @length(text) or text[i] == " " or text[i] == "\n" or text[i] == "\t" or text[i] == "\r" then {
+            if i > start then @push(found, @slice(text, start, i - start))
+            start is i + 1
+        }
+    }
+    return found
+}
+
+# The lines of `text`, without the `\n` or `\r\n` that ends each. A line end at
+# the end of `text` begins no further line.
+public function lines(text :: string) returns string[] {
+    var found :: string[] is []
+    var start is 0
+    for i while i < @length(text) do i += 1 {
+        if text[i] == "\n" then {
+            const end is if i > start and text[i - 1] == "\r" then i - 1 else i
+            @push(found, @slice(text, start, end - start))
+            start is i + 1
+        }
+    }
+    if start < @length(text) then @push(found, @slice(text, start, @length(text) - start))
+    return found
+}
+
+# The parts of `text` between each `separator`, one more than there are
+# separators, so some can be empty. An empty separator divides nothing.
+public function split(text :: string, separator :: string) returns string[] {
+    var found :: string[] is []
+    const size is @length(separator)
+    var start is 0
+    if size > 0 then {
+        var i is 0
+        while i + size <= @length(text) {
+            if text[i] == separator[0] and @slice(text, i, size) == separator then {
+                @push(found, @slice(text, start, i - start))
+                i += size
+                start is i
+            } else {
+                i += 1
+            }
+        }
+    }
+    @push(found, @slice(text, start, @length(text) - start))
+    return found
+}
+
+# Whether `text` begins with `beginning`.
+public function startsWith(text :: string, beginning :: string) returns tetra {
+    const n is @length(beginning)
+    return @length(text) >= n and @slice(text, 0, n) == beginning
+}
+
+# Whether `text` ends with `ending`.
+public function endsWith(text :: string, ending :: string) returns tetra {
+    const n is @length(ending)
+    return @length(text) >= n and @slice(text, @length(text) - n, n) == ending
+}
+
+# `text` without what could harm where it is shown in one line, for text that
+# somebody else wrote: control characters, line ends included, characters that
+# turn the direction of the text around them, and bytes that are not UTF-8.
+public function printable(text :: string) returns string {
+    return Text.printable(text)
+}
+
+# The beginning of `text`, at most `most` bytes of it, that divides no UTF-8
+# character.
+public function cut(text :: string, most :: int) returns string {
+    return @slice(text, 0, Text.cutAt(text, most))
+}

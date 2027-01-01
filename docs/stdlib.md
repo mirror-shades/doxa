@@ -6,6 +6,10 @@ The standard library is imported like any other module. `@std()` is its specifie
 module std from @std()
 ```
 
+`std.channel`, `std.sort`, `std.text`, `std.wait`, and `start` and `launch` of
+`std.process` are [experimental](supported-surface.md#standard-library): they can
+change in any version.
+
 ## Errors
 
 A std function that can fail returns `T | error.Err`:
@@ -104,6 +108,71 @@ var exe is build.Executable.new("app", "src/app.doxa", "bin/app")
 exe.large_array_kib is 128
 ```
 
+## Channel
+
+`std.channel` sends messages between programs on one computer, of one user. It
+is experimental, and returns `Unsupported` on Windows.
+
+One program listens at a path and others connect to it, or a program makes both
+ends with `pair` and [lends](#process) one to a program that it starts. Every
+connection is a number. What happens on any of them comes from `next`, as an
+event: `Opened`, `Message` or `Ended`.
+
+```doxa
+import channel, wait from @std()
+
+const HELLO is 1
+
+function serve(path :: string) {
+    const listener is channel.listen(path) as int else { return }
+    const source is channel.source() as int else { return }
+    do {
+        const event is channel.next()
+        event as channel.Event then {
+            if event.kind == channel.Kind.Message and event.code == HELLO then {
+                const name is channel.takeText()
+                const age is channel.takeInt()
+                if channel.isWhole() then {
+                    @print("{name} is {age}\n")
+                } else {
+                    channel.close(event.connection)
+                }
+            }
+        } else {
+            wait.any([source], -1)
+        }
+    }
+}
+
+function greet(path :: string) {
+    const server is channel.connect(path) as int else { return }
+    channel.begin(server, HELLO)
+    channel.putText("Ada")
+    channel.putInt(36)
+    channel.finish()
+}
+```
+
+- **A message** is a code that the two programs have agreed on, and values. They
+  are put and taken one at a time and in the same order. Taking what is not there
+  gives 0 or `""`, and `isWhole()` is then false: take everything, check once,
+  and only then act on it. In a loop over a count that the peer sent, also end on
+  `isSpoiled()`.
+- **Nobody is waited for** by a program that listens, or that holds `pair`'s
+  `connection`. What a peer has not read is kept and goes out with later calls of
+  `next`. A peer that leaves 4 MiB is cut off. A program that has connected, or
+  was given its connection, waits in `finish` until the peer has room.
+- **Limits.** A message holds at most 1 MiB. `finish` refuses a longer one, one
+  with a value that does not fit, and one to a peer that has ended; nothing of it
+  is sent then.
+- **Who is there.** `listen` admits programs of the same user only, and its
+  socket can be opened by nobody else. Apart from that a peer is not to be
+  trusted: check what it sends.
+- **Other languages** can take part: a message is the number of bytes of its
+  values and its code, four bytes each, and then the values, all little-endian.
+  `putInt` and `putFloat` take eight bytes, `putInt32` four, and `putText` the
+  number of bytes in four and then those.
+
 ## File
 
 `std.file` reads, writes and lists files and directories relative to the
@@ -114,6 +183,10 @@ that cannot be right is `InvalidInput`: an empty one, a directory read as a file
 or copied as one, a file listed as a directory, or a directory copied into
 itself. `isDir`, `isFile` and `isPresent` answer a
 question and never fail.
+
+`read` returns a whole file, also one whose size the system does not tell, such
+as those in `/proc`. `readUpTo(path, most)` stops after `most` bytes, for a file
+that somebody else wrote and that could be of any length.
 
 ## Host
 
@@ -528,6 +601,31 @@ const built is process.execOk("make all")
   holds `=`, are `InvalidInput`, `InvalidEnvironment`. A failure means the
   program never ran (or could not be waited for); nothing of the result is
   built.
+- **Programs beside this one** (experimental, `Unsupported` on Windows).
+  `start(program, arguments, options)` does not wait for the program's end but
+  returns a `Child`. Its `source` is ready for [`wait.any`](#wait) once it has
+  ended, `ended()` then tells how, and `wait()` waits for that; one of the two has
+  to be called for every child. `stop()` asks it to end and `kill()` ends it.
+  `launch` starts a program that is on its own from the beginning, as a launcher
+  would. `Options.new()` is nothing special; its fields set the working directory,
+  add and leave out environment variables, and lend the program one end of a
+  [channel](#channel). Of this program's open files it gets standard input,
+  output and error, and what it is lent.
+
+  ```doxa
+  import channel, process from @std()
+
+  function startHelper() returns process.Child | nothing {
+      const pair is channel.pair() as channel.Pair else { return nothing }
+      var options is process.Options.new()
+      options.lend is pair.theirs
+      options.lend_as is "HELPER_LINK"
+      const helper is process.start("helper", [], options) as process.Child else { return nothing }
+      return helper
+  }
+  ```
+
+  The helper finds its end with `channel.inherited("HELPER_LINK")`.
 - **The program itself.** `args()` returns every argument, the program's own
   path first; `argc()` is how many, and `argv(index)` one of them, or
   `error.Method.OutOfBounds`. `cwd()` is the working directory, or an
@@ -540,6 +638,59 @@ const built is process.execOk("make all")
 `std.random.random()` returns a random `float` in `[0, 1)`. It has no error
 result and exposes no seed or mutable state handle.
 
+## Sort
+
+`std.sort` is experimental. `ascending(^list)` sorts an `int[]`, `float[]` or
+`string[]` in place, strings byte by byte. `order(keys)` returns the indices of
+the keys in ascending order, and equal keys in the order they were in. It sorts
+anything that has a key:
+
+```doxa
+import sort from @std()
+
+struct File {
+    public name :: string,
+    public size :: int,
+}
+
+function bySize(files :: File[]) returns File[] {
+    var sizes :: int[] is []
+    each file in files { @push(sizes, file.size) }
+    var sorted :: File[] is []
+    each index in sort.order(sizes) { @push(sorted, files[index]) }
+    return sorted
+}
+```
+
+Strings that are sorted in place are written again, so sorting one array of them
+over and over for as long as the program runs takes more memory each time
+([what a field held is not reused](memory.md)). Keep such an array as it is, and
+use `order`.
+
+## Text
+
+`std.text` is experimental. `words(text)`, `lines(text)` and
+`split(text, separator)` take a text apart; `startsWith` and `endsWith` compare
+one end of it. `cut(text, most)` keeps at most so many bytes and divides no
+UTF-8 character. `printable(text)` leaves out what could harm where a text from
+elsewhere is shown: control characters, characters that turn the direction of
+the text around them, and bytes that are not UTF-8.
+
+`text.Store` holds texts that change for as long as the program runs. A
+variable that outlives the work on it keeps every string it ever held until the
+program ends; a store writes each over the old ones.
+
+```doxa
+import text from @std()
+
+var titles is text.Store.new()
+const title is titles.add("untitled")
+
+function rename(name :: string) {
+    if not titles.equals(title, name) then titles.set(title, name)
+}
+```
+
 ## Time
 
 `std.time` reads the clocks and sleeps. Its functions return `int` or
@@ -550,4 +701,29 @@ result and exposes no seed or mutable state handle.
 - `unixNs()` is the wall clock in nanoseconds. `monotonic()` is a monotonic clock
   in nanoseconds for measuring elapsed time and is not tied to the date.
 - `sleep(ms)` and `sleepSeconds(s)` pause the program for that many
-  milliseconds or seconds. A non-positive duration returns immediately.
+  milliseconds or seconds, and `sleepUs(us)` for microseconds. A non-positive
+  duration returns immediately.
+
+## Wait
+
+`std.wait` is experimental. `any(sources, timeout_ms)` waits for several things
+at once and returns, for each, whether it is ready. A source is a number from
+the module that does the work: `channel.source()`, a `process.Child`'s `source`,
+or `wait.stops()`. On Windows it is `Unsupported`.
+
+```doxa
+import process, wait from @std()
+
+function runUntilStopped(program :: string) {
+    const stops is wait.stops() as int else { return }
+    const child is process.start(program, [], process.Options.new()) as process.Child else { return }
+    wait.any([stops, child.source], -1)
+    if wait.isStopping() then child.stop()
+    child.wait()
+}
+```
+
+`stops()` changes what Ctrl+C and the system's request to stop do: the program
+is told and goes on, so it has to end by itself when `isStopping()` is true.
+Nothing is lost that happens between looking at a source and waiting for it: it
+is ready until it has been dealt with.

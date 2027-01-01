@@ -1,0 +1,14 @@
+# wait.stops: a stop signal ends a wait, also one that came before it, and the
+# program goes on. Programs it starts still stop as usual.
+import process, wait from @std()
+
+entry function main() {
+    const stops is wait.stops() as int else { @panic("no source") }
+    @print("{wait.isStopping()} {wait.any([stops], 0)}\n")
+    # Another program's `sleep` is not asked to stop with this one.
+    const sleeper is process.start("sleep", ["60"], process.Options.new()) as process.Child else { @panic("sleep") }
+    const ends is process.execArgs("sh", ["-c", "kill -TERM $PPID"]) as process.Term else { @panic("sh") }
+    @print("{ends.succeeded()} {wait.any([stops, sleeper.source], 10000)} {wait.isStopping()} {wait.isStopping()}\n")
+    sleeper.stop()
+    @print("{sleeper.wait()}\n")
+}

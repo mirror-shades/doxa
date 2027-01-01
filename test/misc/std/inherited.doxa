@@ -1,0 +1,52 @@
+# channel.inherited: a program takes the connection it was started with, and
+# those it starts itself find no trace of it. It starts itself as that program.
+import channel, process, wait from @std()
+
+const ASK is "echo \"[$LINK]\"; test -e /dev/fd/3 && echo open || echo closed"
+
+function child(link :: int) {
+    channel.begin(link, 1)
+    channel.putText("{process.getenv("LINK")}")
+    const own is process.execCaptureArgs("sh", ["-c", ASK]) as process.Run else { return }
+    channel.putText(own.stdout)
+    const shell is process.execCapture(ASK) as process.Run else { return }
+    channel.putText(shell.stdout)
+    const more is process.execCaptureEnv("sh", ["-c", ASK], ["MORE"], ["x"]) as process.Run else { return }
+    channel.putText(more.stdout)
+    channel.finish()
+    # Another that is started beside it finds nothing either.
+    const beside is process.start("sh", ["-c", "test -z \"$LINK\" && ! test -e /dev/fd/3"], process.Options.new()) as process.Child else { return }
+    const end is beside.wait() as process.Term else { return }
+    channel.begin(link, 2)
+    channel.putInt(if end.succeeded() then 1 else 0)
+    channel.finish()
+}
+
+entry function main() {
+    const link is channel.inherited("LINK")
+    link as int then {
+        child(link)
+        return
+    } else {}
+    const pair is channel.pair() as channel.Pair else { @panic("pair") }
+    var options is process.Options.new()
+    options.lend is pair.theirs
+    options.lend_as is "LINK"
+    const path is process.argv(0) as string else { return }
+    const own is process.start(path, [], options) as process.Child else { @panic("it does not start itself") }
+    const source is channel.source() as int else { return }
+    do {
+        const event is channel.next()
+        event as channel.Event then {
+            if event.kind == channel.Kind.Ended then {
+                own.wait()
+                return
+            }
+            if event.code == 2 then { @print("beside {channel.takeInt()}\n") } else {
+                @print("getenv {channel.takeText()}\n{channel.takeText()}{channel.takeText()}{channel.takeText()}")
+            }
+        } else {
+            wait.any([source], 10000)
+        }
+    }
+}

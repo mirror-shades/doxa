@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const answers = @import("answers");
 
 pub const print_result = answers.print_result;
@@ -55,6 +56,9 @@ pub const Case = struct {
     /// part of the program: cases that share a source share its flags.
     build_args: []const []const u8 = &.{},
     pipelines: []const Pipeline = &.{ .run, .compile },
+    /// The program is about what Windows does not have, so it runs elsewhere
+    /// only.
+    posix_only: bool = false,
     /// `.terminate`: the program's exit status.
     expect_code: ?u8 = null,
     /// `.terminate`: text the program writes to stderr. `.reject`: text of the
@@ -80,6 +84,7 @@ pub const Case = struct {
     max_site_peak: ?u64 = null,
 
     pub fn runsOn(self: Case, pipeline: Pipeline) bool {
+        if (self.posix_only and builtin.os.tag == .windows) return false;
         // Every program that runs also runs under memcheck. Only a case for a
         // fault memcheck alone raises lists it.
         if (pipeline == .memcheck and self.mode != .reject and self.runsOn(.run)) return true;
@@ -1609,6 +1614,101 @@ const shared_cases = [_]Case{
             .{ .value = "no sleep: true sleep: true" },
             .{ .value = "unix: true true true" },
             .{ .value = "random: true true" },
+        },
+    },
+    .{
+        .name = "std.text stores texts that change, and takes texts apart",
+        .path = "./test/misc/std/text.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "store: 100 texts, bounded true" },
+            .{ .value = "three 5 false true a text of more than eight bytes" },
+            .{ .value = "words [a][bc][d] ." },
+            .{ .value = "lines [a][][b][c] [a] []." },
+            .{ .value = "split [a][b][][] [a][b:c] [] [ab]" },
+            .{ .value = "starts true false true" },
+            .{ .value = "ends true false true" },
+            .{ .value = "printable abc日é." },
+            .{ .value = "cut [a] [a日] [a日本] []" },
+        },
+    },
+    .{
+        .name = "std.sort sorts numbers and strings, and what goes by a key",
+        .path = "./test/misc/std/sort.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "[-1, 0, 2, 3, 3] [-0.5, 1.0, 2.5] [\"\", \"Fig\", \"app\", \"apple\", \"pear\"]" },
+            .{ .value = "[] []" },
+            .{ .value = "a1 d1 b2 c2 " },
+            .{ .value = "many true" },
+        },
+    },
+    .{
+        .name = "std.channel carries whole messages, in turn, and refuses what it cannot",
+        .path = "./test/misc/std/channel.doxa",
+        .posix_only = true,
+        .expected_print = &[_]print_result{
+            .{ .value = "again: { kind: .AlreadyExists, res: \"PathAlreadyExists\" }" },
+            .{ .value = ".Opened true" },
+            .{ .value = "sent" },
+            .{ .value = ".Message 7 true: -9000000000 -5 1.5 日本 whole false spoiled false rest whole true" },
+            .{ .value = "too much: 0 [] whole false spoiled true" },
+            .{ .value = "1 [false, true] 2" },
+            .{ .value = "nothing [false]" },
+            .{ .value = "Overflow Overflow InvalidHandle sent 4" },
+            .{ .value = "sent true true true 0" },
+            .{ .value = "cut off Closed true" },
+            .{ .value = ".Ended true" },
+            .{ .value = "InvalidHandle" },
+            .{ .value = ".Opened 8 .Ended" },
+            .{ .value = "false { kind: .NotFound, res: \"FileNotFound\" } { kind: .InvalidInput, res: \"InvalidHandle\" }" },
+            .{ .value = "{ kind: .NotFound, res: \"FileNotFound\" } { kind: .InvalidInput, res: \"InvalidHandle\" }" },
+        },
+    },
+    .{
+        .name = "std.process.start tells how a child ended, and lends it a connection",
+        .path = "./test/misc/std/child.doxa",
+        .posix_only = true,
+        .expected_print = &[_]print_result{
+            .{ .value = "{ kind: .NotFound, res: \"FileNotFound\" }" },
+            .{ .value = "{ kind: .AccessDenied, res: \"AccessDenied\" }" },
+            .{ .value = "{ kind: .NotFound, res: \"FileNotFound\" }" },
+            .{ .value = "[true] { kind: .Exited, code: 3 } then { kind: .InvalidInput, res: \"InvalidHandle\" }" },
+            .{ .value = "[false] nothing { kind: .Signal, code: 15 }" },
+            .{ .value = ".Message 9 [hi] .Ended 0 [] true" },
+            .{ .value = "launched true { kind: .NotFound, res: \"FileNotFound\" }" },
+        },
+    },
+    .{
+        .name = "std.wait tells of a stop signal, and the program goes on",
+        .path = "./test/misc/std/stops.doxa",
+        .posix_only = true,
+        .expected_print = &[_]print_result{
+            .{ .value = "false [false]" },
+            .{ .value = "true [true, false] true true" },
+            .{ .value = "{ kind: .Signal, code: 15 }" },
+        },
+    },
+    .{
+        .name = "std.channel: an inherited connection leaves no trace for other programs",
+        .path = "./test/misc/std/inherited.doxa",
+        .posix_only = true,
+        .expected_print = &[_]print_result{
+            .{ .value = "getenv nothing" },
+            .{ .value = "[]" },
+            .{ .value = "closed" },
+            .{ .value = "[]" },
+            .{ .value = "closed" },
+            .{ .value = "[]" },
+            .{ .value = "closed" },
+            .{ .value = "beside 1" },
+        },
+    },
+    .{
+        .name = "std.file.readUpTo stops where it is told to, and a file in /proc is read whole",
+        .path = "./test/misc/std/read_up_to.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "[a few] [a few bytes] [a few bytes] [] []" },
+            .{ .value = "{ kind: .NotFound, res: \"FileNotFound\" } { kind: .InvalidInput, res: \"IsDir\" }" },
+            .{ .value = "true" },
         },
     },
     .{
