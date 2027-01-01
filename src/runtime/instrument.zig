@@ -14,6 +14,7 @@ const builtin = @import("builtin");
 const root = @import("root");
 const scope_arena = @import("scope_arena.zig");
 const fault = @import("fault.zig");
+const memcheck_result = @import("memcheck.zig");
 
 /// What `--instrument=` asks for. The compiler parses the flag into this, and
 /// the root carries it to the runtime.
@@ -32,9 +33,8 @@ pub const enabled = @hasDecl(root, "doxa_instrument");
 /// `--instrument=memtrace`: the arenas count what is allocated in them, by
 /// the site the program last named (`doxa_memtrace_site`).
 pub const memtrace = if (enabled) root.doxa_instrument.memtrace else false;
-/// `--instrument=memcheck`: a reclaimed arena's memory is poisoned and kept,
-/// never reused, and the program's reads of heap values check that what they
-/// read is not in it (`scope_arena.isReclaimed`).
+/// `--instrument=memcheck`: a reclaimed arena's memory is kept out of reach,
+/// never reused, so a later use of it is caught (`memcheck.zig`).
 pub const memcheck = if (enabled) root.doxa_instrument.memcheck else false;
 
 /// The first line of each side file. A reader rejects any other.
@@ -143,9 +143,14 @@ pub const ArenaTrace = struct {
         entry.value_ptr.* = if (entry.found_existing) entry.value_ptr.* + bytes else bytes;
     }
 
+    /// An allocation of the site now running changed size in place.
+    pub fn resized(self: *ArenaTrace, old: usize, new: usize) void {
+        if (new > old) self.allocated(new - old, .grown) else self.shrunk(old - new);
+    }
+
     /// An allocation of the site now running shrank in place by `bytes`: the
     /// program asked for less than it was first given.
-    pub fn shrunk(self: *ArenaTrace, bytes: usize) void {
+    fn shrunk(self: *ArenaTrace, bytes: usize) void {
         const stats = current();
         stats.bytes -= bytes;
         if (self.root) stats.rooted -= bytes;
@@ -203,7 +208,8 @@ pub fn flush() void {
 
 /// One line per site: its counter, then, under memtrace, its `SiteStats` in
 /// field order. Then, under memtrace, the work no site claimed and the bytes
-/// the root arena holds at exit (what globals retain).
+/// the root arena holds at exit (what globals retain). Then, under memcheck,
+/// its result.
 fn writeCounts(w: *std.Io.Writer) !void {
     for (counts, 0..) |count, i| {
         try w.print("{d}", .{count});
@@ -215,6 +221,7 @@ fn writeCounts(w: *std.Io.Writer) !void {
         try writeStats(w, unattributed);
         try w.print("\nroot\t{d}\n", .{scope_arena.rootCapacity()});
     }
+    try memcheck_result.writeResult(w);
 }
 
 fn writeStats(w: *std.Io.Writer, stats: SiteStats) !void {

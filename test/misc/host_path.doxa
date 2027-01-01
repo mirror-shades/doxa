@@ -1,5 +1,13 @@
 module std from @std()
 
+zig Built {
+    const builtin = @import("builtin");
+
+    pub fn as() []const u8 {
+        return @tagName(builtin.os.tag) ++ " " ++ @tagName(builtin.cpu.arch) ++ " " ++ @tagName(builtin.abi);
+    }
+}
+
 const linux_skip is std.host.pathFor("linux", ["a", "", "b"])
 const windows_skip is std.host.pathFor("windows", ["a", "", "b"])
 const linux_absolute is std.host.pathFor("linux", ["a", "/b", "c"])
@@ -19,3 +27,5 @@ const macos_slash is std.host.pathFor("macos", ["a", "b"])
 if std.host.path(["a", "b"]) == std.host.pathFor(std.host.os(), ["a", "b"]) then {
     @print("host ok\n")
 }
+
+@print("compiled for {"{std.host.os()} {std.host.arch()} {std.host.abi()}" == Built.as()}\n")

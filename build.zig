@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const manifest = @import("build.zig.zon");
+const guides = @import("src/cli/guides.zig");
 
 const Platform = struct {
     name: []const u8,
@@ -45,6 +46,7 @@ fn installDoxa(
     const prune = Prune.create(b, "std", b.getInstallPath(prefix, "lib/std"));
     prune.step.dependOn(&lib.step);
     step.dependOn(&prune.step);
+    installGuides(b, step, prefix);
     const runtime = b.addInstallDirectory(.{
         .source_dir = b.path("src/runtime"),
         .install_dir = prefix,
@@ -62,6 +64,17 @@ fn installDoxa(
         unpack.addFileArg(platform.zigArchive(b));
         unpack.addArg(b.getInstallPath(prefix, "lib"));
         step.dependOn(&unpack.step);
+    }
+}
+
+/// Installs the pages `doxa docs` shows: `docs/index.md`, and those it lists.
+fn installGuides(b: *std.Build, step: *std.Build.Step, prefix: std.Build.InstallDir) void {
+    const index = b.build_root.handle.readFileAlloc(b.graph.io, "docs/index.md", b.allocator, .limited(1 << 20)) catch |err|
+        std.debug.panic("cannot read docs/index.md: {s}", .{@errorName(err)});
+    step.dependOn(&b.addInstallFileWithDir(b.path("docs/index.md"), prefix, "lib/docs/index.md").step);
+    for (guides.parse(b.allocator, index) catch @panic("OOM")) |guide| {
+        const page = b.addInstallFileWithDir(b.path(b.fmt("docs/{s}", .{guide.path})), prefix, b.fmt("lib/docs/{s}", .{guide.path}));
+        step.dependOn(&page.step);
     }
 }
 
@@ -779,7 +792,8 @@ const TypeAuthority = struct {
 /// The runtime never frees, shrinks or rewrites
 /// arena bytes before the arena resets, because a string value may still show
 /// bytes its buffer has grown out of. Only `scope_arena.zig`, the allocator
-/// itself, calls an allocator's free, resize or remap.
+/// itself, and `memcheck.zig`, which takes what a reset or exit reclaimed, call
+/// an allocator's free, resize or remap.
 const ArenaBytes = struct {
     step: std.Build.Step,
 
@@ -804,7 +818,7 @@ const ArenaBytes = struct {
         defer walker.deinit();
         while (try walker.next(io)) |entry| {
             if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
-            if (std.mem.eql(u8, entry.path, "scope_arena.zig")) continue;
+            if (std.mem.eql(u8, entry.path, "scope_arena.zig") or std.mem.eql(u8, entry.path, "memcheck.zig")) continue;
             const path = try std.fmt.allocPrint(arena, "src/runtime/{s}", .{entry.path});
             std.mem.replaceScalar(u8, path, '\\', '/');
             const source = try b.build_root.handle.readFileAllocOptions(io, path, arena, .unlimited, .of(u8), 0);
@@ -819,7 +833,7 @@ const ArenaBytes = struct {
                 const text = source[token.loc.start..token.loc.end];
                 for (verbs) |verb| {
                     if (!std.mem.eql(u8, text, verb)) continue;
-                    try step.addError("{s}: calls `.{s}`; only `scope_arena.zig` gives memory back, and only on a reset or exit, since a string may still show the bytes", .{ path, text });
+                    try step.addError("{s}: calls `.{s}`; only `scope_arena.zig` and `memcheck.zig` give memory back, and only on a reset or exit, since a string may still show the bytes", .{ path, text });
                 }
             }
         }

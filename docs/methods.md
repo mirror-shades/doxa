@@ -32,7 +32,7 @@ const my_value is my_array.@pop()
 
 Intrinsic methods are the fast, unforgiving half of a pair. One does its work in the fewest instructions it can, and takes its arguments to be right: an index out of bounds, a range that leaves the collection, a `@pop` of an empty one, or text that names no number stops the program with a runtime fault (see [Runtime faults](#runtime-faults)). That one check is all there is — nothing is clamped, no error is returned — and the compiler drops it where it proves the argument good. Nothing an intrinsic does is undefined, in any `--opt-mode`.
 
-The standard library is the safe half. [`std.methods`](#standard-library-wrappers) checks first and returns a union with `error.Method`, and `std.math` wraps the numeric intrinsics. Use an intrinsic where the program knows its arguments are good, and the wrapper where a failure must not stop it.
+The standard library is the safe half. [`std.methods`](#standard-library-wrappers) checks first and returns a union with `error.Method`, and `std.math` has `fmin` and `fmax`, which keep a NaN. Use an intrinsic where the program knows its arguments are good, and the wrapper where a failure must not stop it.
 
 ## List of Methods
 
@@ -69,7 +69,7 @@ These are required in value positions (assignment, function arguments, return va
 ### Numbers
 
 - `@min(a, b)` and `@max(a, b)` -> the type of `a + b` — the lesser and the greater of two `int | float | byte`, one compare and one select. When either is NaN the result is `b`; `std.math.fmin` and `fmax` give NaN
-- `@floor(value :: float)` -> `float` — the greatest whole number not above `value`. One instruction where the processor has one, as the machine a native build runs on usually does
+- `@floor(value :: float)` -> `float` — the greatest whole number not above `value`, so it never fails: NaN, an infinity and `-0.0` are their own floor. `@int(@floor(value))` is the `int`, and faults where no `int` holds it; `@int(value)` alone truncates toward zero. For two `int`s, `//` already floors. One instruction where the processor has one, as the machine a native build runs on usually does
 
 All three fold in a [constant expression](math.md), so `@max(4, 8)` can size an array.
 
@@ -102,11 +102,12 @@ Every way a program fails at run time is a *fault*: it writes one line to stderr
 | The system has no memory left for an allocation | `Out of memory` (no location: see below) | 1 |
 | The program's stack runs out (recursion too deep) | `Stack overflow` (no location: see below) | 1 |
 | Reaching `unreachable` | `Reached unreachable code at main.doxa:7:9` | 2 |
-| A read of reclaimed memory, under `--instrument=memcheck` only ([memory](memory.md#seeing-where-memory-goes)) | `Read of memory its arena reclaimed at main.doxa:7:9` | 2 |
+| A use of reclaimed memory by the program, under `--instrument=memcheck` only: a compiler or runtime bug ([memory](memory.md#checking-memory)) | `Use of memory its arena reclaimed at main.doxa:7:9` | 2 |
+| A use of reclaimed memory by a Zig function, under `--instrument=memcheck` only: the function kept what it was lent ([memory](memory.md#checking-memory)) | `Zig code used memory its arena reclaimed at main.doxa:7:9` | 1 |
 | A Zig function that wrote a string or array it was passed, under `--instrument=memcheck` only ([Zig blocks](zig.md#trust)) | `Zig function changed an argument it borrows at main.doxa:7:9` | 1 |
-| A string append about to write bytes already written, under `--instrument=memcheck` only: a compiler bug ([strings](strings.md#values-and-variables)) | `String bytes written twice` (no location) | 2 |
+| A string append about to write bytes already written, under `--instrument=memcheck` only: a compiler bug ([strings](strings.md#values-and-variables)) | `String bytes written twice at main.doxa:7:9` | 2 |
 
-Wrapping arithmetic is never implicit: the operators `+%`, `-%` and `*%` are how a program asks for it ([Overflow and wrapping](math.md#overflow-and-wrapping)). Exit status 2 is reserved for `unreachable`, which marks code the program's author claims can never run, and for memcheck's faults that only a compiler or runtime bug can raise. The location is the start of the expression that faulted. Out of memory and stack overflow are the faults without a location: out of memory is raised inside the runtime's allocator, which does not know which expression asked, and a stack overflow is the processor's trap on the stack's end, which can strike in any call. Their backtraces show the frames that led to them (not under `--strip`), the innermost first. A file under the entry file's directory is named relative to it (`main.doxa`, `lib/util.doxa`); a file under another root keeps the root's tag (`std//io/io.doxa`). A `@slice` fault gives the first index outside: `start`, or where the range ends.
+Wrapping arithmetic is never implicit: the operators `+%`, `-%` and `*%` are how a program asks for it ([Overflow and wrapping](math.md#overflow-and-wrapping)). Exit status 2 is reserved for `unreachable`, which marks code the program's author claims can never run, and for the memcheck faults that only a compiler or runtime bug can raise. The location is the start of the expression that faulted. Out of memory and stack overflow are the faults without a location: out of memory is raised inside the runtime's allocator, which does not know which expression asked, and a stack overflow is the processor's trap on the stack's end, which can strike in any call. Their backtraces show the frames that led to them (not under `--strip`), the innermost first. A file under the entry file's directory is named relative to it (`main.doxa`, `lib/util.doxa`); a file under another root keeps the root's tag (`std//io/io.doxa`). A `@slice` fault gives the first index outside: `start`, or where the range ends.
 
 ### Collection
 
@@ -162,12 +163,11 @@ point:
 
 - `methods.push(^collection :: string | int[] | float[] | byte[] | tetra[] | string[], value)` -> `nothing | error.Method`
 - `methods.insert(^collection :: …, index, value)` -> `nothing | error.Method`
-- `methods.clear(^collection :: …)` -> `nothing`
-- `methods.find(collection :: …, value)` -> `int`
 
 The element type is checked at run time: a `methods.push` or `methods.insert`
 value that does not match the collection's element type returns
 `error.Method.Unexpected` and changes nothing. `methods.pop`,
 `methods.remove`, and `methods.slice` stay split per element type because their
-return type *is* the element type (or the collection's own type). See
+return type *is* the element type (or the collection's own type). `@clear` and
+`@find` cannot fail, so they have no wrapper. See
 [stdlib-api.md](stdlib-api.md) for the generated signatures.

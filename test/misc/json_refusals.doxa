@@ -1,0 +1,41 @@
+# Each `std.json` write where the grammar does not allow it, and each read of a
+# node that is another kind.
+import json from @std()
+
+# An object is open and waiting for a key, where no value may stand.
+function wanting() {
+    json.finish()
+    json.beginObject()
+}
+
+entry function main() {
+    @print("end: {json.end()}\n")
+    wanting()
+    @print("beginObject: {json.beginObject()}\n")
+    wanting()
+    @print("beginArray: {json.beginArray()}\n")
+    wanting()
+    @print("writeText: {json.writeText("a")}\n")
+    wanting()
+    @print("writeInt: {json.writeInt(1)}\n")
+    wanting()
+    @print("writeFloat: {json.writeFloat(1.5)}\n")
+    wanting()
+    @print("writeBoolean: {json.writeBoolean(true)}\n")
+    wanting()
+    @print("writeNull: {json.writeNull()}\n")
+    json.finish()
+    @print("a tetra: {json.writeBoolean(both)}\n")
+    json.finish()
+    @print("a tetra: {json.writeBoolean(neither)}\n")
+    json.finish()
+    json.writeInt(1)
+    @print("a second root: {json.writeInt(2)}\n")
+    json.finish()
+
+    const list is json.Node.parse("[null]") as json.Node else return
+    @print("an array: {list.field("a")} {list.text()} {list.intValue()} {list.floatValue()} {list.booleanValue()} {list.key()}\n")
+    @print("outside: {list.element(-1)} {list.element(1)}\n")
+    const none is list.element(0) as json.Node else return
+    @print("null: {none.kind()} {none.count()} {none.element(0)} {none.field("a")} {none.text()} {none.intValue()} {none.floatValue()} {none.booleanValue()}\n")
+}

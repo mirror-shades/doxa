@@ -15,6 +15,7 @@ const lsp_harness = @import("../lsp/harness.zig");
 const report = @import("../instrument/report.zig");
 const cli = @import("../cli/parse.zig");
 const cli_init = @import("../cli/init.zig");
+const cli_docs = @import("../cli/docs.zig");
 const Options = @import("../cli/options.zig").Options;
 const source = @import("source.zig");
 const diagnostics = @import("diagnostics.zig");
@@ -36,6 +37,7 @@ pub fn run(init: std.process.Init) !void {
         .version => try std.Io.File.stdout().writeStreamingAll(init.io, @import("build_options").version ++ "\n"),
         .init => |name| std.process.exit(runInit(init.io, name)),
         .report => |args| std.process.exit(report.command(init.io, init.arena.allocator(), init.environ_map, args)),
+        .docs => |args| std.process.exit(cli_docs.command(init, args)),
         .lsp_stdio => |opts| std.process.exit(try lsp_server.run(init.io, init.gpa, .{
             .reporter_options = opts.reporter_options,
             .trace_io = opts.trace_io,

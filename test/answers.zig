@@ -184,8 +184,6 @@ pub const expected_alias_repush_union_results = [_]print_result{
 pub const expected_stdlib_methods_results = [_]print_result{
     .{ .value = "push hello! [1, 2, 3, 4] [\"a\", \"b\", \"c\"]" },
     .{ .value = "insert >hello! [0, 1, 2, 3, 4]" },
-    .{ .value = "find 6 4 1" },
-    .{ .value = "clear [] [] []" },
 };
 
 pub const expected_std_conversions_results = [_]print_result{
@@ -236,19 +234,11 @@ pub const expected_std_math_results = [_]print_result{
     .{ .value = "float normal true true" },
 };
 
-pub const expected_std_math_min_max_floor_results = [_]print_result{
-    .{ .value = "min -4 -4 5 -9223372036854775808" },
-    .{ .value = "max 3 3 5 9223372036854775807" },
-    .{ .value = "byte 15 240" },
+pub const expected_std_math_fmin_fmax_results = [_]print_result{
     .{ .value = "fmin -2.5 -inf 1.0" },
     .{ .value = "fmax 1.5 inf 2.0" },
     .{ .value = "nan nan nan nan nan" },
     .{ .value = "zeros 0.0 -0.0 0.0 -0.0" },
-    .{ .value = "floor 1.0 -2.0 2.0 -2.0" },
-    .{ .value = "floor small 0.0 -1.0 0.0 -0.0" },
-    .{ .value = "floor large 4503599627370495.0 -4503599627370496.0 9223372036854776000.0 -9223372036854776000.0 -10000000000000000000.0" },
-    .{ .value = "floor special inf -inf nan" },
-    .{ .value = "floor to int -8" },
 };
 
 pub const expected_slice_heap_string_results = [_]print_result{
@@ -1934,6 +1924,10 @@ pub const expected_min_max_floor_results = [_]print_result{
     .{ .value = "float -2.5 1.5 1.5 3.0 float" },
     .{ .value = "nan 1.0 1.0 false" },
     .{ .value = "floor 1.0 -2.0 -0.0 10000000000000000000.0 -inf 2.0" },
+    .{ .value = "floor small 0.0 -1.0 0.0 -2.0" },
+    .{ .value = "floor large 4503599627370495.0 -4503599627370496.0 9223372036854776000.0 -9223372036854776000.0 -10000000000000000000.0" },
+    .{ .value = "floor special inf nan -8" },
+    .{ .value = "limits -9223372036854775808 9223372036854775807" },
     .{ .value = "constant 8 2 0x05 1.0 -1.0 14" },
     .{ .value = "clamped 10 20 30" },
 };

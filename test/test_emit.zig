@@ -2416,12 +2416,15 @@ test "fault: a crash prints its line and Doxa frames, then ends with the platfor
         "doxa: the program crashed: access violation (0xC0000005)\n"
     else
         "doxa: the program was stopped by signal ";
+    // The project has Zig of its own, so the crash may be memcheck's to explain.
+    const hint = "doxa: if a Zig function kept memory it was only lent, running with --instrument=memcheck shows where\n";
 
     const plain = try runFaultStatus(allocator, &tmp, crashSource, &.{"--strip"});
     defer allocator.free(plain.stderr);
     errdefer std.debug.print("--strip:\n{s}", .{plain.stderr});
     try testing.expect(plain.end == .exited and plain.end.exited == 1);
     try testing.expectStringStartsWith(plain.stderr, headline ++ ending);
+    try testing.expectStringEndsWith(plain.stderr, hint);
 
     // The inline Zig function's frames are not the program's: the trace
     // starts at its caller.
@@ -2430,12 +2433,13 @@ test "fault: a crash prints its line and Doxa frames, then ends with the platfor
     errdefer std.debug.print("-O0:\n{s}", .{traced.stderr});
     try testing.expect(traced.end == .exited and traced.end.exited == 1);
     try testing.expectStringStartsWith(traced.stderr, headline ++ "  in main at probe.doxa:9:");
+    try testing.expectStringEndsWith(traced.stderr, hint);
     const rest = traced.stderr[std.mem.indexOfScalar(u8, traced.stderr[headline.len..], '\n').? + headline.len + 1 ..];
     try testing.expectStringStartsWith(rest, ending);
     // A bad access ends a POSIX program with SIGSEGV, or SIGBUS on macOS for
     // some unmapped addresses.
     if (builtin.os.tag != .windows) {
-        const signal = std.mem.trimEnd(u8, rest[ending.len..], "\n");
+        const signal = std.mem.trimEnd(u8, rest[ending.len .. rest.len - hint.len], "\n");
         try testing.expect(std.mem.eql(u8, signal, "SEGV") or std.mem.eql(u8, signal, "BUS"));
     }
 }
@@ -3181,7 +3185,7 @@ test "memcheck: a program that reads only live memory runs as it does unchecked"
     const slot: harness.Slot = try .claim(allocator, io, "probe");
     defer slot.release(allocator, io);
 
-    // Reclaimed arenas are poisoned and kept, and every read checks it is
+    // Reclaimed arenas are kept, and every read checks it is
     // not in one: the verifier's arena rules say none is, and this run
     // holds the runtime to them.
     const out = try doxaStdout(allocator, &tmp, slot, &.{ "run", "checked.doxa", "--instrument=memcheck" });
@@ -3194,6 +3198,183 @@ test "memcheck: a program that reads only live memory runs as it does unchecked"
     const plain = try emitIrFor(allocator, &tmp, memorySource, "-O0");
     defer allocator.free(plain);
     try testing.expect(std.mem.indexOf(u8, plain, "doxa_memcheck") == null);
+}
+
+/// Zig that keeps what it is lent, and Zig that reclaims an arena still in use.
+const keepSource =
+    \\const std = @import("std");
+    \\var text: []const u8 = "";
+    \\var numbers: []const i64 = &.{};
+    \\var seen: i64 = 0;
+    \\pub fn keep(t: []const u8, n: []const i64) void {
+    \\    text = t;
+    \\    numbers = n;
+    \\}
+    \\pub fn again() []const u8 {
+    \\    return text;
+    \\}
+    \\pub fn sum() i64 {
+    \\    var total: i64 = 0;
+    \\    for (numbers) |n| total += n;
+    \\    return total;
+    \\}
+    \\pub fn write() void {
+    \\    @constCast(numbers)[0] = 1;
+    \\}
+    \\fn look() void {
+    \\    seen = text[0];
+    \\}
+    \\pub fn elsewhere() i64 {
+    \\    const thread = std.Thread.spawn(.{}, look, .{}) catch return -1;
+    \\    thread.join();
+    \\    return seen;
+    \\}
+    \\extern fn doxa_scope_root() *anyopaque;
+    \\extern fn doxa_scope_reset(*anyopaque) void;
+    \\pub fn wreck() void {
+    \\    doxa_scope_reset(doxa_scope_root());
+    \\}
+;
+
+const lendSource =
+    \\module Keep from "./keep.zig"
+    \\var held :: string is ""
+    \\function lend(n :: int) {
+    \\    const text is "text {n}"
+    \\    var numbers :: int[] is []
+    \\    each i in 0 to n { @push(numbers, i) }
+    \\    Keep.keep(text, numbers)
+    \\}
+    \\entry function main() {
+    \\    held is "held {@length(held)}"
+    \\    lend(3)
+    \\
+;
+
+test "memcheck: a use of reclaimed memory faults, and says where it came from" {
+    const text_from = "  allocated at probe.doxa:4:19\n  reclaimed at probe.doxa:3:10, when the function or block it belonged to ended\n";
+    const numbers_from = "  allocated at probe.doxa:6:24\n  reclaimed at probe.doxa:3:10, when the function or block it belonged to ended\n";
+    const copy = "  A Zig function may use what it is given only until it returns. Copy what it keeps.\n";
+    const cases = [_]struct { use: []const u8, status: u8 = 1, stderr: []const u8 }{
+        // The bytes are read by the wrapper that copies the returned string.
+        .{ .use = "    @print(Keep.again())\n}\n", .stderr = "Zig code used memory its arena reclaimed at probe.doxa:12:12\n" ++ text_from ++ copy },
+        .{ .use = "    @print(\"{Keep.sum()}\")\n}\n", .stderr = "Zig code used memory its arena reclaimed at probe.doxa:12:14\n" ++ numbers_from ++ copy },
+        .{ .use = "    Keep.write()\n}\n", .stderr = "Zig code used memory its arena reclaimed at probe.doxa:12:5\n" ++ numbers_from ++ copy },
+        // Another thread's work has no place in the program.
+        .{ .use = "    @print(\"{Keep.elsewhere()}\")\n}\n", .stderr = "Zig code used memory its arena reclaimed\n" ++ text_from ++ copy },
+        // The program's own read, as a compiler bug would leave it.
+        .{
+            .use = "    Keep.wreck()\n    @print(held)\n}\n",
+            .status = 2,
+            .stderr = "Use of memory its arena reclaimed at probe.doxa:13:5\n  allocated at probe.doxa:10:5\n  reclaimed at probe.doxa:12:5, when an iteration of its loop ended\n" ++
+                "  This is a bug in Doxa, not in the program. Please report it.\n",
+        },
+    };
+    const allocator = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "keep.zig", .data = keepSource });
+    for (cases) |case| {
+        const source = try std.mem.concat(allocator, u8, &.{ lendSource, case.use });
+        defer allocator.free(source);
+        const run = try runFaultStatus(allocator, &tmp, source, &.{ "--strip", "--instrument=memcheck" });
+        defer allocator.free(run.stderr);
+        errdefer std.debug.print("{s}\n{s}", .{ case.use, run.stderr });
+        try testing.expectEqualStrings(case.stderr, run.stderr);
+        try testing.expect(run.end == .exited and run.end.exited == case.status);
+    }
+}
+
+test "memcheck: doxa report gives the result, as text and as JSON" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "keep.zig", .data = keepSource });
+    try tmp.dir.writeFile(io, .{ .sub_path = "stale.doxa", .data = lendSource ++ "    Keep.write()\n}\n" });
+    // More arenas than the check keeps: the oldest are let go, and it says so.
+    try tmp.dir.writeFile(io, .{ .sub_path = "churn.doxa", .data =
+        \\function size(n :: int) returns int {
+        \\    const text is "number {n}"
+        \\    return @length(text)
+        \\}
+        \\entry function main() {
+        \\    var total is 0
+        \\    each i in 0 to 40000 { total += size(i) }
+        \\    @print("{total}")
+        \\}
+    });
+    const slot: harness.Slot = try .claim(allocator, io, "probe");
+    defer slot.release(allocator, io);
+
+    const churned = try doxaStdout(allocator, &tmp, slot, &.{ "run", "churn.doxa", "--instrument=memcheck" });
+    defer allocator.free(churned);
+    const passed = try doxaStdout(allocator, &tmp, slot, &.{ "report", "churn.doxa" });
+    defer allocator.free(passed);
+    try expectContains(passed, "Passed: nothing used memory after its arena reclaimed it, and no Zig function changed its arguments.\n");
+    try expectContains(passed, " oldest reclaimed buffers were let go");
+
+    const cache_flag = try std.fmt.allocPrint(allocator, "--cache-dir={s}", .{slot.path});
+    defer allocator.free(cache_flag);
+    var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = cwd_buffer[0..try tmp.dir.realPath(io, &cwd_buffer)];
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+    const run = try doxa.run(allocator, io, .{ .args = &.{ "run", "stale.doxa", "--instrument=memcheck", cache_flag }, .cwd = cwd });
+    defer run.deinit(allocator);
+    try testing.expect(run.end == .exited and run.end.exited == 1);
+    const json = try doxaStdout(allocator, &tmp, slot, &.{ "report", "stale.doxa", "--json" });
+    defer allocator.free(json);
+    const Result = struct { profile: struct { memcheck: struct {
+        passed: bool,
+        fault: struct { kind: []const u8, used_at: []const u8, allocated_at: []const u8, reclaimed_at: []const u8, reclaimed_by: []const u8 },
+    } } };
+    const parsed = try std.json.parseFromSlice(Result, allocator, json, .{ .ignore_unknown_fields = true });
+    defer parsed.deinit();
+    const result = parsed.value.profile.memcheck;
+    try testing.expect(!result.passed);
+    try testing.expectEqualStrings("zig_use_after_reclaim", result.fault.kind);
+    try testing.expectEqualStrings("stale.doxa:12:5", result.fault.used_at);
+    try testing.expectEqualStrings("stale.doxa:6:24", result.fault.allocated_at);
+    try testing.expectEqualStrings("stale.doxa:3:10", result.fault.reclaimed_at);
+    try testing.expectEqualStrings("exit", result.fault.reclaimed_by);
+}
+
+test "memcheck: a Zig function that changes its argument fails the check, in the report too" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "pokes.doxa", .data =
+        \\zig Raw {
+        \\    pub fn poke(xs: []const i64) void {
+        \\        @constCast(xs)[1] = 666;
+        \\    }
+        \\}
+        \\entry function main() {
+        \\    const xs is [1, 2, 3]
+        \\    Raw.poke(xs)
+        \\}
+    });
+    const slot: harness.Slot = try .claim(allocator, io, "probe");
+    defer slot.release(allocator, io);
+    const cache_flag = try std.fmt.allocPrint(allocator, "--cache-dir={s}", .{slot.path});
+    defer allocator.free(cache_flag);
+    var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = cwd_buffer[0..try tmp.dir.realPath(io, &cwd_buffer)];
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+
+    const fault = "Zig function changed an argument it borrows at pokes.doxa:8:5\n" ++
+        "  A Zig function may only read the strings and arrays it is given. Copy what it changes.\n";
+    const run = try doxa.run(allocator, io, .{ .args = &.{ "run", "pokes.doxa", "--instrument=memcheck", "--strip", cache_flag }, .cwd = cwd });
+    defer run.deinit(allocator);
+    try testing.expect(run.end == .exited and run.end.exited == 1);
+    try testing.expectEqualStrings(fault, run.stderr);
+
+    const report = try doxaStdout(allocator, &tmp, slot, &.{ "report", "pokes.doxa" });
+    defer allocator.free(report);
+    try expectContains(report, "FAILED: " ++ fault);
 }
 
 // ── Debug info: every Doxa type is described ──

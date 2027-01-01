@@ -16,6 +16,9 @@ curl -fsSL https://raw.githubusercontent.com/mirror-shades/doxa/master/scripts/i
 [Installing and using Doxa](docs/cli.md) covers Windows and macOS, the `doxa`
 commands and building projects.
 
+The documentation comes with the install: `doxa docs` shows it in the terminal,
+offline.
+
 Doxa is a high level, statically typed language with automated region-based memory management. It features a highly readable and consistent syntax aimed at reducing cognitive load and producing compact and readable code. It features a lexical memory management system based on arena allocation, allowing for users to retain a high level of memory management without the use of allocators or garbage collection. There are no error or optional channels; both are handled with type unions and narrowing. It interfaces directly with Zig, and through it with C.
 
 Doxa is inspired by Nagarjuna's four cornered logic, known as Catuṣkoṭi. Doxa does not use bools but instead a novel logical type called a tetra. A tetra (short for tetralemma) has four possible states or corners:
@@ -102,6 +105,9 @@ standard library and editor support matrix.
   outside the beta surface.
 - Client WebSockets (`ws://` / `wss://`) are not available yet; server-side
   WebSockets are supported (see [Standard Library](docs/stdlib.md#http)).
+- `std.json` works on one document at a time. Parsing another makes the nodes
+  of the earlier one read as `Kind.Invalid`, and only one can be written at
+  once. See [Standard Library](docs/stdlib.md#json).
 - WASI is not supported: the runtime does not compile for it. Debug-info
   formats beyond the documented ones are deferred.
 

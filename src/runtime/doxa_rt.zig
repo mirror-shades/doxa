@@ -112,13 +112,6 @@ pub export fn doxa_exit(code: i64) callconv(.c) noreturn {
     std.process.exit(@intCast(code));
 }
 
-/// Under memcheck: fault at `site` when the program reads `ptr` and it lies
-/// in memory an arena reclaimed.
-fn memcheckRead(ptr: ?*const anyopaque, site: *const DoxaFaultSite) callconv(.c) void {
-    const p = ptr orelse return;
-    if (scope_arena.isReclaimed(p)) fault.doxa_fault(site, null, 0, 0, 0);
-}
-
 /// Under memcheck: what a Zig call must leave as it is. Each string and array
 /// passed to it is hashed before the call and after, and a difference faults
 /// (`docs/zig.md`, "Trust").
@@ -153,7 +146,6 @@ fn checkUnwritten(before: u64, after: u64, site: *const DoxaFaultSite) callconv(
 
 comptime {
     if (instrument.memcheck) {
-        @export(&memcheckRead, .{ .name = "doxa_memcheck" });
         @export(&hashString, .{ .name = "doxa_hash_string" });
         @export(&hashArray, .{ .name = "doxa_hash_array" });
         @export(&checkUnwritten, .{ .name = "doxa_check_unwritten" });

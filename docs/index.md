@@ -16,7 +16,10 @@ Doxa is a simple to write, highly readable language with four-cornered logical v
 
 - [Beta support](supported-surface.md) — platforms, language features, library and editor support
 - [Installing and using Doxa](cli.md) — releases, the `doxa` commands, and building projects
-- [Getting started](getstarted/1-hello.md) — hello world, variables, types, and functions
+- [Hello world](getstarted/1-hello.md) — a first program, and where one starts
+- [Variables](getstarted/2-variables.md) — `const`, `var`, and declaring a type
+- [Types](getstarted/3-types.md) — the primitive types, and how values convert
+- [Functions](getstarted/4-functions.md) — declaring and calling them, with default parameters
 - [Language syntax](syntax.md) — primitives, operators, and core language rules
 - [Arithmetic](math.md) — operators, type promotion, division semantics
 - [Alias parameters](alias.md) — `^` parameters for explicit, stack-bound caller mutation
@@ -36,5 +39,8 @@ Doxa is a simple to write, highly readable language with four-cornered logical v
 - [Zig blocks](zig.md) — embedded Zig modules and the inline Zig ABI
 - [Performance](performance.md) — the arena and type model, its structural advantages, and the measured state of the lowering
 - [Debugging](debugging.md) — debug info, backtraces, and what an external debugger or sampling profiler sees
-- [Compiler architecture](architecture.md) — for contributors: what each compiler stage does and which file owns it
-- [Releasing Doxa](releasing.md) — for maintainers: rehearsing and publishing a version
+
+## For contributors
+
+- [Compiler architecture](architecture.md) — what each compiler stage does and which file owns it
+- [Releasing Doxa](releasing.md) — rehearsing and publishing a version

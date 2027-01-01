@@ -30,15 +30,31 @@ pub fn traceSite(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
     try self.w.print("  store i32 {d}, ptr @doxa_memtrace_site\n", .{id});
 }
 
+/// Under `--instrument=memcheck`, name the site this instruction is before it
+/// runs: what allocates, reclaims or traps in it is reported there. The kind
+/// says whose code a trap would be in, the program's or a Zig function's.
+pub fn nameSite(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
+    if (!self.e.instrument.memcheck) return;
+    switch (inst.op) {
+        .debug_value, .constant => return,
+        else => {},
+    }
+    const site = try self.e.faultSite(if (inst.op == .call_zig) .zig_use_after_reclaim else .use_after_reclaim, self.span);
+    if (!std.mem.eql(u8, site, self.running)) try self.w.print("  store ptr {s}, ptr @doxa_memcheck_site\n", .{site});
+    // A callee names its own.
+    self.running = if (inst.op == .call) "" else site;
+}
+
 /// Under `--instrument=memcheck`, check each heap value `inst` reads
-/// through (a string's bytes, an array, a struct, a map) before it does:
-/// a value in memory its arena reclaimed faults here. Passing, storing or
-/// boxing a pointer reads nothing through it, so those are not checked;
-/// the read that follows is.
+/// through (a string's bytes, an array, a struct) before it does: a value in
+/// memory its arena reclaimed faults here. Passing, storing or boxing a
+/// pointer reads nothing through it, so those are not checked; the read that
+/// follows is. A Zig function reads what it is passed at once, and checking it
+/// first tells a stale argument from a slice the function kept.
 pub fn checkReads(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
     if (!self.e.instrument.memcheck) return;
     switch (inst.op) {
-        .debug_value, .store, .global_store, .str_set, .call, .call_zig, .box, .repack, .unbox, .member_test, .member_index, .constant => return,
+        .debug_value, .store, .global_store, .str_set, .call, .box, .repack, .unbox, .member_test, .member_index, .constant => return,
         else => {},
     }
     const Visit = struct {
@@ -58,6 +74,11 @@ pub fn checkReads(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
         }
     };
     try ir.forEachOperand(&inst.op, Visit{ .fx = self }, Visit.operand);
+    // The check names its own site, as the program's.
+    if (inst.op == .call_zig) {
+        self.running = "";
+        try nameSite(self, inst);
+    }
 }
 
 /// Increment site `id`'s counter, written to `w`. The increment carries

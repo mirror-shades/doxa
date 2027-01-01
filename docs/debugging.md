@@ -117,8 +117,11 @@ Invalid memory access at address 0x10
 
 `doxa run` then names how the program ended, as in
 `doxa: the program crashed: access violation (0xC0000005)` or
-`doxa: the program was stopped by signal SEGV`, and exits 1. A program that
-exits on its own passes its status through.
+`doxa: the program was stopped by signal SEGV`, and exits 1. After a bad
+access in a project with Zig of its own, it also suggests
+[`--instrument=memcheck`](memory.md#checking-memory), which finds a Zig function
+that kept memory it was only lent. A program that exits on its own passes its
+status through.
 
 ## Finding the source
 

@@ -1609,16 +1609,30 @@ pub fn close(handle: i64) error{InvalidHandle}!void {
 // Main-thread surface: HTTP requests and responses
 // ---------------------------------------------------------------------------
 
-/// 1 = a request is waiting (`requestMethod` and the rest), 0 = none yet,
-/// -1 = the connection has ended.
-pub fn readRequest(handle: i64) error{InvalidHandle}!i64 {
+/// A request waiting to be answered, which it stays valid until.
+pub const Request = struct {
+    method: []const u8,
+    target: []const u8,
+    head: []const u8,
+    body: []const u8,
+};
+
+/// The request waiting on a connection, or null when none has arrived yet. A
+/// connection that has ended with none waiting is `Closed`.
+pub fn readRequest(handle: i64) error{ InvalidHandle, Closed }!?Request {
     const conn = connOf(handle) orelse return error.InvalidHandle;
     const io = engineIo();
     conn.mutex.lockUncancelable(io);
     defer conn.mutex.unlock(io);
-    if (conn.exchange.state == .ready) return 1;
-    if (conn.reason != .open) return -1;
-    return 0;
+    const exchange = &conn.exchange;
+    if (exchange.state == .ready) return .{
+        .method = exchange.method,
+        .target = exchange.target,
+        .head = exchange.head,
+        .body = exchange.body,
+    };
+    if (conn.reason != .open) return error.Closed;
+    return null;
 }
 
 fn exchangeOf(handle: i64) ?*Exchange {
@@ -1636,26 +1650,6 @@ pub fn isWebSocket(handle: i64) bool {
     conn.mutex.lockUncancelable(io);
     defer conn.mutex.unlock(io);
     return conn.websocket;
-}
-
-pub fn requestMethod(handle: i64) []const u8 {
-    const exchange = exchangeOf(handle) orelse return "";
-    return exchange.method;
-}
-
-pub fn requestTarget(handle: i64) []const u8 {
-    const exchange = exchangeOf(handle) orelse return "";
-    return exchange.target;
-}
-
-pub fn requestHead(handle: i64) []const u8 {
-    const exchange = exchangeOf(handle) orelse return "";
-    return exchange.head;
-}
-
-pub fn requestBody(handle: i64) []const u8 {
-    const exchange = exchangeOf(handle) orelse return "";
-    return exchange.body;
 }
 
 pub fn keepAlive(handle: i64) bool {

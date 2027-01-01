@@ -115,6 +115,7 @@ pub const Emitter = struct {
         if (self.instrument.memtrace) try w.writeAll("@doxa_memtrace_site = external global i32\n");
         if (self.instrument.memcheck) try w.writeAll(
             \\declare void @doxa_memcheck(ptr, ptr)
+            \\@doxa_memcheck_site = external global ptr
             \\declare i64 @doxa_hash_string(ptr, i64)
             \\declare i64 @doxa_hash_array(ptr)
             \\declare void @doxa_check_unwritten(i64, i64, ptr)

@@ -4,8 +4,8 @@
 //!   together.
 //! - **compile**: one `doxa compile` per distinct program, then one run of the
 //!   binary per case. A `.reject` case is judged on its compile.
-//! - **memcheck**: the run pipeline under `--instrument=memcheck`, for the
-//!   cases that opt in.
+//! - **memcheck**: the run pipeline under `--instrument=memcheck`, for every
+//!   case it runs but the rejected ones, which have no program.
 //! - **memtrace**: the run pipeline under `--instrument=memtrace`, then the
 //!   bytes the run asked for against the case's `max_bytes_asked`.
 //!

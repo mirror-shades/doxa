@@ -2,6 +2,7 @@
 //! relative to the executable itself (`<prefix>/bin/doxa`).
 //!
 //!   <prefix>/lib/std          the standard library — the `std` module root
+//!   <prefix>/lib/docs         the guides `doxa docs` shows
 //!   <prefix>/lib/runtime      the runtime sources compiled into every program
 //!   <prefix>/lib/zig/zig      the bundled Zig toolchain
 //!
@@ -15,6 +16,11 @@ pub const Error = error{ ExecutableDirUnknown, OutOfMemory };
 /// The standard library: the `std` root, and the directory `@std()` names.
 pub fn stdDir(io: std.Io, allocator: std.mem.Allocator) Error![]u8 {
     return underPrefix(io, allocator, &.{ "lib", "std" });
+}
+
+/// The guides, laid out as in the repository's `docs/`.
+pub fn docsDir(io: std.Io, allocator: std.mem.Allocator) Error![]u8 {
+    return underPrefix(io, allocator, &.{ "lib", "docs" });
 }
 
 /// The bundled Zig toolchain's executable. Whether it exists is the caller's

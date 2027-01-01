@@ -10,6 +10,8 @@ const shared_file = @import("../utils/shared_file.zig");
 /// stays a conventional failure, never the platform's crash code.
 const exit_code_program_crashed: u8 = 1;
 
+const memcheck_hint = "doxa: if a Zig function kept memory it was only lent, running with --instrument=memcheck shows where\n";
+
 // Run the program as `doxa compile`'s binary would run, and return the status
 // `doxa run` exits with: the program's own status when it exited, or
 // `EXIT_CODE_PROGRAM_CRASHED` after a line naming the crash when it did not.
@@ -17,6 +19,8 @@ const exit_code_program_crashed: u8 = 1;
 // `program_args[0]` is the source path; skip it so the process argv[0] is the
 // exe.
 // `script_path` is the source as the command line named it.
+// `suggest_memcheck` says a bad memory access may be one `--instrument=memcheck`
+// would explain: the project has Zig of its own, and this run did not check.
 pub fn runExecutable(
     io: std.Io,
     allocator: std.mem.Allocator,
@@ -25,6 +29,7 @@ pub fn runExecutable(
     script_path: []const u8,
     program_args: []const []const u8,
     outputs: *shared_file.Lock,
+    suggest_memcheck: bool,
 ) !u8 {
     var args = std.array_list.Managed([]const u8).init(allocator);
     defer args.deinit();
@@ -63,12 +68,20 @@ pub fn runExecutable(
     const term = try child.wait(io);
     if (windows_status) |status| if (windowsCrash(status)) |name| {
         std.debug.print("doxa: the program crashed: {s} (0x{X:0>8})\n", .{ name, status });
+        const bad_access = switch (@as(std.os.windows.NTSTATUS, @enumFromInt(status))) {
+            .ACCESS_VIOLATION, .IN_PAGE_ERROR => true,
+            else => false,
+        };
+        if (suggest_memcheck and bad_access) std.debug.print(memcheck_hint, .{});
         return exit_code_program_crashed;
     };
     return switch (term) {
         .exited => |code| code,
         .signal, .stopped => |signal| {
             std.debug.print("doxa: the program was stopped by signal {s}\n", .{signalName(signal)});
+            // Windows ends a crash with a status, above, and has no BUS.
+            const bad_access = builtin.os.tag != .windows and (signal == .SEGV or signal == .BUS);
+            if (suggest_memcheck and bad_access) std.debug.print(memcheck_hint, .{});
             return exit_code_program_crashed;
         },
         .unknown => |status| {

@@ -336,16 +336,18 @@ Fixture.startPrimitiveClient(port)
 const connection is std.http.accept(listener) as int else 0
 # `accept` bypasses the poll loop, so pump the socket through `poll` (which
 # includes every live connection) until the request is buffered, then read it.
-var request_status is 0
-var request_guard is 0
-while request_status == 0 and request_guard < 100 do request_guard += 1 {
-    std.http.poll(listener, 500)
-    request_status is std.http.readRequest(connection) as int else -1
-}
+var arrived is false
 var primitive_ok is false
-if request_status == 1 then {
-    const request is std.http.ServerRequest.take(connection)
-    if request.verb == "GET" and request.target == "/" then primitive_ok is true
+var request_guard is 0
+while not arrived and request_guard < 100 do request_guard += 1 {
+    std.http.poll(listener, 500)
+    const request is std.http.readRequest(connection)
+    request as std.http.ServerRequest then {
+        arrived is true
+        if request.verb == "GET" and request.target == "/" then primitive_ok is true
+    } else {
+        request as error.Err then break else {}
+    }
 }
 std.http.respond(connection, 200, ["Content-Type: text/plain"], "primitive")
 std.http.close(connection)

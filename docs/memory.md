@@ -224,23 +224,53 @@ program it built. The flag changes nothing in the program itself.
 A traced binary runs slower and is a diagnostic build: never time it. Without
 the flag nothing is counted and the program is unchanged.
 
-`--instrument=memcheck` checks the memory model while the program runs. When
-an arena is reset or closed, its memory is filled with a poison byte (`0xDD`)
-and kept aside, never reused. Every read of a string, array or struct
-first checks that it is not in such memory, and a read that is faults:
+### Checking memory
 
-```text
-Read of memory its arena reclaimed at app.doxa:12:9
+`--instrument=memcheck` finds a use of memory after its arena reclaimed it.
+The compiler proves that no Doxa value is used that late, but it cannot see
+into a [Zig function](zig.md#ownership-and-lifetime): one that keeps a slice
+it was only lent reads whatever is there next.
+
+```bash
+doxa run app.doxa --instrument=memcheck
 ```
 
-That can happen only through a compiler or runtime bug, since the compiler
-proves every value outlives its uses, so it exits with status 2, like
-`unreachable`. Kept memory is capped at 256 MiB, oldest freed first. A stale
-read into memory freed past the cap is not caught. Combine it with the other
-members (`--instrument=memcheck,memtrace`); it is a diagnostic build too.
+The program ends at the first such use, and says where the memory was used,
+where it was allocated, and what reclaimed it:
+
+```text
+Zig code used memory its arena reclaimed at app.doxa:8:19
+  allocated at app.doxa:3:19
+  reclaimed at app.doxa:2:10, when the function or block it belonged to ended
+  A Zig function may use what it is given only until it returns. Copy what it keeps.
+```
+
+The first line gives the Doxa call that the Zig code was running in. That fault
+exits with status 1. When the use is in the program itself or in the standard
+library, the fault is `Use of memory its arena reclaimed`: a bug in Doxa, which
+exits with status 2.
+
+`doxa report app.doxa` shows the result afterwards, with how much was checked,
+and `doxa report app.doxa --json` gives it to a script or an AI agent under
+`profile.memcheck`. `passed` is the answer. When it is false, `fault` has
+`used_at`, `allocated_at` and `reclaimed_at` as `file:line:column`, and
+`advice`, which says what to do.
+
+A run checks only what it executes, and it can miss a use in these ways:
+
+- Reclaimed memory is set aside, not reused, up to 1 GiB of addresses (they
+  hold no memory) or 30,000 buffers. Past that the oldest are let go, and a use
+  of one is not caught. The report says how many were (`forgotten`).
+- Zig code that hands reclaimed memory straight to the system, in a file write
+  for example, gets the system's bad-address error in place of the fault.
+- Memory from Zig's own allocators is not checked.
+
+Combine it with the other members (`--instrument=memcheck,memtrace`). It is a
+diagnostic build too: never time it.
 
 It also checks that Zig functions leave the strings and arrays they are passed
-as they were ([Trust](zig.md#trust)).
+as they were ([Trust](zig.md#trust)). One that changed them is reported the same
+way, with status 1.
 
 ## Performance Characteristics
 

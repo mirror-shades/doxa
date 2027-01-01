@@ -25,6 +25,7 @@ def package(root, dest):
         *executables,
         root / "LICENSE",
         root / "lib/std/std.doxa",
+        root / "lib/docs/index.md",
         root / "lib/runtime/doxa_rt.zig",
         root / "lib/zig/LICENSE",
         root / "lib/zig/lib/std/std.zig",

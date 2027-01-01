@@ -1,0 +1,32 @@
+# Each `std.http` call that takes a handle refuses one that is not open, and each
+# client call hands on why it failed.
+import http from @std()
+
+entry function main() {
+    @print("port: {http.localPort(-1)}\n")
+    @print("poll: {http.poll(-1, 0)}\n")
+    @print("accept: {http.accept(-1)}\n")
+    @print("upgrade: {http.upgradeWebSocket(-1)}\n")
+    @print("read: {http.wsRead(-1)}\n")
+    @print("send: {http.wsSend(-1, http.WsOp.Text, "")}\n")
+    @print("text: {http.wsText(-1, "")}\n")
+    @print("binary: {http.wsBinary(-1, "")}\n")
+    @print("ping: {http.wsPing(-1, "")}\n")
+    @print("pong: {http.wsPong(-1, "")}\n")
+    @print("close: {http.wsClose(-1)}\n")
+
+    # Once the engine runs, a listener is still no connection, nor a closed one a
+    # listener.
+    const listener is http.listen(0) as int else return
+    @print("a listener: {http.readRequest(listener)} {http.wsRead(listener)} {http.upgradeWebSocket(listener)}\n")
+    @print("closed: {http.close(listener)} {http.close(listener)}\n")
+    @print("closed: {http.localPort(listener)} {http.poll(listener, 0)} {http.accept(listener)}\n")
+
+    const request is http.Request.new()
+    @print("download: {http.download("nowhere", request)}\n")
+    @print("post: {http.post("nowhere", request)}\n")
+    @print("put: {http.put("nowhere", request)}\n")
+    @print("delete: {http.delete("nowhere", request)}\n")
+    @print("head: {http.head("nowhere", request)}\n")
+    @print("getText: {http.getText("nowhere")}\n")
+}

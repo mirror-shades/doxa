@@ -14,6 +14,8 @@ const text =
     \\  doxa compile [build options] [compile options] <file.doxa> -o <output>
     \\  doxa report <binary | file.doxa> [--json] [--cache-dir=<dir>]
     \\                                  # Show what --instrument / --emit-* found
+    \\  doxa docs [name]                # Show the docs for a module, function, @intrinsic or guide
+    \\  doxa docs --search <words>      # List everything in the docs that mentions them
     \\  doxa --lsp [--lsp-debug-io]     # Start the language server; optionally trace raw I/O
     \\  doxa --lsp-debug <file.doxa>    # Run the in-process LSP debug harness
     \\  doxa --help, -h                 # Show this help message
@@ -28,7 +30,7 @@ const text =
     \\  --libdir=<dir>                    # Library search path (-L<dir>); repeatable
     \\  --framework=<name>                # Link a macOS framework; repeatable
     \\  --instrument=calls,lines,memtrace # Count calls / statements / memory by site; read with doxa report
-    \\  --instrument=memcheck             # Fault on a read of reclaimed memory, or Zig writing its arguments
+    \\  --instrument=memcheck             # Fault on a use of reclaimed memory, or Zig writing its arguments
     \\  --large-array-kib=<n>             # Size in KiB at which an array gets its own pages (default: 1024)
     \\  --emit-complexity                 # Write static loop findings; read with doxa report
     \\  --emit-memory                     # Write where allocations live and every copy; read with doxa report

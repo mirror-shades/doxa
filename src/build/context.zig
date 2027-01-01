@@ -56,6 +56,8 @@ pub const Build = struct {
     /// and, for `doxa run`, started.
     outputs: shared_file.Lock,
     obj_ext: []const u8,
+    /// Set once the project, not only std, is found to have Zig of its own.
+    has_project_zig: bool = false,
 
     pub fn init(
         io: std.Io,

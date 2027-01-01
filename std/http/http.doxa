@@ -13,6 +13,12 @@ struct Polled {
     public kinds :: int[],
 }
 
+## What `readRequest` found: the `request`, or that none is `waiting`. ##
+struct Arrived {
+    public waiting :: tetra,
+    public request :: ServerRequest,
+}
+
 zig HTTP {
     const errors = @import("../error.zig");
     const engine = @import("http.zig");
@@ -67,24 +73,15 @@ zig HTTP {
         return engine.setLimit(@enumFromInt(which), value);
     }
 
-    pub fn readRequest(handle: i64) @"DoxaError_error.Err"!i64 {
-        return engine.readRequest(handle);
-    }
-
-    pub fn requestMethod(handle: i64) []const u8 {
-        return engine.requestMethod(handle);
-    }
-
-    pub fn requestTarget(handle: i64) []const u8 {
-        return engine.requestTarget(handle);
-    }
-
-    pub fn requestHead(handle: i64) []const u8 {
-        return engine.requestHead(handle);
-    }
-
-    pub fn requestBody(handle: i64) []const u8 {
-        return engine.requestBody(handle);
+    pub fn readRequest(handle: i64) @"DoxaError_error.Err"!DoxaStruct_Arrived {
+        const found = try engine.readRequest(handle);
+        const request = found orelse engine.Request{ .method = "", .target = "", .head = "", .body = "" };
+        return .{ .waiting = found != null, .request = .{
+            .verb = request.method,
+            .target = request.target,
+            .body_text = request.body,
+            .raw_headers = request.head,
+        } };
     }
 
     pub fn isWebSocket(handle: i64) bool {
@@ -229,22 +226,12 @@ public function accept(handle :: int) returns int | error.Err {
     return HTTP.accept(handle)
 }
 
-## A request a client sent to this server. ##
+## A request a client sent to this server, from `readRequest`. ##
 public struct ServerRequest {
     public verb :: string,
     public target :: string,
     public body_text :: string,
     raw_headers :: string,
-
-    ## The request `readRequest` reported. It stays available until `respond`. ##
-    public function take(connection :: int) returns ServerRequest {
-        return $ServerRequest {
-            verb is HTTP.requestMethod(connection),
-            target is HTTP.requestTarget(connection),
-            body_text is HTTP.requestBody(connection),
-            raw_headers is HTTP.requestHead(connection),
-        }
-    }
 
     ## The path the request is for, without any query string: what a `Router`
        matches. `target` is the whole text as sent. ##
@@ -282,14 +269,18 @@ public struct ServerRequest {
     }
 }
 
-## Whether a request is waiting on the connection. Returns `1` when one is
-   (read it with `ServerRequest.take`), `0` when none has arrived yet (retry on the
-   next `Readable` event), and a negative status once the connection has ended.
-   A request only appears here complete and valid: a malformed or oversized one
-   is answered by the library and the connection reports `Closed`. An unknown
-   handle is `InvalidInput`, `InvalidHandle`. ##
-public function readRequest(connection :: int) returns int | error.Err {
-    return HTTP.readRequest(connection)
+## The request waiting on the connection, or `nothing` when none has arrived yet:
+   try again after the next `Readable` event. It is the same request until
+   `respond` answers it. A connection that has ended with none waiting is
+   `Closed`. A request only appears here complete and valid: a malformed or
+   oversized one is answered by the library, which ends the connection. An
+   unknown handle is `InvalidInput`, `InvalidHandle`. ##
+public function readRequest(connection :: int) returns ServerRequest | nothing | error.Err {
+    const arrived is HTTP.readRequest(connection) as Arrived else {
+        return arrived
+    }
+    if not arrived.waiting then return nothing
+    return arrived.request
 }
 
 ## Whether the connection has completed the WebSocket handshake. ##
@@ -653,17 +644,18 @@ public function getText(url :: string) returns string | error.Err {
 ## Complete the handshake if `connection`'s buffered request is a WebSocket
    upgrade. Returns `true` once it is a WebSocket; while it is still `false`,
    call again after the next readable event. A request that is not an upgrade
-   is answered `426 Upgrade Required`, so its client is never left waiting. ##
-public function wsAccept(connection :: int) returns tetra {
+   is answered `426 Upgrade Required`, so its client is never left waiting. A
+   connection that ended before its handshake is `Closed`, and an unknown handle
+   `InvalidInput`, `InvalidHandle`. ##
+public function wsAccept(connection :: int) returns tetra | error.Err {
     if isWebSocket(connection) then return true
-    const status is readRequest(connection) as int else {
-        return false
-    }
-    if status != 1 then return false
+    const request is readRequest(connection)
+    request as error.Err then return request else {}
+    request as ServerRequest then {} else return false
     const upgraded is upgradeWebSocket(connection)
     upgraded as error.Err then {} else return true
-    respond(connection, 426, ["Upgrade: websocket", "Sec-WebSocket-Version: 13"], "")
-    return false
+    const refused is respond(connection, 426, ["Upgrade: websocket", "Sec-WebSocket-Version: 13"], "")
+    refused as error.Err then return refused else return false
 }
 
 ## The next complete message, or `nothing` when none is waiting: try again after

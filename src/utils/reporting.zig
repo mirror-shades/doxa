@@ -58,6 +58,21 @@ pub const Diagnostic = struct {
     source: ?[]const u8 = "Doxa",
 };
 
+/// Whether text written to `file` should be styled: it is a terminal that can
+/// show styles, and the user has not turned them off.
+pub fn wantsAnsi(io: std.Io, environ_map: ?*const std.process.Environ.Map, file: std.Io.File) bool {
+    if (environ_map) |env| {
+        if (env.get("NO_COLOR")) |value| {
+            if (value.len > 0) return false;
+        }
+        if (env.get("TERM")) |term| {
+            if (std.mem.eql(u8, term, "dumb")) return false;
+        }
+    }
+    if (!(file.isTty(io) catch false)) return false;
+    return file.supportsAnsiEscapeCodes(io) catch false;
+}
+
 pub const Reporter = struct {
     diagnostics: std.array_list.Managed(Diagnostic),
     options: ReporterOptions,
@@ -120,7 +135,7 @@ pub const Reporter = struct {
     /// CLI after `init`; the LSP leaves styling off so it never taints a
     /// protocol stream.
     pub fn detectAnsi(self: *Reporter, environ_map: ?*const std.process.Environ.Map) void {
-        self.use_ansi = shouldUseAnsi(self.io, environ_map);
+        self.use_ansi = wantsAnsi(self.io, environ_map, std.Io.File.stderr());
     }
 
     pub fn deinit(self: *Reporter) void {
@@ -139,21 +154,6 @@ pub const Reporter = struct {
             self.allocator.free(entry.value_ptr.*);
         }
         self.file_uri_cache.deinit();
-    }
-
-    fn shouldUseAnsi(io: std.Io, environ_map: ?*const std.process.Environ.Map) bool {
-        if (environ_map) |env| {
-            if (env.get("NO_COLOR")) |value| {
-                if (value.len > 0) return false;
-            }
-            if (env.get("TERM")) |term| {
-                if (std.mem.eql(u8, term, "dumb")) return false;
-            }
-        }
-
-        const stderr_file = std.Io.File.stderr();
-        if (!(stderr_file.isTty(io) catch false)) return false;
-        return stderr_file.supportsAnsiEscapeCodes(io) catch false;
     }
 
     pub fn report(

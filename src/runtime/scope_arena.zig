@@ -2,6 +2,7 @@ const std = @import("std");
 const root_file = @import("root");
 const instrument = @import("instrument.zig");
 const fault = @import("fault.zig");
+const memcheck = @import("memcheck.zig");
 
 /// Scope arenas, the runtime half of the arena memory model
 /// (`docs/memory.md`). A scope is a value the program holds: `enter(parent)`
@@ -12,10 +13,9 @@ const fault = @import("fault.zig");
 /// and its verifier checks that scopes open and close innermost first.
 ///
 /// Under `--instrument=memcheck`, a reset or exit does not reclaim an arena's
-/// buffers for reuse: it poisons them and keeps them aside (`reclaimed`), so a
-/// read of a value that lived there is caught (`isReclaimed`) rather than
-/// passing on reused pages. The kept bytes are capped at `reclaimed_limit`,
-/// oldest freed first; a stale read into a freed buffer is not caught.
+/// buffers for reuse: it hands them to the quarantine (`memcheck.zig`), where
+/// any use of a value that lived there is caught rather than passing on reused
+/// pages.
 ///
 /// A large array buffer is not in the arena but in pages of its own
 /// (`LargeBuffer`), so growing the array gives its old pages back to the
@@ -42,6 +42,8 @@ const ScopeNode = struct {
     below: ?*ScopeNode,
     /// Under `--instrument=memtrace`, what was allocated in it and by whom.
     trace: if (instrument.memtrace) instrument.ArenaTrace else void,
+    /// Under `--instrument=memcheck`, which site made what in it.
+    log: if (instrument.memcheck) memcheck.ArenaLog else void,
 };
 
 /// One Windows allocation granule; the page allocator reserves no less.
@@ -89,6 +91,7 @@ noinline fn openFresh(parent: ?*ScopeNode) *Scope {
     node.arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     node.large = null;
     if (instrument.memtrace) node.trace = .{};
+    if (instrument.memcheck) node.log = .{};
     return open(node, parent);
 }
 
@@ -119,9 +122,9 @@ inline fn keepSpare(node: *ScopeNode) void {
 
 /// The rest of `exit` for a node that needs more than its buffer rewound.
 noinline fn retire(node: *ScopeNode) void {
-    freeLargeBuffers(node);
-    if (instrument.memcheck) bury(node);
+    if (instrument.memcheck) bury(node, .exit) else freeLargeBuffers(node);
     if (spare_count == max_spare_nodes) {
+        if (instrument.memcheck) node.log.deinit();
         node.arena.deinit();
         std.heap.page_allocator.destroy(node);
         return;
@@ -141,57 +144,30 @@ pub inline fn reset(scope: *Scope) void {
 
 /// The rest of `reset` for a node that needs more than its buffer rewound.
 noinline fn clear(node: *ScopeNode) void {
+    if (instrument.memcheck) return bury(node, .reset);
     freeLargeBuffers(node);
-    if (instrument.memcheck) return bury(node);
     _ = node.arena.reset(.retain_capacity);
 }
 
-/// The poison a reclaimed buffer is filled with.
-pub const poison: u8 = 0xDD;
-const reclaimed_limit = 256 * 1024 * 1024;
-
-const Reclaimed = struct { start: usize, len: usize };
-/// Oldest first.
-var reclaimed: std.ArrayListUnmanaged(Reclaimed) = .empty;
-var reclaimed_bytes: usize = 0;
-
-/// Take every buffer `node`'s arena has handed out, poison it, and keep it
-/// aside; the arena starts over with fresh ones.
-fn bury(node: *ScopeNode) void {
+/// Quarantine every buffer `node`'s arena has handed out, and its large ones.
+/// The arena starts over with fresh ones.
+fn bury(node: *ScopeNode, how: memcheck.How) void {
+    var large = node.large;
     var buf = node.arena.state.used_list;
+    if (large == null and buf == null) return;
+    node.large = null;
     node.arena.state.used_list = null;
+    memcheck.reclaim(&node.log, how);
+    // Each link is read before the buffer holding it is out of reach.
+    while (large) |b| {
+        large = b.next;
+        memcheck.bury(b.pages());
+    }
     while (buf) |b| {
-        const next = b.next;
-        const size = bufferSize(b);
-        const bytes = @as([*]u8, @ptrCast(b))[0..size];
-        buryBytes(bytes);
-        buf = next;
+        buf = b.next;
+        memcheck.bury(@as([*]u8, @ptrCast(b))[0..bufferSize(b)]);
     }
-}
-
-/// Poison page-allocated `bytes` and keep them aside, freeing the oldest kept
-/// bytes past the limit.
-fn buryBytes(bytes: []u8) void {
-    @memset(bytes, poison);
-    reclaimed.append(std.heap.page_allocator, .{ .start = @intFromPtr(bytes.ptr), .len = bytes.len }) catch fault.outOfMemory();
-    reclaimed_bytes += bytes.len;
-    while (reclaimed_bytes > reclaimed_limit) {
-        const oldest = reclaimed.orderedRemove(0);
-        reclaimed_bytes -= oldest.len;
-        std.heap.page_allocator.rawFree(@as([*]u8, @ptrFromInt(oldest.start))[0..oldest.len], .of(usize), @returnAddress());
-    }
-}
-
-/// Whether `ptr` points into memory an arena has reclaimed (memcheck only).
-pub fn isReclaimed(ptr: *const anyopaque) bool {
-    const addr = @intFromPtr(ptr);
-    var i = reclaimed.items.len;
-    while (i > 0) {
-        i -= 1;
-        const r = reclaimed.items[i];
-        if (addr >= r.start and addr < r.start + r.len) return true;
-    }
-    return false;
+    memcheck.trim();
 }
 
 /// Do what `arena.reset` would when that is only to rewind the one buffer the
@@ -216,7 +192,7 @@ inline fn bufferSize(buffer: anytype) usize {
 }
 
 pub fn allocator(scope: *Scope) std.mem.Allocator {
-    if (instrument.memtrace) return .{ .ptr = nodeOf(scope), .vtable = &traced };
+    if (watched) return .{ .ptr = nodeOf(scope), .vtable = &watching };
     return nodeOf(scope).arena.allocator();
 }
 
@@ -233,18 +209,26 @@ fn capacityOf(node: *const ScopeNode) usize {
     return bytes;
 }
 
+/// Whether an arena notes each allocation it makes.
+const watched = instrument.memtrace or instrument.memcheck;
+
 /// Under memtrace, an arena's allocator counts what it hands out, however it
 /// is reached (an allocation, a buffer grown or shrunk in place), to the
-/// running site.
+/// running site. Under memcheck it logs which site made each allocation.
 /// A free is the arena's no-op and is not counted: an arena gives back only
 /// on reset or exit. A large array buffer is counted where it is made and
 /// freed (`growBuffer`).
-const traced: std.mem.Allocator.VTable = .{
+const watching: std.mem.Allocator.VTable = .{
     .alloc = struct {
         fn f(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
             const node: *ScopeNode = @ptrCast(@alignCast(ctx));
             const mem = node.arena.allocator().rawAlloc(len, alignment, ret_addr) orelse return null;
-            node.trace.allocated(len, .new);
+            if (instrument.memtrace) node.trace.allocated(len, .new);
+            if (instrument.memcheck) {
+                const buffer = node.arena.state.used_list.?;
+                const start = @intFromPtr(buffer);
+                node.log.allocated(@intFromPtr(mem), start, start + bufferSize(buffer));
+            }
             return mem;
         }
     }.f,
@@ -252,7 +236,7 @@ const traced: std.mem.Allocator.VTable = .{
         fn f(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
             const node: *ScopeNode = @ptrCast(@alignCast(ctx));
             if (!node.arena.allocator().rawResize(memory, alignment, new_len, ret_addr)) return false;
-            if (new_len > memory.len) node.trace.allocated(new_len - memory.len, .grown) else node.trace.shrunk(memory.len - new_len);
+            if (instrument.memtrace) node.trace.resized(memory.len, new_len);
             return true;
         }
     }.f,
@@ -260,7 +244,7 @@ const traced: std.mem.Allocator.VTable = .{
         fn f(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
             const node: *ScopeNode = @ptrCast(@alignCast(ctx));
             const mem = node.arena.allocator().rawRemap(memory, alignment, new_len, ret_addr) orelse return null;
-            if (new_len > memory.len) node.trace.allocated(new_len - memory.len, .grown) else node.trace.shrunk(memory.len - new_len);
+            if (instrument.memtrace) node.trace.resized(memory.len, new_len);
             return mem;
         }
     }.f,
@@ -326,7 +310,7 @@ pub fn alloc(scope: *Scope, len: usize, alignment: std.mem.Alignment, ret_addr: 
     // An empty allocation owns no bytes: any aligned, non-null address will
     // do, and the arena is not asked for one.
     if (len == 0) return @ptrFromInt(alignment.toByteUnits());
-    if (!instrument.memtrace) if (bump(&nodeOf(scope).arena, len, alignment)) |mem| return mem;
+    if (!watched) if (bump(&nodeOf(scope).arena, len, alignment)) |mem| return mem;
     return allocator(scope).rawAlloc(len, alignment, ret_addr) orelse fault.outOfMemory();
 }
 
@@ -360,6 +344,8 @@ const LargeBuffer = struct {
     size: usize,
     /// Under `--instrument=memtrace`, the site its bytes are counted to.
     site: if (instrument.memtrace) u32 else void,
+    /// Under `--instrument=memcheck`, the site that made it.
+    made: if (instrument.memcheck) ?*const fault.DoxaFaultSite else void,
 
     fn of(elements: [*]u8) *LargeBuffer {
         return @ptrCast(@alignCast(elements - @sizeOf(LargeBuffer)));
@@ -382,7 +368,6 @@ const LargeBuffer = struct {
     }
 
     fn free(self: *LargeBuffer) void {
-        if (instrument.memcheck) return buryBytes(self.pages());
         std.heap.page_allocator.rawFree(self.pages(), .of(LargeBuffer), @returnAddress());
     }
 };
@@ -406,6 +391,10 @@ fn adoptPages(node: *ScopeNode, raw: [*]u8, size: usize) [*]u8 {
         buffer.site = instrument.currentSite();
         node.trace.allocated(size - @sizeOf(LargeBuffer), .new);
     }
+    if (instrument.memcheck) {
+        buffer.made = memcheck.site();
+        node.log.allocated(@intFromPtr(raw), @intFromPtr(raw), @intFromPtr(raw) + size);
+    }
     buffer.link(node);
     return raw + @sizeOf(LargeBuffer);
 }
@@ -424,7 +413,7 @@ pub fn growBuffer(scope: *Scope, old: []u8, used: usize, new_len: usize, ret_add
     const buffer = LargeBuffer.of(old.ptr);
     buffer.unlink(node);
     const site = buffer.site;
-    // Memcheck keeps the old bytes, poisoned, so they cannot move.
+    // Memcheck keeps the old address, so the pages cannot move.
     if (!instrument.memcheck) {
         const size = std.math.add(usize, new_len, @sizeOf(LargeBuffer)) catch fault.outOfMemory();
         if (std.heap.page_allocator.rawRemap(buffer.pages(), .of(LargeBuffer), size, ret_addr)) |raw| {
@@ -434,7 +423,7 @@ pub fn growBuffer(scope: *Scope, old: []u8, used: usize, new_len: usize, ret_add
     }
     const new = allocBuffer(scope, new_len, ret_addr);
     @memcpy(new[0..used], old[0..used]);
-    buffer.free();
+    if (instrument.memcheck) memcheck.outgrown(buffer.pages(), buffer.made) else buffer.free();
     if (instrument.memtrace) node.trace.freed(site, old.len);
     return new;
 }
@@ -460,21 +449,6 @@ pub fn grownCapacity(current: u64, required: u64) u64 {
     var cap: u64 = if (current == 0) min_capacity else current;
     while (cap < required) cap = std.math.mul(u64, cap, 2) catch return required;
     return cap;
-}
-
-test "memcheck: a buried arena's memory is poisoned, kept and recognised" {
-    const scope = enter(root());
-    defer exit(scope);
-    const before = allocSlice(scope, u8, 64);
-    @memset(before, 7);
-    try std.testing.expect(!isReclaimed(before.ptr));
-
-    bury(nodeOf(scope));
-    try std.testing.expect(isReclaimed(before.ptr));
-    try std.testing.expectEqual(poison, before[0]);
-    // The arena carries on with fresh memory, which is live.
-    const after = allocSlice(scope, u8, 64);
-    try std.testing.expect(!isReclaimed(after.ptr));
 }
 
 test "allocations are aligned, apart, and move on to a new buffer when one is full" {

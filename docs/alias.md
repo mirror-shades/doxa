@@ -133,8 +133,7 @@ var s :: string is "hi"
 exclaim(^s)   # s is "hi!"
 ```
 
-This is what lets `std.methods.push`, `insert` and `clear` take any
-collection.
+This is what lets `std.methods.push` and `insert` take any collection.
 
 Lending a union parameter on to another counts as storing through it: it
 preserves its member only if the parameter it is lent to does. A call through
