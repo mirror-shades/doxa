@@ -1129,6 +1129,15 @@ const shared_cases = [_]Case{
         .max_bytes_asked = 1_000_000,
     },
     .{
+        .name = "memory: an empty string appended to an empty one copied from a struct or array",
+        .path = "./test/misc/memory/append_empty_string.doxa",
+        .expected_print = &[_]print_result{
+            .{ .value = "[][!][A][A!][]" },
+            .{ .value = "[][b][bc]" },
+        },
+        .pipelines = memory_pipelines,
+    },
+    .{
         .name = "memory: opt=0 one-byte searches match a scan and appends keep older strings",
         .path = "./test/misc/memory/string_byte_search.doxa",
         .expected_print = &[_]print_result{

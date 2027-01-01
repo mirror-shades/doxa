@@ -213,6 +213,12 @@ fn roomFor(scope: *Scope, buf: *DoxaStringBuffer, from_ptr: ?[*]const u8, from_l
     const from = sliceFromDoxaString(.{ .ptr = from_ptr, .len = from_len });
     const holds = buf.len == from.len and (from.len == 0 or buf.ptr == @as(?[*]u8, @constCast(from_ptr)));
     const total = from.len + added;
+    if (added == 0) {
+        // Nothing to append: `buf` holds `from`, with no spare room of its own
+        // unless it already did. An empty string's pointer may be null.
+        if (!holds) buf.* = .{ .ptr = @constCast(from_ptr), .len = from.len, .cap = from.len };
+        return &.{};
+    }
     if (holds and total <= buf.cap) {
         const room = buf.ptr.?[from.len..total];
         if (instrument.memcheck) {
@@ -220,11 +226,6 @@ fn roomFor(scope: *Scope, buf: *DoxaStringBuffer, from_ptr: ?[*]const u8, from_l
         }
         buf.len = total;
         return room;
-    }
-    if (added == 0) {
-        // Nothing to append: `buf` holds `from`, with no spare room of its own.
-        buf.* = .{ .ptr = @constCast(from_ptr), .len = from.len, .cap = from.len };
-        return &.{};
     }
     const cap = scope_arena.grownCapacity(if (holds) buf.cap else 0, total);
     const bytes = scope_arena.allocSlice(scope, u8, @intCast(cap));
