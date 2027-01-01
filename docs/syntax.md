@@ -79,7 +79,8 @@ overloading:
 - Only an identifier names a declaration: a function, parameter, method,
   variable, field, type, enum variant or loop variable. A keyword (`to`, `at`,
   `exists`, …) is refused where it is declared (E2032), since no expression
-  could refer to it.
+  could refer to it. `async`, `await` and `abandon` are keywords with no meaning
+  yet, reserved for a later version.
 
 A binding that is not visible does not conflict, so sibling blocks may each
 declare the same name:

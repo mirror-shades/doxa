@@ -247,14 +247,6 @@ const shared_cases = [_]Case{
         .pipelines = &.{ .run, .compile, .memcheck },
     },
     .{
-        .name = "array, async, await and pub are ordinary names",
-        .path = "./test/misc/former_keywords.doxa",
-        .expected_print = &.{
-            .{ .value = "2 6 [1, 2, 3] 6 true" },
-        },
-        .pipelines = &.{ .run, .compile, .memcheck },
-    },
-    .{
         .name = "an array field written with a length keeps it",
         .path = "./test/misc/fixed_fields.doxa",
         .expected_print = &.{
