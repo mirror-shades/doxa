@@ -108,6 +108,9 @@ standard library and editor support matrix.
 - `std.json` works on one document at a time. Parsing another makes the nodes
   of the earlier one read as `Kind.Invalid`, and only one can be written at
   once. See [Standard Library](docs/stdlib.md#json).
+- On Linux, an output or `--cache-dir` path under a directory that does not
+  exist in `/proc` (`-o /proc/x/y`) makes `doxa` hang instead of reporting an
+  error.
 - WASI is not supported: the runtime does not compile for it. Debug-info
   formats beyond the documented ones are deferred.
 

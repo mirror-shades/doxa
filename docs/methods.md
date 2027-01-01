@@ -85,7 +85,7 @@ All three fold in a [constant expression](math.md), so `@max(4, 8)` can size an 
 
 ### Runtime faults
 
-Every way a program fails at run time is a *fault*: it writes one line to stderr — what happened, where, then any details — and exits. Faults are checked in every `--opt-mode`; the compiler drops a check only where it proves the fault cannot happen. It then prints the Doxa frames that led to the fault, unless built with `--strip` ([Debugging](debugging.md#backtraces-on-fault)).
+Every way a program fails at run time is a *fault*: it writes one line to stderr — what happened, where, then any details — and exits. Faults are checked in every `--opt-mode`; the compiler drops a check only where it proves the fault cannot happen, or, for an element or range read, where nothing uses the value read. Arithmetic is always checked. The program then prints the Doxa frames that led to the fault, unless built with `--strip` ([Debugging](debugging.md#backtraces-on-fault)).
 
 | Fault | Line | Exit |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ A collection that is neither an `array` nor a `string`, and a value that is not 
 - `@remove(collection, index)` faults unless `0 <= index < length`.
 - `@slice(collection, start, length)` faults unless `0 <= start`, `0 <= length` and `start + length <= @length(collection)`. An empty range at the end is good. For "at most `n`", ask for `@min(n, @length(s) - start)`.
 
-As with an index read, a check may go when nothing uses the value it guards.
+When nothing uses the value that a read gives, the read and its check may go: `const x is xs[9]` need not fault if `x` is never used.
 
 ### Type / Conversion
 

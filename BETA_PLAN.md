@@ -456,15 +456,14 @@ Split into three independently verifiable tracks.
         program, `@float` refuses `inf` and `nan`, and JSON refuses `1e400`.
         `std.math.fmin` and `fmax`, which only kept a NaN, are gone: use `@min`
         and `@max`.
-  - [ ] Decide whether an out-of-bounds read whose result is unused must fault.
-        It does not today, at any `--opt` level or under memcheck. Overflow and
-        division by zero always do. [methods.md](docs/methods.md) says both that a
-        check goes only where the fault cannot happen ("Runtime faults") and that
-        it may go when nothing uses the value ("Collection"). Suggested: keep the
-        behavior and correct the first.
-  - [ ] An output or cache directory under a missing `/proc` directory
+  - [x] An out-of-bounds read whose result is unused does not fault, at any
+        `--opt` level or under memcheck, while overflow and division by zero
+        always do. Kept. [methods.md](docs/methods.md) said both that and the
+        opposite; now it says only that.
+  - [x] An output or cache directory under a missing `/proc` directory
         (`-o /proc/x/y`) hangs: `createDirPath` in Zig 0.16 retries for ever where
-        `mkdir` answers "not found" below a directory that exists. Low priority.
+        `mkdir` answers "not found" below a directory that exists. Left as it is,
+        and listed in the README's known limitations.
 
 ### 2B — Inline Zig freeze
 
