@@ -435,7 +435,7 @@ match result {
 
 ## Math
 
-`std.math` holds the numeric limits, and `fmin` and `fmax`. Each limit is
+`std.math` holds the numeric limits. Each limit is
 a constant expression, so a call folds to its value. Wrapping arithmetic is the `+%`, `-%` and `*%` operators,
 not a library call ([Overflow and wrapping](math.md#overflow-and-wrapping)).
 
@@ -451,9 +451,6 @@ function inRange(x :: int, delta :: int) returns tetra {
   (`0xFF`, `0x00`), `maxFloat()` (the largest finite `float`), `minFloat()`
   (`-maxFloat()`, the lowest finite `float`), and `minNormalFloat()` (the
   smallest positive normal `float`).
-- `fmin(a, b)` and `fmax(a, b)` are the lesser and the greater of two `float`s.
-  Of two equal values they return the first, so
-  `fmin(0.0, -0.0)` is `0.0` and `fmin(-0.0, 0.0)` is `-0.0`.
 - `@min`, `@max` and `@floor` are [intrinsics](methods.md#numbers).
 
 ## Methods

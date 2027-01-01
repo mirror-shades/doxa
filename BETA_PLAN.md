@@ -454,6 +454,8 @@ Split into three independently verifiable tracks.
         ([math.md](docs/math.md#floating-point)). An approved exception to the
         feature lock. Beta notes: float division by zero and overflow stop the
         program, `@float` refuses `inf` and `nan`, and JSON refuses `1e400`.
+        `std.math.fmin` and `fmax`, which only kept a NaN, are gone: use `@min`
+        and `@max`.
   - [ ] Decide whether an out-of-bounds read whose result is unused must fault.
         It does not today, at any `--opt` level or under memcheck. Overflow and
         division by zero always do. [methods.md](docs/methods.md) says both that a

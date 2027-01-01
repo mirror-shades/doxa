@@ -391,11 +391,6 @@ const shared_cases = [_]Case{
         .expected_print = answers.expected_wrap_operators_results[0..],
     },
     .{
-        .name = "std.math fmin and fmax",
-        .path = "./test/misc/std_math_fmin_fmax.doxa",
-        .expected_print = answers.expected_std_math_fmin_fmax_results[0..],
-    },
-    .{
         .name = "@min, @max and @floor",
         .path = "./test/misc/min_max_floor.doxa",
         .expected_print = answers.expected_min_max_floor_results[0..],

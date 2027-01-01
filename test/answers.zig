@@ -234,12 +234,6 @@ pub const expected_std_math_results = [_]print_result{
     .{ .value = "float normal true true" },
 };
 
-pub const expected_std_math_fmin_fmax_results = [_]print_result{
-    .{ .value = "fmin -2.5 -9.5 1.0" },
-    .{ .value = "fmax 1.5 9.5 2.0" },
-    .{ .value = "zeros 0.0 -0.0 0.0 -0.0" },
-};
-
 pub const expected_slice_heap_string_results = [_]print_result{
     .{ .value = "asd" },
     .{ .value = "asdf" },

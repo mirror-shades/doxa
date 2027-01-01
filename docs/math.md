@@ -138,7 +138,7 @@ const b is 0xFF +% 0x01    # 0x00
 
 In a constant expression they wrap too: `0xFF +% 0x01` is `0x00`, not `E1024`.
 
-`std.math` also holds the limits: `maxInt()` / `minInt()`, `maxByte()` / `minByte()`, and `maxFloat()` (the largest finite `float`), `minFloat()` (its negation) and `minNormalFloat()` (the smallest positive normal), and `fmin` and `fmax`, the lesser and the greater of two `float`s. See [Standard Library](stdlib.md#math).
+`std.math` also holds the limits: `maxInt()` / `minInt()`, `maxByte()` / `minByte()`, and `maxFloat()` (the largest finite `float`), `minFloat()` (its negation) and `minNormalFloat()` (the smallest positive normal). See [Standard Library](stdlib.md#math).
 
 ## Division by zero
 
