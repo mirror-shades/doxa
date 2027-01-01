@@ -112,6 +112,9 @@ pub const LexicalAnalyzer = struct {
         try self.keywords.put("unreachable", .UNREACHABLE);
         try self.keywords.put("defer", .DEFER);
         try self.keywords.put("lift", .LIFT);
+        try self.keywords.put("async", .RESERVED);
+        try self.keywords.put("await", .RESERVED);
+        try self.keywords.put("abandon", .RESERVED);
         try self.keywords.put("this", .THIS);
         try self.keywords.put("const", .CONST);
         try self.keywords.put("var", .VAR);

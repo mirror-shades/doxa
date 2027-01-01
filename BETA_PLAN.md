@@ -131,9 +131,9 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 | Blockers | Representative checks |
 | --- | --- |
 | B1, B2, B8 | `struct_defaults.doxa`, `fixed_fields.doxa`, `uninitialized_group_error.doxa`, `uninitialized_fixed_enum_error.doxa`, `uninitialized_fixed_group_error.doxa`, `self_fixed_array_struct.doxa` |
-| B3 | `function_value_*_error.doxa` expects `E5017` in declarations, calls, collections, conditions and printing |
+| B3 | `function_value_*_error.doxa` expects `E5017` in a declaration and in printing |
 | B4 | `inline_zig_fallible_scalars.doxa` checks success and failure for float, byte, tetra and enum. Invalid bindings and identical payload/error enums expect `E8002` |
-| B5, B6 | 21 located `E7016` cases, including `zig_void_param_error.doxa` and `zig_nested_error_return_error.doxa` |
+| B5, B6 | `test/test_inline_zig.zig` checks each refused form and where it is reported; `zig_*_error.doxa` checks that a program names the `.doxa` line |
 | B7 | `unknown_builtin_error.doxa` expects `E2001` at the unknown intrinsic |
 | B9 | `test/test_shared_cache.zig` runs four different `main.doxa` programs concurrently against one empty cache and checks each output |
 
@@ -430,7 +430,7 @@ Split into three independently verifiable tracks.
   - [x] `do { step } { body }` with no `for` or `while` took the step as the body
         (`do_step_block.doxa`).
   - [x] Removed the unfinished `⊟` operator, whose error named a compiler
-        internal (`paradoxical_not_error.doxa`).
+        internal.
 - [x] Unused warnings name an unused struct, enum or group a "type" and come
       out in source order within each scope (`test/test_cli.zig`).
 - [ ] Found in a broad review of the compiler, 2026-12-31. It ran 519 random

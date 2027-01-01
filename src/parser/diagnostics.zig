@@ -157,6 +157,11 @@ pub fn reportParseError(self: *Parser, err: anyerror) void {
 
     const loc = self.locationOf(tok);
 
+    if (tok.type == .RESERVED) {
+        self.reporter.reportCompileError(loc, ErrorCode.SYNTAX_ERROR, "'{s}' is reserved for a later version of Doxa and has no meaning yet", .{tok.lexeme});
+        return;
+    }
+
     var found_buf: [80]u8 = undefined;
     var hint_buf: [80]u8 = undefined;
     const hint = parserErrorHint(err);

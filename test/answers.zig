@@ -1422,19 +1422,6 @@ pub const expected_angel_results = [_]print_result{
     .{ .value = "angel neither alive or dead" },
 };
 
-pub const expected_import_test_results = [_]peek_result{
-    .{ .type = "int", .value = "81" },
-    .{ .type = "string", .value = "\"Overflow\"" },
-    .{ .type = "int", .value = "-1" },
-    .{ .type = "string", .value = "\"imported function\"" },
-    .{ .type = "int", .value = "60" },
-    .{ .type = "int", .value = "100" },
-};
-
-pub const expected_basic_test_results = [_]print_result{
-    .{ .value = "x: 42" },
-};
-
 pub const expected_alias_test_results = [_]print_result{
     .{ .value = "circle: 20" },
     .{ .value = "shift: 30" },

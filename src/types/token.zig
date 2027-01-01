@@ -81,6 +81,7 @@ pub const TokenType = enum {
     UNREACHABLE, // unreachable
     DEFER, // defer
     LIFT, // lift
+    RESERVED, // async, await, abandon: no meaning yet (docs/drafts/async.md)
 
     // built-in methods
     TYPE, // @type        - get type name as string

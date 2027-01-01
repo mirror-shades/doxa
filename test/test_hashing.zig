@@ -3,14 +3,6 @@ const testing = std.testing;
 
 const hashing = @import("../src/utils/hashing.zig");
 
-test "hashing: hashBytes is deterministic" {
-    try testing.expect(hashing.equal(hashing.hashBytes("hello"), hashing.hashBytes("hello")));
-}
-
-test "hashing: different content yields different digests" {
-    try testing.expect(!hashing.equal(hashing.hashBytes("hello"), hashing.hashBytes("world")));
-}
-
 test "hashing: known-answer vectors" {
     {
         const digest = hashing.hashBytes("");

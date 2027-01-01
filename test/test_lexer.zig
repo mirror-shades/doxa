@@ -30,38 +30,6 @@ fn expectInt(token: Token, expected: i64) !void {
     try testing.expectEqual(expected, token.literal.int);
 }
 
-test "lexer: int literals use the full 64-bit range" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-
-    var reporter = Reporting.Reporter.init(testing.io, allocator, .{ .log_to_stderr = false }, null);
-    defer reporter.deinit();
-
-    var lexed = try lex(allocator, &reporter, "2147483647");
-    defer lexed.deinit();
-
-    try testing.expectEqual(@as(usize, 2), lexed.tokens.items.len);
-    try expectInt(lexed.tokens.items[0], 2147483647);
-    try testing.expectEqual(TokenType.EOF, lexed.tokens.items[1].type);
-}
-
-test "lexer: int literal above i32 max does not overflow" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-
-    var reporter = Reporting.Reporter.init(testing.io, allocator, .{ .log_to_stderr = false }, null);
-    defer reporter.deinit();
-
-    var lexed = try lex(allocator, &reporter, "2147483648");
-    defer lexed.deinit();
-
-    try testing.expectEqual(@as(usize, 2), lexed.tokens.items.len);
-    try expectInt(lexed.tokens.items[0], 2147483648);
-    try testing.expectEqual(TokenType.EOF, lexed.tokens.items[1].type);
-}
-
 test "lexer: -2147483648 lexes as unary minus over the magnitude" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

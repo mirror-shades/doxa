@@ -33,6 +33,8 @@ fn parseExpressionStmtBody(self: *Parser) ErrorList!ast.Stmt {
     if (expr == null and self.current == start and
         std.mem.indexOfScalar(token.TokenType, &Parser.statement_end, self.peek().type) == null)
     {
+        // `reportParseError` says what a reserved word is.
+        if (self.peek().type == .RESERVED) return error.ExpectedExpression;
         self.reporter.reportCompileError(self.locationOf(self.peek()), ErrorCode.EXPECTED_EXPRESSION, "Expected a statement, found '{s}'", .{self.peek().lexeme});
         return error.ExpectedExpression;
     }

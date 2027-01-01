@@ -1,5 +1,0 @@
-zig Z {
-    pub fn f() f32 {
-        return 1;
-    }
-}

@@ -1,5 +1,0 @@
-zig Z {
-    pub fn f(a: *i64) i64 {
-        return 1;
-    }
-}
