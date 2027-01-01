@@ -128,9 +128,9 @@ registered in `test/cases.zig`. B9 runs separately in `test/suites.zig`.
 | Blockers | Representative checks |
 | --- | --- |
 | B1, B2, B8 | `struct_defaults.doxa`, `fixed_fields.doxa`, `uninitialized_group_error.doxa`, `uninitialized_fixed_enum_error.doxa`, `uninitialized_fixed_group_error.doxa`, `self_fixed_array_struct.doxa` |
-| B3 | `function_value_*_error.doxa` expects `E5017` in declarations, calls, collections, conditions and printing |
+| B3 | `function_value_*_error.doxa` expects `E5017` in a declaration and in printing |
 | B4 | `inline_zig_fallible_scalars.doxa` checks success and failure for float, byte, tetra and enum. Invalid bindings and identical payload/error enums expect `E8002` |
-| B5, B6 | 21 located `E7016` cases, including `zig_void_param_error.doxa` and `zig_nested_error_return_error.doxa` |
+| B5, B6 | `test/test_inline_zig.zig` checks each refused form and where it is reported; `zig_*_error.doxa` checks that a program names the `.doxa` line |
 | B7 | `unknown_builtin_error.doxa` expects `E2001` at the unknown intrinsic |
 | B9 | `test/test_shared_cache.zig` runs four different `main.doxa` programs concurrently against one empty cache and checks each output |
 
@@ -427,7 +427,7 @@ Split into three independently verifiable tracks.
   - [x] `do { step } { body }` with no `for` or `while` took the step as the body
         (`do_step_block.doxa`).
   - [x] Removed the unfinished `⊟` operator, whose error named a compiler
-        internal (`paradoxical_not_error.doxa`).
+        internal.
 - [x] Unused warnings name an unused struct, enum or group a "type" and come
       out in source order within each scope (`test/test_cli.zig`).
 - [ ] Found in a broad review of the compiler, 2026-12-31. It ran 519 random
@@ -713,14 +713,28 @@ cross-platform CI, and a tested release candidate.
 - Warnings for discarded `if`/`as` block values and for `as` bindings unused
   because both branches return.
 - Narrowing through deeper paths (`a.b.c`, `this.field`).
-- Revisit changing a struct while matching on it. Today a field an arm
-  destructures (`match g { N { p } then … }`) is a copy: writing or replacing
-  `g` in the arm, directly or through a call, does not change `p`, and writing
-  `p` does not change `g`. The copy is made only where the arm could tell
-  (`src/analysis/semantic/elements.zig`, `test/misc/match_destructure_copy.doxa`).
-  Open: whether that is the rule to keep, or whether such a write should be an
-  error or a warning, and whether an arm needs a way to change a field in place
-  (`^p`). A name an `as` declares still shares its subject, so the two differ.
+- Matching on an alias: `match ^g { N { p } then p.x is 9 }`, where `^` on the
+  subject makes the names an arm destructures the subject's own fields, as
+  `each n in ^path` does for elements. Both `match ^g` and `N { ^p }` are syntax
+  errors today (`E2001`).
+  - Today a destructured field is a copy: writing or replacing `g` in the arm,
+    directly or through a call, does not change `p`, and writing `p` or lending
+    it (`bump(^p)`) does not change `g`. The copy is made only where the arm
+    could tell (`src/analysis/semantic/elements.zig`,
+    `test/misc/match_destructure_copy.doxa`). A plain `match` keeps this rule.
+  - Already works, and is the way to do it until then: writing through the
+    subject's own name in the arm (`g.p.x is 9`), also when the subject is a `^`
+    parameter or a union the arm narrows.
+  - Rules to carry over from `each` (`src/analysis/semantic/borrows.zig`): the
+    subject is a path not rooted at a `const` (`E3005`, `E1015`), and the arm may
+    not write, lend or replace it except through the names (`E3006`).
+  - Needs: the parser, a local that stands for a field (only array elements have
+    one, `Local.element`), tests, and `docs/alias.md`, which says `^` is written
+    on arguments and `each` collections only.
+  - Open: a warning when a plain arm changes a destructured copy, which is easy
+    to mistake for changing the subject; and `N { ^p }`, to choose field by
+    field, which needs a borrow rule for the fields left unmarked. A name an
+    `as` declares still shares its subject, so it differs from both.
 - Writing a flat struct literal into its element in place, rather than
   building it and copying.
 - Optimizing array storage beyond the frozen semantics, including removing
