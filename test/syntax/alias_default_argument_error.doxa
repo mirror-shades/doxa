@@ -1,0 +1,13 @@
+# `~` lends no variable, so it cannot stand for a `^` argument.
+struct P {
+    public n :: int,
+    public method bump(^x :: int is 4) { x += this.n }
+}
+
+function bump(^x :: int is 4) { x += 1 }
+
+entry function main() {
+    const p is $P { n is 1 }
+    bump(~)
+    p.bump(~)
+}

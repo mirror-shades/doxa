@@ -312,12 +312,9 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
 
     var param_index: usize = 0;
     for (arguments) |arg_expr_it| {
-        if (arg_expr_it.expr.data == .DefaultArgPlaceholder) {
-            if (param_index < expected_arg_count) param_index += 1;
-            continue;
-        }
         if (param_index >= expected_arg_count) break;
 
+        // `~` lends nothing, so it cannot stand for a `^` argument either.
         if (func_type.param_aliases != null and func_type.param_aliases.?[param_index] and !arg_expr_it.is_alias) {
             self.reporter.reportCompileError(
                 arg_expr_it.expr.base.location(),
@@ -327,6 +324,10 @@ pub fn validateFunctionCallArguments(self: *SemanticAnalyzer, expr: *ast.Expr, a
             );
             self.fatal_error = true;
             return false;
+        }
+        if (arg_expr_it.expr.data == .DefaultArgPlaceholder) {
+            param_index += 1;
+            continue;
         }
 
         // A Zig function has no `^` parameters, and records none.

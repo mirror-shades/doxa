@@ -40,6 +40,10 @@ repeat("ab", ~)
 repeat("ab")      # ✗ E5006: too few arguments
 ```
 
+Methods and a struct's functions take defaults too. The caller evaluates a
+default, so it cannot use `this` or another parameter. `~` cannot stand for a
+`^` argument, which must lend a variable.
+
 ## Parameters and mutation
 
 Parameters are passed by value unless marked with `^` (alias). An alias

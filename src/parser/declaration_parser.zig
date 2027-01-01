@@ -288,44 +288,11 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
 
             const method_is_static: bool = is_function;
 
-            var params = std.array_list.Managed(ast.FunctionParam).init(self.allocator);
-            errdefer {
-                for (params.items) |*param| {
-                    param.deinit(self.allocator);
-                }
-                params.deinit();
-            }
-
+            var params: []ast.FunctionParam = &.{};
+            errdefer freeParameters(self, params);
             if (self.peek().type == .LEFT_PAREN) {
                 self.advance();
-
-                while (self.peek().type != .RIGHT_PAREN) {
-                    while (self.peek().type == .NEWLINE) self.advance();
-
-                    const is_alias = self.peek().type == .CARET;
-                    if (is_alias) self.advance();
-                    const param_name = try self.bindableName("a parameter");
-
-                    var param_type: ?*ast.TypeExpr = null;
-                    if (self.peek().type == .TYPE_SYMBOL) {
-                        self.advance();
-                        param_type = try type_parser.parseTypeExpr(self) orelse return error.ExpectedType;
-                    }
-
-                    const param = ast.FunctionParam{
-                        .name = param_name,
-                        .type_expr = param_type,
-                        .default_value = null,
-                        .is_alias = is_alias,
-                    };
-                    try params.append(param);
-
-                    if (self.peek().type == .COMMA) {
-                        self.advance();
-                    }
-                    while (self.peek().type == .NEWLINE) self.advance();
-                }
-                self.advance();
+                params = try parseParameters(self, .method);
             }
 
             var return_type_info = ast.TypeInfo{ .base = .Nothing };
@@ -378,7 +345,7 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
             const method = try self.allocator.create(ast.StructMethod);
             method.* = .{
                 .name = method_name,
-                .params = try params.toOwnedSlice(),
+                .params = params,
                 .return_type_info = return_type_info,
                 .body = try body.toOwnedSlice(),
                 .is_public = is_public_method,
@@ -445,6 +412,71 @@ pub fn parseStructDecl(self: *Parser, _: ?*ast.Expr, _: Precedence) ErrorList!?*
     };
 
     return struct_expr;
+}
+
+/// The parameters of a function or method, from just after the `(` to just
+/// after the `)`. A method's list may span lines and end in a comma.
+fn parseParameters(self: *Parser, owner: enum { function, method }) ErrorList![]ast.FunctionParam {
+    var params = std.array_list.Managed(ast.FunctionParam).init(self.allocator);
+    errdefer {
+        for (params.items) |*param| param.deinit(self.allocator);
+        params.deinit();
+    }
+
+    if (owner == .method) skipNewlines(self);
+    while (self.peek().type != .RIGHT_PAREN) {
+        const is_alias = self.peek().type == .CARET;
+        if (is_alias) self.advance();
+        const param_name = try self.bindableName("a parameter");
+
+        if (self.peek().type != .TYPE_SYMBOL) {
+            self.reporter.reportCompileError(self.locationOf(self.peek()), ErrorCode.MISSING_PARAMETER_TYPE, "expected '::' type annotation after parameter name", .{});
+            return error.ExpectedTypeAnnotation;
+        }
+        self.advance();
+
+        const type_expr = try type_parser.parseTypeExpr(self) orelse {
+            self.reporter.reportCompileError(self.locationOf(self.peek()), ErrorCode.EXPECTED_TYPE, "expected type after '::'", .{});
+            return error.ExpectedType;
+        };
+
+        var default_value: ?*ast.Expr = null;
+        if (self.peek().type == .ASSIGN) {
+            self.advance();
+            default_value = try expression_parser.parseExpression(self);
+        }
+
+        try params.append(.{
+            .name = param_name,
+            .type_expr = type_expr,
+            .default_value = default_value,
+            .is_alias = is_alias,
+        });
+
+        if (owner == .method) skipNewlines(self);
+        if (self.peek().type == .RIGHT_PAREN) break;
+        if (self.peek().type != .COMMA) {
+            self.reporter.reportCompileError(self.locationOf(self.peek()), ErrorCode.EXPECTED_CLOSING_PARENTHESIS, "expected ',' or ')' after parameter", .{});
+            return error.ExpectedCommaOrParen;
+        }
+        self.advance();
+        if (owner == .method) {
+            skipNewlines(self);
+        } else if (self.peek().type == .RIGHT_PAREN) {
+            return error.ExpectedIdentifier;
+        }
+    }
+    self.advance();
+    return params.toOwnedSlice();
+}
+
+fn skipNewlines(self: *Parser) void {
+    while (self.peek().type == .NEWLINE) self.advance();
+}
+
+fn freeParameters(self: *Parser, params: []ast.FunctionParam) void {
+    for (params) |*param| param.deinit(self.allocator);
+    self.allocator.free(params);
 }
 
 pub fn parseFunctionDecl(self: *Parser) ErrorList!ast.Stmt {
@@ -519,84 +551,8 @@ pub fn parseFunctionDecl(self: *Parser) ErrorList!ast.Stmt {
     }
     self.advance();
 
-    var params = std.array_list.Managed(ast.FunctionParam).init(self.allocator);
-    errdefer params.deinit();
-
-    if (self.peek().type != .RIGHT_PAREN) {
-        while (true) {
-            var is_alias = false;
-            if (self.peek().type == .CARET) {
-                self.advance();
-                is_alias = true;
-            }
-            const param_name = try self.bindableName("a parameter");
-
-            if (self.peek().type != .TYPE_SYMBOL) {
-                const current_token = self.peek();
-                const location = Location{
-                    .file = self.current_file,
-                    .file_uri = self.current_file_uri,
-                    .range = .{
-                        .start_line = current_token.line,
-                        .start_col = current_token.column,
-                        .end_line = current_token.line,
-                        .end_col = current_token.column,
-                    },
-                };
-                self.reporter.reportCompileError(location, ErrorCode.MISSING_PARAMETER_TYPE, "expected '::' type annotation after parameter name", .{});
-                return error.ExpectedTypeAnnotation;
-            }
-            self.advance();
-
-            const type_expr = try type_parser.parseTypeExpr(self) orelse {
-                const current_token = self.peek();
-                const location = Location{
-                    .file = self.current_file,
-                    .file_uri = self.current_file_uri,
-                    .range = .{
-                        .start_line = current_token.line,
-                        .start_col = current_token.column,
-                        .end_line = current_token.line,
-                        .end_col = current_token.column,
-                    },
-                };
-                self.reporter.reportCompileError(location, ErrorCode.EXPECTED_TYPE, "expected type after '::'", .{});
-                return error.ExpectedType;
-            };
-
-            var default_value: ?*ast.Expr = null;
-            if (self.peek().type == .ASSIGN) {
-                self.advance();
-                default_value = try expression_parser.parseExpression(self);
-            }
-
-            try params.append(.{
-                .name = param_name,
-                .type_expr = type_expr,
-                .default_value = default_value,
-                .is_alias = is_alias,
-            });
-
-            if (self.peek().type == .RIGHT_PAREN) break;
-            if (self.peek().type != .COMMA) {
-                const current_token = self.peek();
-                const location = Location{
-                    .file = self.current_file,
-                    .file_uri = self.current_file_uri,
-                    .range = .{
-                        .start_line = current_token.line,
-                        .start_col = current_token.column,
-                        .end_line = current_token.line,
-                        .end_col = current_token.column,
-                    },
-                };
-                self.reporter.reportCompileError(location, ErrorCode.EXPECTED_CLOSING_PARENTHESIS, "expected ',' or ')' after parameter", .{});
-                return error.ExpectedCommaOrParen;
-            }
-            self.advance();
-        }
-    }
-    self.advance();
+    const params = try parseParameters(self, .function);
+    errdefer freeParameters(self, params);
 
     var return_type = ast.TypeInfo{ .base = .Nothing };
     if (self.peek().type == .RETURNS) {
@@ -693,7 +649,7 @@ pub fn parseFunctionDecl(self: *Parser) ErrorList!ast.Stmt {
         .data = .{
             .FunctionDecl = .{
                 .name = function_name,
-                .params = try params.toOwnedSlice(),
+                .params = params,
                 .return_type_info = return_type,
                 .body = try body_statements.toOwnedSlice(),
                 .is_entry = is_entry,
