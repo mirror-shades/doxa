@@ -2265,6 +2265,149 @@ test "fault: an optimized backtrace keeps apart the lines of faults and calls th
     }
 }
 
+/// Each argument takes one way to a float that is not finite. `n` is 1.0,
+/// parsed as the program runs, so nothing here is a constant.
+const finiteSource =
+    \\module std from @std()
+    \\struct Pair { public a :: float, public b :: float }
+    \\enum Fail { Small }
+    \\zig Z {
+    \\    const std = @import("std");
+    \\    pub fn one(x: f64) f64 { return if (x > 0) std.math.nan(f64) else x; }
+    \\    pub fn pair(x: f64) DoxaStruct_Pair { return .{ .a = x, .b = std.math.inf(f64) }; }
+    \\    pub fn may(x: f64) DoxaError_Fail!f64 { return if (x > 0) -std.math.inf(f64) else error.Small; }
+    \\    pub fn many(x: f64) []const f64 { return if (x > 0) &.{ 1, -std.math.inf(f64) } else &.{}; }
+    \\    pub fn nested(x: f64) []const []const f64 { return if (x > 0) &.{ &.{1}, &.{ 2, std.math.inf(f64) } } else &.{}; }
+    \\}
+    \\function say(x :: float) returns float {
+    \\    @print("said ")
+    \\    return x
+    \\}
+    \\entry function main() {
+    \\    const args is std.process.args()
+    \\    const which is @int(args[1])
+    \\    const n is @float(args[2])
+    \\    const big is 1.0e308 * n
+    \\    const zero is 0.0 * n
+    \\    var xs :: float[] is [n, zero, big]
+    \\    match which {
+    \\        0 then @print("{1.0 / zero}\n")
+    \\        1 then @print("{zero / zero}\n")
+    \\        2 then @print("{5 / (which - 2)}\n")
+    \\        3 then { const unused is n / zero }
+    \\        4 then @print("{(1.0 / zero) * 2.0 + n}\n")
+    \\        5 then @print("{big * 10.0}\n")
+    \\        6 then @print("{-big - big}\n")
+    \\        7 then @print("{big / 1.0e-10}\n")
+    \\        8 then @print("{1.0 / (big * 10.0)}\n")
+    \\        9 then @print("{(big * big) * zero + n}\n")
+    \\        10 then @print("{(big * big) - (n / zero)}\n")
+    \\        11 then @print("{(big * big) + say(n)}\n")
+    \\        12 then @print("{xs[2] * xs[2] + xs[9]}\n")
+    \\        13 then { xs[2] *= 10.0 }
+    \\        14 then @print("{@min(big * 10.0, 1.0)}\n")
+    \\        15 then @print("{(big * 10.0) < 1.0}\n")
+    \\        16 then @print("{(10.0 * n) ** 400}\n")
+    \\        17 then @print("{(-8.0 * n) ** 0.5}\n")
+    \\        18 then @print("{Z.one(n)}\n")
+    \\        19 then @print("{Z.pair(n).a}\n")
+    \\        20 then @print("{Z.may(n)}\n")
+    \\        21 then @print("{Z.many(n)}\n")
+    \\        22 then @print("{Z.nested(n)}\n")
+    \\        23 then @print("{@float(args[3])}\n")
+    \\        else { @print("{Z.one(-n)} {big + 1.0 > big} {n / 4} {zero * -1.0} {(big * 0.5 + big) / big}\n") }
+    \\    }
+    \\}
+;
+
+test "fault: a float operation with no finite result stops the program where it is" {
+    // In the order of `finiteSource`'s arguments, one a line.
+    const first_line = 24;
+    const faults = [_]enum { zero, over, power, zig, text }{
+        .zero, .zero, .zero, .zero, .zero, .over,  .over, .over, .over, .over, .over, .over,
+        .over, .over, .over, .over, .over, .power, .zig,  .zig,  .zig,  .zig,  .zig,  .text,
+    };
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "probe.doxa", .data = finiteSource });
+    var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const cwd = cwd_buffer[0..try tmp.dir.realPath(io, &cwd_buffer)];
+    const slot: harness.Slot = try .claim(allocator, io, "probe");
+    defer slot.release(allocator, io);
+    const cache_flag = try std.fmt.allocPrint(allocator, "--cache-dir={s}", .{slot.path});
+    defer allocator.free(cache_flag);
+    const doxa: harness.Doxa = try .init(allocator, io);
+    defer doxa.deinit(allocator);
+
+    // The tests are put off and shared, and LLVM moves code around them: the
+    // levels must agree.
+    for ([_][]const u8{ "-O0", "-O3" }) |opt| {
+        const name = try std.fmt.allocPrint(allocator, "finite{s}{s}", .{ opt, comptime builtin.target.exeFileExt() });
+        defer allocator.free(name);
+        const built = try doxa.run(allocator, io, .{ .args = &.{ "compile", "probe.doxa", "-o", name, cache_flag, "--strip", opt }, .cwd = cwd });
+        defer built.deinit(allocator);
+        if (!built.succeeded()) {
+            std.debug.print("{s}", .{built.stderr});
+            return error.ProbeDidNotCompile;
+        }
+        const exe = try std.fs.path.join(allocator, &.{ cwd, name });
+        defer allocator.free(exe);
+        for (0..faults.len + 1) |which| {
+            var number: [8]u8 = undefined;
+            const argument = try std.fmt.bufPrint(&number, "{d}", .{which});
+            const ran = try process.run(allocator, io, .{ .argv = &.{ exe, argument, "1.0", "1e400" }, .cwd = cwd, .timeout = harness.timeout() });
+            defer ran.deinit(allocator);
+            errdefer std.debug.print("{s}, argument {d}:\n{s}{s}\n", .{ opt, which, ran.stdout, ran.stderr });
+            if (which == faults.len) {
+                try testing.expect(ran.succeeded());
+                try testing.expectEqualStrings("-1.0 false 0.25 -0.0 1.5\n", ran.stdout);
+                continue;
+            }
+            try testing.expectEqual(@as(@TypeOf(ran.end), .{ .exited = 1 }), ran.end);
+            const expected = try std.fmt.allocPrint(allocator, "{s} at probe.doxa:{d}:", .{ switch (faults[which]) {
+                .zero => "Division by zero",
+                .over => "Float overflow",
+                .power => "Power has no real value",
+                .zig => "Zig function returned a float that is not finite",
+                .text => "Not a valid float",
+            }, first_line + which });
+            defer allocator.free(expected);
+            try testing.expect(std.mem.startsWith(u8, ran.stderr, expected));
+            // The fault is before the call of `say`, so nothing was printed.
+            try testing.expectEqualStrings("", ran.stdout);
+        }
+    }
+}
+
+test "codegen: float operations share one test for a finite result, and bounded ones have none" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const allocator = testing.allocator;
+    const shared = try emitIrFor(allocator, &tmp,
+        \\function mix(a :: float, b :: float, c :: float) returns float {
+        \\    return (a * b + c * a) / 3.0 - b
+        \\}
+        \\entry function main() {
+        \\    @print("{mix(@float("1"), 2.0, 3.0)}\n")
+        \\}
+    , "-O0");
+    defer allocator.free(shared);
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, shared, " = fcmp uno double "));
+
+    const bounded = try emitIrFor(allocator, &tmp,
+        \\function scale(n :: int) returns float {
+        \\    return @float(n) * 0.5 + 1.0
+        \\}
+        \\entry function main() {
+        \\    @print("{scale(@int("3"))}\n")
+        \\}
+    , "-O0");
+    defer allocator.free(bounded);
+    try testing.expectEqual(@as(usize, 0), std.mem.count(u8, bounded, " = fcmp uno double "));
+}
+
 test "fault: with debug info a backtrace names each Doxa frame, under --strip the line alone" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

@@ -240,6 +240,10 @@ is a `[]const T`. A cast can get around them (`@constCast`), which wrapping a C
 library whose header leaves out a `const` often needs; writing through one is a
 bug that Doxa does not catch in an ordinary build.
 
+A `float` is always finite ([floating point](math.md#floating-point)), so a
+float a Zig function returns is checked, alone or in a struct or an array: an
+infinity or NaN faults at the call.
+
 `--instrument=memcheck` looks for it: it hashes every string and array passed to
 a Zig function, those inside a struct or another array included, before the call
 and after, and faults at the call that changed one. It does not see a write

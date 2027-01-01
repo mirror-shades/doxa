@@ -5661,8 +5661,8 @@ public function sliceStringArray(collection :: string[], start :: int, length ::
 public function toInt(value :: int | float | byte | string) returns int | error.Method
 ```
 
-`value` as an `int`. A float loses its fraction; NaN is `InvalidNumber` and a
-float outside the range of `int` is `Overflow`. Text is read as a whole number,
+`value` as an `int`. A float loses its fraction, and one outside the range of
+`int` is `Overflow`. Text is read as a whole number,
 in decimal or with a `0x`, `0o` or `0b` prefix; any other text, or a number
 that does not fit, is `InvalidNumber`.
 
@@ -5676,7 +5676,6 @@ public function toInt(value :: int | float | byte | string) returns int | error.
             return value
         } 
         float then {
-        if value != value then return error.Method.InvalidNumber
         # 2^63, one past the largest int: no float lies between the two.
         if value >= 9223372036854775808.0 then return error.Method.Overflow
         if value < -9223372036854775808.0 then return error.Method.Overflow
@@ -5702,8 +5701,8 @@ public function toInt(value :: int | float | byte | string) returns int | error.
 public function toFloat(value :: int | float | byte | string) returns float | error.Method
 ```
 
-`value` as a `float`. NaN, as a float or as text, is `InvalidNumber`, and so is
-text that is not a number.
+`value` as a `float`. Text that is not a number, or is one too large for a
+`float`, is `InvalidNumber`.
 
 <details>
 <summary>Source</summary>
@@ -5712,7 +5711,6 @@ text that is not a number.
 public function toFloat(value :: int | float | byte | string) returns float | error.Method {
     match value {
         float then {
-            if value != value then return error.Method.InvalidNumber
             return value
         }
         int then {
@@ -5723,10 +5721,7 @@ public function toFloat(value :: int | float | byte | string) returns float | er
         }
         string then {
             if not Parse.isFloat(value) then return error.Method.InvalidNumber
-            const parsed is Parse.parseFloatSafe(value)
-            # `nan` parses, to the one float that differs from itself.
-            if parsed != parsed then return error.Method.InvalidNumber
-            return parsed
+            return Parse.parseFloatSafe(value)
         }
     }
 }
@@ -5741,8 +5736,7 @@ public function toByte(value :: int | float | byte | string) returns byte | erro
 ```
 
 `value` as a `byte`. A float loses its fraction. A number outside 0 to 255 is
-`Overflow`; NaN, or text that is not a whole number in that range, is
-`InvalidNumber`.
+`Overflow`; text that is not a whole number in that range is `InvalidNumber`.
 
 <details>
 <summary>Source</summary>
@@ -5758,7 +5752,6 @@ public function toByte(value :: int | float | byte | string) returns byte | erro
             return @byte(value)
         }
         float then {
-            if value != value then return error.Method.InvalidNumber
             if value < 0.0 or value > 255.0 then return error.Method.Overflow
             return @byte(value)
         }
@@ -5894,8 +5887,8 @@ public struct Node {
     }
 
     # The number this node holds, or `nothing` unless its kind is `Number` or
-    # `Integer`: JSON does not tell 5.0 from 5. A number too large for a `float`
-    # is infinity, and an integer past 2^53 the nearest `float`.
+    # `Integer`: JSON does not tell 5.0 from 5. An integer past 2^53 is the
+    # nearest `float`.
     public method floatValue() returns float | nothing {
         if this.holds(Kind.Integer) then return @float(JSON.nodeIntValue(this.handle))
         if not this.holds(Kind.Number) then return nothing
@@ -6097,8 +6090,8 @@ public method floatValue() returns float | nothing
 ```
 
 The number this node holds, or `nothing` unless its kind is `Number` or
-`Integer`: JSON does not tell 5.0 from 5. A number too large for a `float`
-is infinity, and an integer past 2^53 the nearest `float`.
+`Integer`: JSON does not tell 5.0 from 5. An integer past 2^53 is the
+nearest `float`.
 
 <details>
 <summary>Source</summary>
@@ -6258,8 +6251,7 @@ public function writeInt(value :: int) returns nothing | error.Err {
 public function writeFloat(value :: float) returns nothing | error.Err
 ```
 
-Write a number. JSON has no NaN or infinity: either is `InvalidInput`,
-`SyntaxError`.
+Write a number.
 
 <details>
 <summary>Source</summary>

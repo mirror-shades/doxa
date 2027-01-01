@@ -191,8 +191,8 @@ pub const expected_std_conversions_results = [_]print_result{
     .{ .value = "int out of range: Method.Overflow Method.Overflow" },
     .{ .value = "int from text: 0 -42 16" },
     .{ .value = "int from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
-    .{ .value = "float from text: 1.5 inf" },
-    .{ .value = "float from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
+    .{ .value = "float from text: 1.5 -2000.0" },
+    .{ .value = "float from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
     .{ .value = "byte: 0xFF Method.InvalidNumber Method.Overflow" },
 };
 
@@ -235,9 +235,8 @@ pub const expected_std_math_results = [_]print_result{
 };
 
 pub const expected_std_math_fmin_fmax_results = [_]print_result{
-    .{ .value = "fmin -2.5 -inf 1.0" },
-    .{ .value = "fmax 1.5 inf 2.0" },
-    .{ .value = "nan nan nan nan nan" },
+    .{ .value = "fmin -2.5 -9.5 1.0" },
+    .{ .value = "fmax 1.5 9.5 2.0" },
     .{ .value = "zeros 0.0 -0.0 0.0 -0.0" },
 };
 
@@ -727,26 +726,10 @@ pub const expected_float_compare_results = [_]print_result{
     .{ .value = "zeros_eq=true" },
     .{ .value = "zeros_ne=false" },
     .{ .value = "zeros_lt=false" },
-    .{ .value = "inf_gt_max=true" },
-    .{ .value = "ninf_lt_min=true" },
-    .{ .value = "inf_eq_inf=true" },
-    .{ .value = "inf_ne_ninf=true" },
-    .{ .value = "inf_ge_inf=true" },
-    .{ .value = "nan_eq_nan=false" },
-    .{ .value = "nan_ne_nan=true" },
-    .{ .value = "nan_ne_num=true" },
-    .{ .value = "num_ne_nan=true" },
-    .{ .value = "nan_ne_inf=true" },
-    .{ .value = "nan_lt=false" },
-    .{ .value = "nan_gt=false" },
-    .{ .value = "nan_le=false" },
-    .{ .value = "nan_ge=false" },
-    .{ .value = "nan_self_unequal=true" },
-    .{ .value = "num_self_unequal=false" },
-    .{ .value = "nan_branch_ne=true" },
-    .{ .value = "nan_branch_eq=false" },
-    .{ .value = "folded_eq=false" },
-    .{ .value = "folded_ne=true" },
+    .{ .value = "max_eq_max=true" },
+    .{ .value = "max_ne_max=false" },
+    .{ .value = "max_gt_min=true" },
+    .{ .value = "min_le_all=true" },
 };
 
 pub const expected_float_promotion_results = [_]print_result{
@@ -797,15 +780,7 @@ pub const expected_float_edge_results = [_]print_result{
     .{ .value = "min_normal=" ++ f64_min_normal_text },
     .{ .value = "min_subnormal=" ++ f64_min_subnormal_text },
     .{ .value = "min_subnormal_string=" ++ f64_min_subnormal_text },
-    .{ .value = "runtime_overflow=inf" },
-    .{ .value = "runtime_neg_overflow=-inf" },
-    .{ .value = "folded_overflow=inf" },
-    .{ .value = "folded_neg_overflow=-inf" },
-    .{ .value = "runtime_inf=inf -inf" },
-    .{ .value = "folded_inf=inf -inf" },
-    .{ .value = "inf_string=inf" },
-    .{ .value = "inf_array=[inf, -inf]" },
-    .{ .value = "inf_arith=inf -inf" },
+    .{ .value = "just_fits=true true true" },
     .{ .value = "runtime_underflow=0.0" },
     .{ .value = "folded_underflow=0.0" },
     .{ .value = "neg_zero_literal=-0.0" },
@@ -815,7 +790,6 @@ pub const expected_float_edge_results = [_]print_result{
     .{ .value = "neg_zero_string=-0.0" },
     .{ .value = "neg_zero_array=[-0.0, 0.0]" },
     .{ .value = "pos_zero_again=0.0" },
-    .{ .value = "neg_zero_sign=-inf -inf -inf" },
 };
 
 pub const expected_float_convert_results = [_]print_result{
@@ -825,8 +799,7 @@ pub const expected_float_convert_results = [_]print_result{
     .{ .value = "float_widen=7.0 16.0 -3.0 float" },
     .{ .value = "float_rounds=9007199254740992.0" },
     .{ .value = "float_parse=3.25 -0.5 1000.0 42.0" },
-    .{ .value = "float_parse_inf=inf -inf" },
-    .{ .value = "float_parse_nan_unequal=true" },
+    .{ .value = "float_parse_small=0.0 true" },
     .{ .value = "string=0.5 2.0 -1.25 10000000000.0" },
     .{ .value = "round_trip=true true" },
 };
@@ -1922,11 +1895,10 @@ pub const expected_min_max_floor_results = [_]print_result{
     .{ .value = "int -4 3 5 9" },
     .{ .value = "byte 0x0F 0xF0 byte 240" },
     .{ .value = "float -2.5 1.5 1.5 3.0 float" },
-    .{ .value = "nan 1.0 1.0 false" },
-    .{ .value = "floor 1.0 -2.0 -0.0 10000000000000000000.0 -inf 2.0" },
+    .{ .value = "floor 1.0 -2.0 -0.0 10000000000000000000.0 2.0" },
     .{ .value = "floor small 0.0 -1.0 0.0 -2.0" },
     .{ .value = "floor large 4503599627370495.0 -4503599627370496.0 9223372036854776000.0 -9223372036854776000.0 -10000000000000000000.0" },
-    .{ .value = "floor special inf nan -8" },
+    .{ .value = "floor to int -8" },
     .{ .value = "limits -9223372036854775808 9223372036854775807" },
     .{ .value = "constant 8 2 0x05 1.0 -1.0 14" },
     .{ .value = "clamped 10 20 30" },

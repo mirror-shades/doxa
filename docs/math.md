@@ -113,8 +113,9 @@ The compiler computes a constant expression with exactly the program's arithmeti
 
 | In a constant expression | Error |
 |---|---|
-| `int` or `byte` overflow or underflow (`9223372036854775807 + 1`, `0xFF + 0x01`, `0x00 - 0x01`) | `E1024` |
-| `//` or `%` by an integer zero | `E1036` |
+| `int` or `byte` overflow or underflow (`9223372036854775807 + 1`, `0xFF + 0x01`, `0x00 - 0x01`), or `float` overflow (`1.0e308 * 10.0`) | `E1024` |
+| `/`, `//` or `%` by zero | `E1036` |
+| A power with no real value (`(-8.0) ** 0.5`) | `E1041` |
 | `@int` of a float with no `int` value (`@int(1e300)`) | `E1032` |
 | `@byte` of a number outside 0–255 | `E1031` |
 | `@int`, `@float` or `@byte` of text that names no such number (`@int("abc")`) | `E1037` |
@@ -137,18 +138,27 @@ const b is 0xFF +% 0x01    # 0x00
 
 In a constant expression they wrap too: `0xFF +% 0x01` is `0x00`, not `E1024`.
 
-`std.math` also holds the limits: `maxInt()` / `minInt()`, `maxByte()` / `minByte()`, and `maxFloat()` (the largest finite `float`), `minFloat()` (its negation) and `minNormalFloat()` (the smallest positive normal), and `fmin` and `fmax`, which are [`@min` and `@max`](methods.md#numbers) of two `float`s but give NaN when either is NaN. See [Standard Library](stdlib.md#math).
+`std.math` also holds the limits: `maxInt()` / `minInt()`, `maxByte()` / `minByte()`, and `maxFloat()` (the largest finite `float`), `minFloat()` (its negation) and `minNormalFloat()` (the smallest positive normal), and `fmin` and `fmax`, the lesser and the greater of two `float`s. See [Standard Library](stdlib.md#math).
 
 ## Division by zero
 
-Integer division and modulo by zero (`//`, `%`, on `int` or `byte`) are a runtime fault (`Division by zero at <file>:<line>:<column>`, exit 1; see [Runtime faults](methods.md#runtime-faults)). Float division follows IEEE 754 instead: `1 / 0` is `inf`, `-1 / 0` is `-inf`, and `0 / 0` is NaN.
+Dividing by zero is a runtime fault, for `/`, `//` and `%` and for every numeric type (`Division by zero at <file>:<line>:<column>`, exit 1; see [Runtime faults](methods.md#runtime-faults)). `-0.0` is a zero too.
 
 ## Floating point
 
-`float` is an IEEE 754 double, and its special values behave as the standard says:
+`float` is an IEEE 754 double that is always a finite number: no `float` is infinite or NaN. What would give one of those elsewhere is a fault in Doxa, at the operation that did it and in every `--opt-mode`:
 
-- **NaN** comes only from an operation with no defined answer: `0.0 / 0.0`, `inf - inf`, `inf * 0`, `inf / inf`, or `@float("nan")`. It is unordered: `<`, `<=`, `>`, `>=`, and `==` against NaN are all `false`, and `!=` is `true` — NaN is unequal even to itself, so `x != x` holds exactly when `x` is NaN.
-- **Negative zero** is a distinct value that compares equal to `0.0`. Negation keeps its sign (`-0.0` prints `-0.0`), and the sign shows through division: `1 / -0.0` is `-inf`.
-- **Overflow** rounds to `inf` or `-inf`; **underflow** rounds to `0.0`.
+- **Dividing by zero** is `Division by zero`.
+- **Overflow**, a result beyond `std.math.maxFloat()` in size, is `Float overflow`.
+- **A power with no real value**, such as `(-8.0) ** 0.5`, is `Power has no real value`.
+- **Text** that names no finite number (`@float("inf")`, `@float("nan")`, `@float("1e400")`) is `Not a valid float`.
+- **Zig code** that returns an infinity or NaN faults at its call ([Zig blocks](zig.md#trust)).
+
+So every `float` equals itself, and any two are ordered. To find the least of some numbers, start from `std.math.maxFloat()`, or from the first of them.
+
+The compiler drops a check only where it proves the result finite. One check may cover several operations; the fault is still reported at the first that failed, before the program prints or changes anything outside itself.
+
+- **Negative zero** is a distinct value that compares equal to `0.0`. Negation keeps its sign: `-0.0` prints `-0.0`.
+- **Underflow** is not a fault: a result too small for a `float` rounds to `0.0`.
 
 A float prints as the shortest positional decimal that reads back as the same value, with `.0` on an integral one so it never reads as an `int`: `0.1 + 0.2` prints `0.30000000000000004`, `1.0e10` prints `10000000000.0`.

@@ -4,6 +4,7 @@ const rt = @import("../../../runtime/doxa_rt.zig");
 const layout = @import("../layout.zig");
 const structs = @import("structs.zig");
 const boxes = @import("boxes.zig");
+const numbers = @import("numbers.zig");
 const FunctionEmitter = @import("../function.zig").FunctionEmitter;
 const Error = @import("../function.zig").Error;
 const HIRType = ir.HIRType;
@@ -66,7 +67,10 @@ pub fn callZig(self: *FunctionEmitter, inst: *const ir.Inst, callee: ir.ZigFunct
             try self.def(inst, "zext i1 {s} to i2", .{b});
         },
         .Union => try fallibleZig(self, inst, symbol, text.items, sig, args),
-        else => try self.def(inst, "call {s} {s}({s})", .{ layout.doxaType(sig.ret), symbol, text.items }),
+        else => {
+            try self.def(inst, "call {s} {s}({s})", .{ layout.doxaType(sig.ret), symbol, text.items });
+            try numbers.zigFinite(self, sig.ret, self.name(inst.result.?));
+        },
     }
     for (self.zig_loans.items) |loan| {
         const after = try self.tmp("call i64 {s}", .{loan.hash});
@@ -187,7 +191,11 @@ fn zigStruct(self: *FunctionEmitter, arena: []const u8, id: ir.StructId, slots: 
                 break :blk switch (t) {
                     .String => try self.loadString(slot.at, slot.len.?),
                     .Tetra => try self.tmp("zext i1 {s} to i2", .{try self.tmp("trunc i8 {s} to i1", .{try self.tmp("load i8, ptr {s}", .{slot.at})})}),
-                    else => try self.tmp("load {s}, ptr {s}", .{ layout.doxaType(t), slot.at }),
+                    else => loaded: {
+                        const loaded = try self.tmp("load {s}, ptr {s}", .{ layout.doxaType(t), slot.at });
+                        try numbers.zigFinite(self, t, loaded);
+                        break :loaded loaded;
+                    },
                 };
             },
         };
@@ -237,7 +245,9 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
             const slot = try self.alloca("ptr");
             try self.line("store ptr null, ptr {s}", .{slot});
             const r = try self.tmp("call i64 {s}({s}{s}ptr {s}{s})", .{ symbol, args, sep, slot, tail });
-            word = try self.tmp("ptrtoint ptr {s} to i64", .{try self.tmp("load ptr, ptr {s}", .{slot})});
+            const array = try self.tmp("load ptr, ptr {s}", .{slot});
+            try numbers.zigFinite(self, payload, array);
+            word = try self.tmp("ptrtoint ptr {s} to i64", .{array});
             break :blk r;
         },
         .Int, .Enum, .Float, .Byte, .Tetra => blk: {
@@ -252,6 +262,7 @@ pub fn fallibleZig(self: *FunctionEmitter, inst: *const ir.Inst, symbol: []const
             try self.line("store {s} {s}, ptr {s}", .{ stored, if (payload == .Float) "0.0" else "0", slot });
             const r = try self.tmp("call i64 {s}({s}{s}ptr {s}{s})", .{ symbol, args, sep, slot, tail });
             const loaded = try self.tmp("load {s}, ptr {s}", .{ stored, slot });
+            try numbers.zigFinite(self, payload, loaded);
             const v = if (payload == .Tetra) try self.tmp("zext i1 {s} to i2", .{try self.tmp("trunc i8 {s} to i1", .{loaded})}) else loaded;
             word = (try boxes.payloadWords(self, v, payload)).bits;
             break :blk r;

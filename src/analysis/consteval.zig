@@ -7,12 +7,12 @@
 //! stand-in value — and is left to run.
 //!
 //! The arithmetic here is the program's arithmetic, operation for operation:
-//! `int` and `byte` are checked, `float` is IEEE 754, `//` and `%`
-//! are floored, and the tetra operators read the same truth tables codegen
-//! emits. Where the program would trap — an `int` or `byte` overflow, an integer
-//! division by zero, a conversion with no value, text that names no number —
-//! a constant expression has no value, and that is a compile error at the
-//! operator (`report`). Text is read by the runtime's own parsers.
+//! `int`, `byte` and `float` are checked, `//` and `%` are floored, and the
+//! tetra operators read the same truth tables codegen emits. Where the program
+//! would trap — an overflow, a division by zero, a conversion with no value,
+//! text that names no number — a constant expression has no value, and that is a
+//! compile error at the operator (`report`). Text is read by the runtime's own
+//! parsers.
 //!
 //! Two callers: the analyzer, which `evaluate`s a `const` initializer and an
 //! array size, and the constant folder, which applies `binary`, `unary` and
@@ -33,9 +33,13 @@ const rt = @import("../runtime/doxa_rt.zig");
 pub const Fault = enum {
     /// An `int` result outside 64 bits.
     overflow,
-    /// `//` or `%` by an integer zero.
+    /// A `float` result too large to be finite.
+    float_overflow,
+    /// A negative number to a power that is a fraction.
+    no_real_power,
+    /// `//`, `%` or `/` by zero.
     division_by_zero,
-    /// `@int` of a float with no `int` value (out of range, `inf`, NaN).
+    /// `@int` of a float outside the range of `int`.
     int_out_of_range,
     /// `@byte` of a number outside 0–255.
     byte_out_of_range,
@@ -62,8 +66,10 @@ pub const Evaluation = union(enum) {
 pub fn report(reporter: *Reporter, location: Location, fault: Fault) void {
     switch (fault) {
         .overflow => reporter.reportCompileError(location, ErrorCode.ARITHMETIC_OVERFLOW, "integer overflow in a constant expression", .{}),
+        .float_overflow => reporter.reportCompileError(location, ErrorCode.ARITHMETIC_OVERFLOW, "float overflow in a constant expression", .{}),
+        .no_real_power => reporter.reportCompileError(location, ErrorCode.NO_REAL_POWER, "power with no real value in a constant expression", .{}),
         .division_by_zero => reporter.reportCompileError(location, ErrorCode.CONSTANT_DIVISION_BY_ZERO, "division by zero in a constant expression", .{}),
-        .int_out_of_range => reporter.reportCompileError(location, ErrorCode.INTEGER_VALUE_OUT_OF_RANGE, "@int of a float with no int value (out of range, inf or NaN) in a constant expression", .{}),
+        .int_out_of_range => reporter.reportCompileError(location, ErrorCode.INTEGER_VALUE_OUT_OF_RANGE, "@int of a float with no int value (out of range) in a constant expression", .{}),
         .byte_out_of_range => reporter.reportCompileError(location, ErrorCode.BYTE_VALUE_OUT_OF_RANGE, "byte value out of range (must be 0-255) in a constant expression", .{}),
         .unparsable => reporter.reportCompileError(location, ErrorCode.UNPARSABLE_CONVERSION, "the text names no number of the converted type in a constant expression", .{}),
     }
@@ -271,23 +277,30 @@ fn asInt(v: TokenLiteral) i64 {
 fn arithmetic(op: TokenType, l: TokenLiteral, r: TokenLiteral) Outcome {
     const domain = domainOf(l, r) orelse return .not_constant;
     // `/` is float division whatever its operands.
-    if (op == .SLASH) return .{ .value = .{ .float = asFloat(l) / asFloat(r) } };
+    if (op == .SLASH) {
+        if (asFloat(r) == 0) return .{ .fault = .division_by_zero };
+        return finite(asFloat(l) / asFloat(r));
+    }
     return switch (domain) {
-        .float => .{
-            .value = .{
-                .float = switch (op) {
-                    .PLUS => asFloat(l) + asFloat(r),
-                    .MINUS => asFloat(l) - asFloat(r),
-                    .ASTERISK => asFloat(l) * asFloat(r),
-                    .POWER => std.math.pow(f64, asFloat(l), asFloat(r)),
-                    // `//` and `%` take integers; analysis rejects a float operand.
-                    else => return .not_constant,
-                },
-            },
-        },
+        .float => finite(switch (op) {
+            .PLUS => asFloat(l) + asFloat(r),
+            .MINUS => asFloat(l) - asFloat(r),
+            .ASTERISK => asFloat(l) * asFloat(r),
+            .POWER => std.math.pow(f64, asFloat(l), asFloat(r)),
+            // `//` and `%` take integers; analysis rejects a float operand.
+            else => return .not_constant,
+        }),
         .int => intArithmetic(op, asInt(l), asInt(r)),
         .byte => byteArithmetic(op, l.byte, r.byte),
     };
+}
+
+/// A `float` result, which is always finite. Of finite operands, only a power
+/// with no real value is NaN.
+fn finite(result: f64) Outcome {
+    if (std.math.isNan(result)) return .{ .fault = .no_real_power };
+    if (std.math.isInf(result)) return .{ .fault = .float_overflow };
+    return .{ .value = .{ .float = result } };
 }
 
 fn intArithmetic(op: TokenType, a: i64, b: i64) Outcome {
@@ -361,9 +374,8 @@ fn byteArithmetic(op: TokenType, a: u8, b: u8) Outcome {
 }
 
 fn compare(op: TokenType, l: TokenLiteral, r: TokenLiteral) Outcome {
-    const order: ?std.math.Order = if (domainOf(l, r)) |domain| switch (domain) {
-        // A comparison against NaN is unordered: only `!=` holds.
-        .float => if (std.math.isNan(asFloat(l)) or std.math.isNan(asFloat(r))) null else std.math.order(asFloat(l), asFloat(r)),
+    const order: std.math.Order = if (domainOf(l, r)) |domain| switch (domain) {
+        .float => std.math.order(asFloat(l), asFloat(r)),
         .int, .byte => std.math.order(asInt(l), asInt(r)),
     } else switch (l) {
         .tetra => |a| switch (r) {
@@ -375,15 +387,15 @@ fn compare(op: TokenType, l: TokenLiteral, r: TokenLiteral) Outcome {
         },
         else => return .not_constant,
     };
-    const result = if (order) |o| switch (op) {
-        .LESS => o == .lt,
-        .LESS_EQUAL => o != .gt,
-        .GREATER => o == .gt,
-        .GREATER_EQUAL => o != .lt,
-        .EQUALITY => o == .eq,
-        .BANG_EQUAL => o != .eq,
+    const result = switch (op) {
+        .LESS => order == .lt,
+        .LESS_EQUAL => order != .gt,
+        .GREATER => order == .gt,
+        .GREATER_EQUAL => order != .lt,
+        .EQUALITY => order == .eq,
+        .BANG_EQUAL => order != .eq,
         else => unreachable,
-    } else op == .BANG_EQUAL;
+    };
     return .{ .value = .{ .tetra = if (result) .true else .false } };
 }
 
@@ -489,7 +501,7 @@ test "int arithmetic is checked" {
     try std.testing.expectEqual(Outcome{ .value = .{ .int = 1024 } }, binary(.POWER, .{ .int = 2 }, .{ .int = 10 }));
 }
 
-test "byte arithmetic faults on overflow and float division follows IEEE 754" {
+test "byte arithmetic faults on overflow" {
     try std.testing.expectEqual(Outcome{ .fault = .overflow }, binary(.PLUS, .{ .byte = 200 }, .{ .byte = 100 }));
     try std.testing.expectEqual(Outcome{ .fault = .overflow }, binary(.MINUS, .{ .byte = 0 }, .{ .byte = 1 }));
     try std.testing.expectEqual(Outcome{ .value = .{ .byte = 255 } }, binary(.PLUS, .{ .byte = 200 }, .{ .byte = 55 }));
@@ -500,8 +512,16 @@ test "byte arithmetic faults on overflow and float division follows IEEE 754" {
     try std.testing.expectEqual(Outcome{ .value = .{ .byte = 128 } }, binary(.POWER, .{ .byte = 2 }, .{ .byte = 7 }));
     try std.testing.expectEqual(Outcome{ .value = .{ .byte = 1 } }, binary(.POWER, .{ .byte = 1 }, .{ .byte = 255 }));
     try std.testing.expectEqual(Outcome{ .fault = .division_by_zero }, binary(.DOUBLE_SLASH, .{ .byte = 1 }, .{ .byte = 0 }));
-    const inf = binary(.SLASH, .{ .int = 1 }, .{ .int = 0 });
-    try std.testing.expect(std.math.isPositiveInf(inf.value.float));
+}
+
+test "a float result is finite or a fault" {
+    try std.testing.expectEqual(Outcome{ .fault = .division_by_zero }, binary(.SLASH, .{ .int = 1 }, .{ .int = 0 }));
+    try std.testing.expectEqual(Outcome{ .fault = .division_by_zero }, binary(.SLASH, .{ .float = 0 }, .{ .float = -0.0 }));
+    try std.testing.expectEqual(Outcome{ .fault = .float_overflow }, binary(.SLASH, .{ .float = 1e308 }, .{ .float = 1e-10 }));
+    try std.testing.expectEqual(Outcome{ .fault = .float_overflow }, binary(.ASTERISK, .{ .float = -1e308 }, .{ .int = 10 }));
+    try std.testing.expectEqual(Outcome{ .fault = .float_overflow }, binary(.POWER, .{ .float = 10 }, .{ .int = 400 }));
+    try std.testing.expectEqual(Outcome{ .fault = .no_real_power }, binary(.POWER, .{ .float = -8 }, .{ .float = 0.5 }));
+    try std.testing.expectEqual(Outcome{ .value = .{ .float = 0 } }, binary(.SLASH, .{ .float = 5e-324 }, .{ .int = 2 }));
 }
 
 test "an int power is exact and faults past the range" {
@@ -515,7 +535,7 @@ test "an int power is exact and faults past the range" {
 
 test "conversions without a value fault" {
     try std.testing.expectEqual(Outcome{ .fault = .int_out_of_range }, convert(.TOINT, .{ .float = 1e300 }));
-    try std.testing.expectEqual(Outcome{ .fault = .int_out_of_range }, convert(.TOINT, .{ .float = std.math.nan(f64) }));
+    try std.testing.expectEqual(Outcome{ .fault = .unparsable }, convert(.TOFLOAT, .{ .string = "nan" }));
     try std.testing.expectEqual(Outcome{ .value = .{ .int = -3 } }, convert(.TOINT, .{ .float = -3.9 }));
     try std.testing.expectEqual(Outcome{ .fault = .byte_out_of_range }, convert(.TOBYTE, .{ .int = 256 }));
     try std.testing.expectEqual(Outcome{ .value = .{ .int = 1 } }, convert(.TOINT, .{ .string = "1" }));
@@ -528,8 +548,6 @@ test "first-order tetra operators yield true or false" {
     try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .false } }, binary(.AND, .{ .tetra = .both }, .{ .tetra = .neither }));
     try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .true } }, binary(.IMPLIES, .{ .tetra = .neither }, .{ .tetra = .false }));
     try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .both } }, unary(.NOT, .{ .tetra = .both }));
-    try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .true } }, binary(.BANG_EQUAL, .{ .float = std.math.nan(f64) }, .{ .float = 1 }));
-    try std.testing.expectEqual(Outcome{ .value = .{ .tetra = .false } }, binary(.EQUALITY, .{ .float = std.math.nan(f64) }, .{ .float = std.math.nan(f64) }));
 }
 
 /// Shared by semantic evaluation and folding. Dynamic lengths are unknown.

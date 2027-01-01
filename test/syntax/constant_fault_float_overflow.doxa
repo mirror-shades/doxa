@@ -1,0 +1,5 @@
+# A constant too large for a `float` is an error (E1024), at the operation
+# that overflows.
+const a is 1.0e308 * 10.0
+const b is 1.0 / (1.0e308 + 1.0e308)
+@print("{a} {b}\n")

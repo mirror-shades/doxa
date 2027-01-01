@@ -408,14 +408,14 @@ match result {
   for a repeated key. Objects keep their key order.
 - The writer refuses what that parser would reject, by the same names: a write
   the grammar does not allow (a value where a key was expected, an unbalanced
-  `end()`, a second root value, NaN or infinity, a tetra's `both` or
+  `end()`, a second root value, a tetra's `both` or
   `neither`) is `SyntaxError`, and `finish()` with a container still open or
   nothing written is `UnexpectedEndOfInput`. Text that is not UTF-8 is
   `InvalidUtf8`.
 - `kind()` never fails and returns a `Kind`: `Invalid`, `Null`, `Boolean`,
   `Integer`, `Number`, `Text`, `Array`, or `Object`. An integer that the runtime
-  could not fit in `i64` or an exponent beyond the float range arrives as
-  `Number` (`1e400` reads as infinity from `floatValue()`). JSON does not tell
+  could not fit in `i64` arrives as `Number`. A number too large for a `float`
+  (`1e400`) makes `parse` fail with `Overflow`. JSON does not tell
   `5.0` from `5`, so either may arrive as `Integer`; `floatValue()` reads both
   kinds.
 - `count()`, `element(index)`, `field(name)`, `key()`, `text()`, `intValue()`,
@@ -431,7 +431,7 @@ match result {
   after it starts clean.
 - The writer emits `\b`, `\f`, `\n`, `\r`, `\t` as their two-character escapes
   and any other control byte below `0x20` as a lowercase `\u00xx` sequence. It
-  validates UTF-8 before quoting and refuses NaN or infinity.
+  validates UTF-8 before quoting.
 
 ## Math
 
@@ -452,11 +452,9 @@ function inRange(x :: int, delta :: int) returns tetra {
   (`-maxFloat()`, the lowest finite `float`), and `minNormalFloat()` (the
   smallest positive normal `float`).
 - `fmin(a, b)` and `fmax(a, b)` are the lesser and the greater of two `float`s.
-  If either is NaN the result is NaN, where [`@min` and `@max`](methods.md#numbers)
-  give `b`. Of two equal values they return the first, so
+  Of two equal values they return the first, so
   `fmin(0.0, -0.0)` is `0.0` and `fmin(-0.0, 0.0)` is `-0.0`.
-- For numbers where NaN does not matter, and for `floor`, use the intrinsics
-  `@min`, `@max` and `@floor`.
+- `@min`, `@max` and `@floor` are [intrinsics](methods.md#numbers).
 
 ## Methods
 
@@ -480,10 +478,10 @@ wrapper overview.
   `sliceStringArray` return the requested range or `error.Method.OutOfBounds`.
 - `toInt(value)`, `toFloat(value)`, and `toByte(value)` accept
   `int | float | byte | string`. `toInt` returns `error.Method.InvalidNumber`
-  for a NaN float or for text that is not an integer in range, and
+  for text that is not an integer in range, and
   `error.Method.Overflow` for an out-of-range float. `toFloat` returns `error.Method.InvalidNumber` for
-  invalid text or NaN. `toByte` returns `error.Method.InvalidNumber` for invalid
-  text or NaN and `error.Method.Overflow` for a numeric value outside `0..255`.
+  invalid text, `inf`, `nan` and a number too large for a `float` included.
+  `toByte` returns `error.Method.InvalidNumber` for invalid text and `error.Method.Overflow` for a numeric value outside `0..255`.
 
 ## Process
 

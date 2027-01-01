@@ -604,6 +604,8 @@ const prelude =
     \\declare void @doxa_box_registry_init(ptr, ptr)
     \\declare double @llvm.pow.f64(double, double)
     \\declare double @llvm.floor.f64(double)
+    \\declare double @llvm.fabs.f64(double)
+    \\declare i1 @doxa_floats_finite(ptr)
     \\declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
     \\declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
     \\

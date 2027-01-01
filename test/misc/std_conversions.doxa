@@ -10,7 +10,7 @@ entry function main() {
     @print("int out of range: {methods.toInt(limit)} {methods.toInt(-limit * 2.0)}\n")
     @print("int from text: {methods.toInt("0")} {methods.toInt("-42")} {methods.toInt("0x10")}\n")
     @print("int from other text: {methods.toInt("abc")} {methods.toInt("")} {methods.toInt("1.5")} {methods.toInt("9223372036854775808")}\n")
-    @print("float from text: {methods.toFloat("1.5")} {methods.toFloat("inf")}\n")
-    @print("float from other text: {methods.toFloat("abc")} {methods.toFloat("nan")} {methods.toFloat("-nan")}\n")
+    @print("float from text: {methods.toFloat("1.5")} {methods.toFloat("-2e3")}\n")
+    @print("float from other text: {methods.toFloat("abc")} {methods.toFloat("nan")} {methods.toFloat("-inf")} {methods.toFloat("1e400")}\n")
     @print("byte: {methods.toByte("0xFF")} {methods.toByte("256")} {methods.toByte(256)}\n")
 }

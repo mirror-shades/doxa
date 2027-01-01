@@ -104,6 +104,13 @@ pub const FaultKind = enum(u32) {
     /// `--instrument=memcheck`: a Zig function wrote a string or an array it
     /// was passed, which it only borrows. A bug in the program's Zig code.
     zig_wrote_argument,
+    /// A float result too large for a `float`, which is always finite.
+    float_overflow,
+    /// A float power no real number is: a negative number to a fraction.
+    no_real_power,
+    /// A Zig function returned an infinity or NaN. A bug in the program's Zig
+    /// code.
+    zig_not_finite,
 
     pub fn headline(self: FaultKind) []const u8 {
         return switch (self) {
@@ -127,6 +134,9 @@ pub const FaultKind = enum(u32) {
             .loan_length_changed => "Lent fixed array changed length",
             .stale_narrowing => "Narrowed value changed",
             .zig_wrote_argument => "Zig function changed an argument it borrows",
+            .float_overflow => "Float overflow",
+            .no_real_power => "Power has no real value",
+            .zig_not_finite => "Zig function returned a float that is not finite",
         };
     }
 
@@ -340,7 +350,7 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
         },
         .index_out_of_bounds => writeStderr(std.fmt.bufPrint(&buffer, ": index {d}, length {d}", .{ aux0, aux1 }) catch unreachable),
         .array_length_mismatch, .loan_length_changed => writeStderr(std.fmt.bufPrint(&buffer, ": expected {d}, got {d}", .{ aux0, aux1 }) catch unreachable),
-        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .zig_use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten, .zig_wrote_argument => {},
+        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .zig_use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten, .zig_wrote_argument, .float_overflow, .no_real_power, .zig_not_finite => {},
     }
     writeStderr("\n");
     memcheck.explain(kind, site);

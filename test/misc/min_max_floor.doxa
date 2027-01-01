@@ -1,6 +1,5 @@
 # `@min`, `@max` and `@floor`. The first two take any two numbers and give the
-# type `+` would; with a NaN they give the second (std.math's `fmin` and `fmax`
-# give NaN).
+# type `+` would.
 const WIDTH is @max(4, 8)
 
 # Parsed at run time, so nothing here is a constant.
@@ -17,12 +16,11 @@ public entry function main() {
     @print("int {@min(n("3"), n("-4"))} {@max(n("3"), n("-4"))} {@min(n("5"), 5)} {n("7").@max(9)}\n")
     @print("byte {@min(b("0x0F"), b("0xF0"))} {@max(b("0x0F"), b("0xF0"))} {@type(@min(b("0x0F"), 3))} {@min(b("0xF0"), n("500"))}\n")
     @print("float {@min(f("1.5"), f("-2.5"))} {@max(f("1.5"), f("-2.5"))} {@min(f("1.5"), 2)} {@max(n("3"), f("2.5"))} {@type(@max(n("3"), f("2.5")))}\n")
-    @print("nan {@min(f("nan"), 1.0)} {@max(f("nan"), 1.0)} {@min(1.0, f("nan")) == @min(1.0, f("nan"))}\n")
-    @print("floor {@floor(f("1.5"))} {@floor(f("-1.5"))} {@floor(f("-0.0"))} {@floor(f("1e19"))} {@floor(f("-inf"))} {f("2.0").@floor()}\n")
+    @print("floor {@floor(f("1.5"))} {@floor(f("-1.5"))} {@floor(f("-0.0"))} {@floor(f("1e19"))} {f("2.0").@floor()}\n")
 
     @print("floor small {@floor(f("0.9999999999999999"))} {@floor(f("-1e-300"))} {@floor(f("0.0"))} {@floor(f("-2.0"))}\n")
     @print("floor large {@floor(f("4503599627370495.5"))} {@floor(f("-4503599627370495.5"))} {@floor(f("9223372036854775808"))} {@floor(f("-9223372036854775808"))} {@floor(f("-1e19"))}\n")
-    @print("floor special {@floor(f("inf"))} {@floor(f("nan"))} {@int(@floor(f("-7.25")))}\n")
+    @print("floor to int {@int(@floor(f("-7.25")))}\n")
     @print("limits {@min(n("-9223372036854775808"), n("9223372036854775807"))} {@max(n("-9223372036854775808"), n("9223372036854775807"))}\n")
 
     var fixed :: int[WIDTH]

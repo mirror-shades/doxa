@@ -1,5 +1,6 @@
 const std = @import("std");
 const ir = @import("../../hir/register/ir.zig");
+const rt = @import("../../../runtime/doxa_rt.zig");
 const int_range = @import("../int_range.zig");
 const FunctionEmitter = @import("../function.zig").FunctionEmitter;
 const Error = @import("../function.zig").Error;
@@ -36,13 +37,18 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
             self.names[@intFromEnum(inst.result.?)] = result;
         },
         .Float => switch (op) {
-            .Add => try self.def(inst, "fadd double {s}, {s}", .{ l, r }),
-            .Sub => try self.def(inst, "fsub double {s}, {s}", .{ l, r }),
-            .Mul => try self.def(inst, "fmul double {s}, {s}", .{ l, r }),
-            .Div => try self.def(inst, "fdiv double {s}, {s}", .{ l, r }),
-            .Mod => try self.def(inst, "frem double {s}, {s}", .{ l, r }),
-            .Pow => try self.def(inst, "call double @llvm.pow.f64(double {s}, double {s})", .{ l, r }),
-            .IntDiv => return self.e.faultf("floor-divides floats", .{}),
+            .Add, .Sub, .Mul, .Div, .Pow => {
+                switch (op) {
+                    .Add => try self.def(inst, "fadd double {s}, {s}", .{ l, r }),
+                    .Sub => try self.def(inst, "fsub double {s}, {s}", .{ l, r }),
+                    .Mul => try self.def(inst, "fmul double {s}, {s}", .{ l, r }),
+                    .Div => try self.def(inst, "fdiv double {s}, {s}", .{ l, r }),
+                    .Pow => try self.def(inst, "call double @llvm.pow.f64(double {s}, double {s})", .{ l, r }),
+                    else => unreachable,
+                }
+                try finiteResult(self, inst.result.?, op, lhs, rhs);
+            },
+            .IntDiv, .Mod => return self.e.faultf("floor-divides floats", .{}),
             .WrapAdd, .WrapSub, .WrapMul => return self.e.faultf("wraps float arithmetic", .{}),
             .Min, .Max => self.names[@intFromEnum(inst.result.?)] = try pick(self, if (op == .Min) "fcmp olt" else "fcmp ogt", "double", l, r),
         },
@@ -67,8 +73,252 @@ pub fn arith(self: *FunctionEmitter, inst: *const ir.Inst, op: ir.ArithOp, lhs: 
     }
 }
 
+// ── Finite floats ──
+//
+// A `float` is always a finite number (`docs/math.md`, "Floating point"), so
+// arithmetic whose result is infinite or NaN faults. With finite operands a
+// quotient fails only by a zero divisor or by overflow, a power by overflow or
+// by having no real value, and everything else only by overflow, so which it
+// was is worked out after the test has failed.
+//
+// A branch after every operation would cost most of what it guards, and keep
+// LLVM from combining the operations, so the tests are few:
+//
+// - A result that the operands' magnitudes bound needs none.
+// - The rest wait, as `untested`, until something could notice: a side effect,
+//   or the end of the block. One branch then tests them all. Stores to the
+//   program's own memory may come first, as nothing reads it after a fault.
+// - Adding, subtracting, multiplying or dividing a result that is not finite
+//   gives another, so testing the last of a chain tests the chain.
+//
+// The fault is still the first one the program reached, at its own place: a
+// failed test looks for the first untested result that is not finite, and so
+// does any other fault raised while some are untested (`reportUntested`).
+
+/// A float result not yet known to be finite.
+pub const UntestedFloat = struct {
+    value: ValueId,
+    op: ir.ArithOp,
+    /// A quotient's divisor, when it may be zero.
+    divisor: ?[]const u8,
+    span: ir.SrcSpan,
+    /// A later untested result is finite only if this one is.
+    implied: bool = false,
+};
+
+/// The most results one branch tests: each fault raised before it looks
+/// through them all.
+const max_untested = 16;
+
+/// Note the float `l op r`, just emitted as `result`, as untested if it may
+/// not be finite.
+fn finiteResult(self: *FunctionEmitter, result: ValueId, op: ir.ArithOp, lhs: ValueId, rhs: ValueId) Error!void {
+    var chained = false;
+    for (self.untested_floats.items) |*earlier| {
+        const keeps = switch (op) {
+            .Add, .Sub, .Mul => earlier.value == lhs or earlier.value == rhs,
+            .Div => earlier.value == lhs,
+            else => false,
+        };
+        if (!keeps) continue;
+        earlier.implied = true;
+        chained = true;
+    }
+    if (!chained and staysFinite(self.f, op, lhs, rhs)) return;
+    try self.untested_floats.append(self.e.alloc, .{
+        .value = result,
+        .op = op,
+        .divisor = if (op == .Div and floatConstant(self.f, rhs) == null) self.name(rhs) else null,
+        .span = self.span,
+    });
+    // An instrumented program checks its reads, and counts what it ran.
+    if (self.e.instrument.any() or self.untested_floats.items.len == max_untested) try testFloats(self);
+}
+
+/// Test what is untested before `inst`, if that could tell.
+pub fn testFloatsBefore(self: *FunctionEmitter, inst: *const ir.Inst) Error!void {
+    if (self.untested_floats.items.len != 0 and !goesUnnoticed(self, inst)) try testFloats(self);
+}
+
+/// Whether a fault due before `inst` may come after it: all it does is
+/// compute, write a number to the program's memory, or raise a fault of its
+/// own through `FunctionEmitter.fault`.
+fn goesUnnoticed(self: *const FunctionEmitter, inst: *const ir.Inst) bool {
+    return switch (inst.op) {
+        .constant,
+        .debug_value,
+        .arith,
+        .neg,
+        .floor,
+        .convert,
+        .cmp,
+        .cond_not,
+        .cond_binary,
+        .tetra_not,
+        .tetra_from_cond,
+        .tetra_holds,
+        .tetra_binary,
+        .array_len,
+        .array_get,
+        .field_get,
+        .slot_addr,
+        .load,
+        .global_addr,
+        .global_load,
+        => true,
+        .array_set => |s| isNumber(self, s.value),
+        .field_set => |s| isNumber(self, s.value),
+        .store => |s| isNumber(self, s.value),
+        .global_store => |s| isNumber(self, s.value),
+        else => false,
+    };
+}
+
+fn isNumber(self: *const FunctionEmitter, v: ValueId) bool {
+    return self.doxaOf(v).isNumeric();
+}
+
+/// Fault unless every untested float is finite.
+pub fn testFloats(self: *FunctionEmitter) Error!void {
+    if (self.untested_floats.items.len == 0) return;
+    const last = self.untested_floats.getLast();
+    // Zero times a finite number is zero; times an infinity or NaN it is NaN,
+    // and stays so. One multiplication a result, and one compare for them all.
+    var product: []const u8 = "0.0";
+    for (self.untested_floats.items) |step| {
+        if (!step.implied) product = try self.tmp("fmul double {s}, {s}", .{ product, self.name(step.value) });
+    }
+    const bad = try self.tmp("fcmp uno double {s}, 0.0", .{product});
+    const trap = try self.split("finite.trap");
+    const cont = try self.split("finite.cont");
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ bad, trap, cont });
+    try self.enter(trap);
+    _ = self.untested_floats.pop();
+    try reportUntested(self);
+    try faultFloat(self, last);
+    try self.enter(cont);
+    self.untested_floats.clearRetainingCapacity();
+}
+
+/// On the way to a fault: if an untested float is not finite, its fault came
+/// first.
+pub fn reportUntested(self: *FunctionEmitter) Error!void {
+    for (self.untested_floats.items) |step| {
+        const failed = try self.split("finite.step");
+        const next = try self.split("finite.next");
+        try self.line("br i1 {s}, label %{s}, label %{s}", .{ try notFinite(self, self.name(step.value)), failed, next });
+        try self.enter(failed);
+        try faultFloat(self, step);
+        try self.enter(next);
+    }
+}
+
+/// Whether the double `v` is infinite or NaN.
+fn notFinite(self: *FunctionEmitter, v: []const u8) Error![]const u8 {
+    const size = try self.tmp("call double @llvm.fabs.f64(double {s})", .{v});
+    return self.tmp("fcmp uge double {s}, 0x7FF0000000000000", .{size});
+}
+
+/// End the block in the fault of a step whose result is not finite.
+fn faultFloat(self: *FunctionEmitter, step: UntestedFloat) Error!void {
+    const span = self.span;
+    self.span = step.span;
+    defer self.span = span;
+    const result = self.name(step.value);
+    const other: struct { kind: rt.FaultKind, when: []const u8 } = if (step.divisor) |divisor|
+        .{ .kind = .div_by_zero, .when = try self.tmp("fcmp oeq double {s}, 0.0", .{divisor}) }
+    else if (step.op == .Pow)
+        .{ .kind = .no_real_power, .when = try self.tmp("fcmp uno double {s}, {s}", .{ result, result }) }
+    else
+        return self.raise(.float_overflow, null, "0", "0");
+    const yes = try self.split("finite.other");
+    const no = try self.split("finite.ovf");
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ other.when, yes, no });
+    try self.enter(yes);
+    try self.raise(other.kind, null, "0", "0");
+    try self.enter(no);
+    try self.raise(.float_overflow, null, "0", "0");
+}
+
+const max_float = std.math.floatMax(f64);
+
+/// Whether `l op r` is finite for every pair of values the operands can have.
+/// Rounding never reverses an order, so a result is at most the one computed
+/// from the operands' largest magnitudes, rounded the same way: `x + 1.0`
+/// cannot leave the range of `float`, for any `x`.
+fn staysFinite(f: *const ir.Function, op: ir.ArithOp, lhs: ValueId, rhs: ValueId) bool {
+    const l = magnitude(f, lhs, 4);
+    const r = magnitude(f, rhs, 4);
+    return std.math.isFinite(switch (op) {
+        .Add, .Sub => l + r,
+        .Mul => l * r,
+        .Div => l / (floatConstant(f, rhs) orelse return false),
+        else => return false,
+    });
+}
+
+/// The largest magnitude the float `v` can have, as far as its definition
+/// says within `depth` steps.
+fn magnitude(f: *const ir.Function, v: ValueId, depth: u8) f64 {
+    const op = definition(f, v) orelse return max_float;
+    if (depth == 0) return max_float;
+    return @min(max_float, switch (op) {
+        .constant => |c| if (c == .float) @abs(c.float) else max_float,
+        .convert => |u| switch (f.typeOf(u.operand).doxa) {
+            .Int => 9223372036854775808.0,
+            .Byte => 255.0,
+            else => max_float,
+        },
+        .neg => |u| magnitude(f, u.operand, depth - 1),
+        .floor => |u| @ceil(magnitude(f, u.operand, depth - 1)),
+        .arith => |a| switch (a.op) {
+            .Add, .Sub => magnitude(f, a.lhs, depth - 1) + magnitude(f, a.rhs, depth - 1),
+            .Mul => magnitude(f, a.lhs, depth - 1) * magnitude(f, a.rhs, depth - 1),
+            .Min, .Max => @max(magnitude(f, a.lhs, depth - 1), magnitude(f, a.rhs, depth - 1)),
+            .Div => magnitude(f, a.lhs, depth - 1) / (floatConstant(f, a.rhs) orelse return max_float),
+            else => max_float,
+        },
+        else => max_float,
+    });
+}
+
+/// The magnitude of a float constant that is not zero.
+fn floatConstant(f: *const ir.Function, v: ValueId) ?f64 {
+    const op = definition(f, v) orelse return null;
+    if (op != .constant or op.constant != .float or op.constant.float == 0) return null;
+    return @abs(op.constant.float);
+}
+
+fn definition(f: *const ir.Function, v: ValueId) ?ir.Op {
+    return switch (f.values[@intFromEnum(v)].def) {
+        .param => null,
+        .inst => |d| f.blocks[@intFromEnum(d.block)].insts[d.index].op,
+    };
+}
+
+/// Fault when a float, or a float in an array, that a Zig function returned is
+/// not finite. `v` is of type `t`; any other type holds nothing to test.
+pub fn zigFinite(self: *FunctionEmitter, t: HIRType, v: []const u8) Error!void {
+    const bad = switch (t) {
+        .Float => try notFinite(self, v),
+        .Array => blk: {
+            var element = t;
+            while (element == .Array) element = element.Array.element.*;
+            if (element != .Float) return;
+            break :blk try self.tmp("xor i1 {s}, true", .{try self.tmp("call i1 @doxa_floats_finite(ptr {s})", .{v})});
+        },
+        else => return,
+    };
+    const trap = try self.split("zig.trap");
+    const cont = try self.split("zig.cont");
+    try self.line("br i1 {s}, label %{s}, label %{s}", .{ bad, trap, cont });
+    try self.enter(trap);
+    try self.fault(.zig_not_finite, null, "0", "0");
+    try self.enter(cont);
+}
+
 /// `l` where `cmp` holds of it and `r`, else `r`: one machine instruction for
-/// two floats, which is why a comparison with NaN gives `r`.
+/// two floats.
 fn pick(self: *FunctionEmitter, cmp: []const u8, ty: []const u8, l: []const u8, r: []const u8) Error![]const u8 {
     const first = try self.tmp("{s} {s} {s}, {s}", .{ cmp, ty, l, r });
     return self.tmp("select i1 {s}, {s} {s}, {s} {s}", .{ first, ty, l, ty, r });
@@ -223,9 +473,8 @@ pub fn convert(self: *FunctionEmitter, inst: *const ir.Inst, operand: ValueId) E
         .Int => switch (from) {
             .Byte => try self.def(inst, "zext i8 {s} to i64", .{v}),
             // Truncated toward zero, a float has an int exactly when it lies in
-            // `[-2^63, 2^63)` (both ends are doubles, spelled exactly in hex);
-            // NaN fails both ordered compares and an infinity one. `fptosi` is
-            // undefined outside it.
+            // `[-2^63, 2^63)` (both ends are doubles, spelled exactly in hex).
+            // `fptosi` is undefined outside it.
             .Float => {
                 const above = try self.tmp("fcmp oge double {s}, 0xC3E0000000000000", .{v});
                 const below = try self.tmp("fcmp olt double {s}, 0x43E0000000000000", .{v});
@@ -243,8 +492,7 @@ pub fn convert(self: *FunctionEmitter, inst: *const ir.Inst, operand: ValueId) E
                 if (!fits) try overflowGuard(self, try self.tmp("icmp ugt i64 {s}, 255", .{v}));
                 try self.def(inst, "trunc i64 {s} to i8", .{v});
             },
-            // Truncated toward zero, so `(-1, 256)` has a byte; NaN fails
-            // both ordered compares and an infinity one.
+            // Truncated toward zero, so `(-1, 256)` has a byte.
             .Float => {
                 const above = try self.tmp("fcmp ogt double {s}, -1.0", .{v});
                 const below = try self.tmp("fcmp olt double {s}, 256.0", .{v});

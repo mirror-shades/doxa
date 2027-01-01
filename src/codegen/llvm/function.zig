@@ -19,6 +19,7 @@ const calls = @import("function/calls.zig");
 const instructions = @import("function/instructions.zig");
 const instrument = @import("function/instrument.zig");
 const copies = @import("function/copies.zig");
+const numbers = @import("function/numbers.zig");
 const terminators = @import("function/terminators.zig");
 
 const Emitter = emit_mod.Emitter;
@@ -83,6 +84,8 @@ pub const FunctionEmitter = struct {
     span: ir.SrcSpan = undefined,
     /// What the Zig call being emitted must leave unwritten.
     zig_loans: std.ArrayListUnmanaged(calls.ZigLoan) = .empty,
+    /// The block's float results still to be tested (`numbers.testFloats`).
+    untested_floats: std.ArrayListUnmanaged(numbers.UntestedFloat) = .empty,
     /// Each slot's alloca, made zeroed at the top of the entry block.
     slot_storage: []const []const u8 = &.{},
     /// By value: a copy only stored inline (`storedInline`), which the
@@ -147,6 +150,7 @@ pub const FunctionEmitter = struct {
             self.checked.clearRetainingCapacity();
             self.running = "";
             for (block.insts) |*inst| {
+                try numbers.testFloatsBefore(self, inst);
                 if (ir.mayShrinkArray(&inst.op)) self.checked.clearRetainingCapacity();
                 self.setSpan(inst.span);
                 try instrument.countLine(self, inst.span);
@@ -155,6 +159,7 @@ pub const FunctionEmitter = struct {
                 try instrument.checkReads(self, inst);
                 try instructions.lower(self, inst);
             }
+            try numbers.testFloats(self);
             self.setSpan(block.term_span);
             try instrument.countLine(self, block.term_span);
             try terminators.terminator(self, &block.term);
@@ -322,8 +327,15 @@ pub const FunctionEmitter = struct {
 
     /// End the current block in a `kind` fault at the current span, with the
     /// site's text (a message, or text that failed to parse) and the two
-    /// numbers an out-of-bounds fault reports.
+    /// numbers an out-of-bounds fault reports. An earlier float operation with
+    /// no finite result faults instead.
     pub fn fault(self: *FunctionEmitter, kind: rt.FaultKind, text: ?Parts, aux0: []const u8, aux1: []const u8) Error!void {
+        try numbers.reportUntested(self);
+        try self.raise(kind, text, aux0, aux1);
+    }
+
+    /// `fault`, when no earlier one can be due.
+    pub fn raise(self: *FunctionEmitter, kind: rt.FaultKind, text: ?Parts, aux0: []const u8, aux1: []const u8) Error!void {
         const site = try self.e.faultSite(kind, self.span);
         const t = text orelse Parts{ .ptr = "null", .len = "0" };
         try self.line("call void @doxa_fault(ptr {s}, ptr {s}, i64 {s}, i64 {s}, i64 {s})", .{ site, t.ptr, t.len, aux0, aux1 });

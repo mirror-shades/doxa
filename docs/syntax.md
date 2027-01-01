@@ -150,7 +150,7 @@ var f is 10.0
 f /= 4      # f is now 2.5
 ```
 
-Dividing or taking a remainder by zero is a runtime fault (`Division by zero at <file>:<line>:<column>`, exit 1; see [Runtime faults](methods.md#runtime-faults)) rather than undefined behaviour. Float division is unaffected and follows IEEE 754, so `5 / 0` is `inf`.
+Dividing or taking a remainder by zero, on `int`, `byte` or `float`, is a runtime fault (`Division by zero at <file>:<line>:<column>`, exit 1; see [Runtime faults](methods.md#runtime-faults)) rather than undefined behaviour.
 
 ### Comparison Operators
 

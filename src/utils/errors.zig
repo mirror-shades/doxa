@@ -368,6 +368,7 @@ pub const ErrorCode = struct {
     pub const IF_VALUE_REQUIRES_ELSE = "E1038";
     pub const AMBIGUOUS_GROUP_VARIANT = "E1039";
     pub const TYPE_NOT_A_VALUE = "E1040";
+    pub const NO_REAL_POWER = "E1041";
 
     // 2xxx - Syntax & Parsing
     pub const SYNTAX_ERROR = "E2001";

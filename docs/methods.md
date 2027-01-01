@@ -32,7 +32,7 @@ const my_value is my_array.@pop()
 
 Intrinsic methods are the fast, unforgiving half of a pair. One does its work in the fewest instructions it can, and takes its arguments to be right: an index out of bounds, a range that leaves the collection, a `@pop` of an empty one, or text that names no number stops the program with a runtime fault (see [Runtime faults](#runtime-faults)). That one check is all there is — nothing is clamped, no error is returned — and the compiler drops it where it proves the argument good. Nothing an intrinsic does is undefined, in any `--opt-mode`.
 
-The standard library is the safe half. [`std.methods`](#standard-library-wrappers) checks first and returns a union with `error.Method`, and `std.math` has `fmin` and `fmax`, which keep a NaN. Use an intrinsic where the program knows its arguments are good, and the wrapper where a failure must not stop it.
+The standard library is the safe half. [`std.methods`](#standard-library-wrappers) checks first and returns a union with `error.Method`. Use an intrinsic where the program knows its arguments are good, and the wrapper where a failure must not stop it.
 
 ## List of Methods
 
@@ -68,8 +68,8 @@ These are required in value positions (assignment, function arguments, return va
 
 ### Numbers
 
-- `@min(a, b)` and `@max(a, b)` -> the type of `a + b` — the lesser and the greater of two `int | float | byte`, one compare and one select. When either is NaN the result is `b`; `std.math.fmin` and `fmax` give NaN
-- `@floor(value :: float)` -> `float` — the greatest whole number not above `value`, so it never fails: NaN, an infinity and `-0.0` are their own floor. `@int(@floor(value))` is the `int`, and faults where no `int` holds it; `@int(value)` alone truncates toward zero. For two `int`s, `//` already floors. One instruction where the processor has one, as the machine a native build runs on usually does
+- `@min(a, b)` and `@max(a, b)` -> the type of `a + b` — the lesser and the greater of two `int | float | byte`, one compare and one select.
+- `@floor(value :: float)` -> `float` — the greatest whole number not above `value`, so it never fails; `-0.0` is its own floor. `@int(@floor(value))` is the `int`, and faults where no `int` holds it; `@int(value)` alone truncates toward zero. For two `int`s, `//` already floors. One instruction where the processor has one, as the machine a native build runs on usually does
 
 All three fold in a [constant expression](math.md), so `@max(4, 8)` can size an array.
 
@@ -91,8 +91,11 @@ Every way a program fails at run time is a *fault*: it writes one line to stderr
 | --- | --- | --- |
 | `@panic(message)` | `Panic at main.doxa:3:5: message` | 1 |
 | `@assert` with a false condition | `Assertion failed at main.doxa:4:5: message` (no `: message` without one) | 1 |
-| Integer `//` or `%` by zero | `Division by zero at main.doxa:2:12` | 1 |
+| `/`, `//` or `%` by zero | `Division by zero at main.doxa:2:12` | 1 |
 | `int` or `byte` `+`, `-`, `*` or `**`, or unary `-`, whose result leaves the type: `int` overflow, `255 + 1`, `0 - 1` on a `byte`; `minInt // -1`; `@byte` of a number with no byte; `@int` of a float with no int | `Integer overflow at main.doxa:2:12` | 1 |
+| `float` arithmetic whose result is too large for a `float` ([floating point](math.md#floating-point)) | `Float overflow at main.doxa:2:12` | 1 |
+| `**` of `float`s with no real value, `(-8.0) ** 0.5` | `Power has no real value at main.doxa:2:12` | 1 |
+| A Zig function that returned an infinity or NaN ([Zig blocks](zig.md#trust)) | `Zig function returned a float that is not finite at main.doxa:7:9` | 1 |
 | An array or string index out of bounds, read or written; an `@insert` or `@remove` index out of bounds; a `@slice` range that does not lie in the array or string | `Index out of bounds at main.doxa:5:9: index 7, length 3` | 1 |
 | `@pop` of an empty array, or of an empty string | `Pop from an empty array at main.doxa:6:5`, `Pop from an empty string at …` | 1 |
 | A dynamic array converted to a fixed array of a different length | `Array length mismatch at main.doxa:5:9: expected 3, got 2` | 1 |
@@ -126,16 +129,16 @@ As with an index read, a check may go when nothing uses the value it guards.
 - `@string(value)`
   - Does not currently fail for supported runtime values.
 - `@int(value)`
-  - Fails at runtime for invalid parse, non-finite values, overflow, or unsupported source type.
+  - Fails at runtime for invalid parse, overflow, or unsupported source type.
   - Text may be decimal, `0x` hex, or a decimal float (truncated toward zero), with surrounding whitespace. Text that names no int faults: `Not a valid int at main.doxa:2:14: "abc"`.
-  - Numeric conversion path faults for a float with no int (truncated toward zero, it leaves the int range, or it is `inf` or NaN): `Integer overflow at main.doxa:3:14`, exit 1. A constant operand is folded, so `@int(1e300)` is the compile error `E1032` instead ([constant folding](math.md)).
+  - Numeric conversion path faults for a float with no int (truncated toward zero, it leaves the int range): `Integer overflow at main.doxa:3:14`, exit 1. A constant operand is folded, so `@int(1e300)` is the compile error `E1032` instead ([constant folding](math.md)).
 - `@float(value)`
-  - Fails at runtime for invalid parse, non-finite values, or unsupported source type.
-  - Text may be a decimal float (`inf` and `nan` included) or `0x` hex. Text that names no float faults.
+  - Fails at runtime for invalid parse or unsupported source type.
+  - Text may be a decimal float or `0x` hex. Text that names no float faults, which includes `inf`, `nan` and a number too large for a `float` (`1e400`).
   - Required for any non-literal `int` or `byte` value used where a `float` is expected; literals widen implicitly.
 - `@byte(value)`
   - String conversion path fails at runtime for invalid parse or out-of-range values: a one-character string is that character's code, otherwise decimal, `0x` hex, or a decimal float in 0–255.
-  - Numeric conversion path faults for an int outside 0–255 or a float with no byte (truncated toward zero, it leaves 0–255, or it is `inf` or NaN): `Integer overflow at main.doxa:3:14`, exit 1. A constant operand is folded, so `@byte(999)` is the compile error `E1031` instead ([constant folding](math.md)).
+  - Numeric conversion path faults for an int outside 0–255 or a float with no byte (truncated toward zero, it leaves 0–255): `Integer overflow at main.doxa:3:14`, exit 1. A constant operand is folded, so `@byte(999)` is the compile error `E1031` instead ([constant folding](math.md)).
 - `@type(value)`
   - Does not currently fail for supported runtime values.
 

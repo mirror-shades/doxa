@@ -448,9 +448,12 @@ Split into three independently verifiable tracks.
         `method_default_this_error.doxa`).
   - [x] `~` for a `^` parameter was an internal error. Now `E1027`
         (`alias_default_argument_error.doxa`).
-  - [ ] `0.0 / 0.0` prints `-nan` on x64, and `@float("nan")` prints `nan`.
-        ARM is expected to print `nan` for both (not run), so output may depend
-        on the target. Print every NaN one way.
+  - [x] `0.0 / 0.0` printed `-nan` or `nan` by optimizer level. NaN and the
+        infinities do not fit the type system, so a `float` is now always
+        finite: what would give one faults, or is a compile error in a constant
+        ([math.md](docs/math.md#floating-point)). An approved exception to the
+        feature lock. Beta notes: float division by zero and overflow stop the
+        program, `@float` refuses `inf` and `nan`, and JSON refuses `1e400`.
   - [ ] Decide whether an out-of-bounds read whose result is unused must fault.
         It does not today, at any `--opt` level or under memcheck. Overflow and
         division by zero always do. [methods.md](docs/methods.md) says both that a

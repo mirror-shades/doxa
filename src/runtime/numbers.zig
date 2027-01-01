@@ -49,8 +49,9 @@ fn parseIntSpelling(text: []const u8) ?i64 {
     return std.fmt.parseInt(i64, trimmed, 10) catch null;
 }
 
-/// The float `text` names: a decimal float (`inf` and `nan` included) or
-/// `0x` hex, between optional whitespace. Null for anything else.
+/// The float `text` names: a decimal float or `0x` hex, between optional
+/// whitespace. Null for anything else, `inf`, `nan` and a number too large for
+/// a `float` included.
 pub fn parseFloatText(text: []const u8) ?f64 {
     const trimmed = std.mem.trim(u8, text, whitespace);
     if (hexDigits(trimmed)) |hex| {
@@ -59,7 +60,8 @@ pub fn parseFloatText(text: []const u8) ?f64 {
         return if (hex.negative) -value else value;
     }
     if (trimmed.len == 0) return null;
-    return std.fmt.parseFloat(f64, trimmed) catch null;
+    const value = std.fmt.parseFloat(f64, trimmed) catch return null;
+    return if (std.math.isFinite(value)) value else null;
 }
 
 /// The byte `text` names: a single character is its own code; otherwise a
@@ -164,6 +166,14 @@ pub fn formatFloat(buf: *Scratch, value: f64) []const u8 {
     return buf[0 .. text.len + 2];
 }
 
+test "text that names no finite float names none" {
+    for ([_][]const u8{ "inf", "-inf", "+Infinity", "nan", "-nan", "1e400", "-1e400" }) |text| {
+        try std.testing.expectEqual(null, parseFloatText(text));
+    }
+    try std.testing.expectEqual(std.math.floatMax(f64), parseFloatText("1.7976931348623157e308").?);
+    try std.testing.expectEqual(0.0, parseFloatText("1e-400").?);
+}
+
 test "an int's text" {
     var buf: Scratch = undefined;
     var expected: [32]u8 = undefined;
@@ -194,9 +204,6 @@ test "a float's text at the limits" {
     try std.testing.expectEqual(-std.math.floatTrueMin(f64), try std.fmt.parseFloat(f64, least));
     try std.testing.expectEqualStrings("-0.0", formatFloat(&buf, -0.0));
     try std.testing.expectEqualStrings("0.25", formatFloat(&buf, 0.25));
-    try std.testing.expectEqualStrings("inf", formatFloat(&buf, std.math.inf(f64)));
-    try std.testing.expectEqualStrings("-inf", formatFloat(&buf, -std.math.inf(f64)));
-    try std.testing.expectEqualStrings("nan", formatFloat(&buf, std.math.nan(f64)));
 }
 
 pub export fn doxa_float_to_string(scope: *Scope, value: f64, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {

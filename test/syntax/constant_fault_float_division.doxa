@@ -1,0 +1,5 @@
+# A `float` is always finite, so a constant division by zero is an error
+# (E1036), as it is for ints.
+const a is 1.0 / 0.0
+const b is 0 / 0
+@print("{a} {b}\n")

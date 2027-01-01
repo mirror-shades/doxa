@@ -296,6 +296,24 @@ test "an array grown past the large size keeps its elements, and a skipped one r
     try std.testing.expectEqual(@as(i64, 0), doxa_array_get_i64(fresh, n - 1));
 }
 
+/// Whether every float in an array of floats, or of arrays of them, is finite.
+/// A Zig function that failed returns no array.
+pub export fn doxa_floats_finite(maybe: ?*const ArrayHeader) callconv(.c) bool {
+    const hdr = maybe orelse return true;
+    const data = hdr.data orelse return true;
+    const count: usize = @intCast(hdr.len);
+    if (hdr.elem_tag == abi.ARRAY_TAG) {
+        for (@as([*]const ?*const ArrayHeader, @ptrCast(@alignCast(data)))[0..count]) |row| {
+            if (!doxa_floats_finite(row)) return false;
+        }
+        return true;
+    }
+    for (@as([*]const f64, @ptrCast(@alignCast(data)))[0..count]) |value| {
+        if (!std.math.isFinite(value)) return false;
+    }
+    return true;
+}
+
 pub export fn doxa_array_len(hdr: *ArrayHeader) callconv(.c) u64 {
     return hdr.len;
 }
