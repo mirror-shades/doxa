@@ -2,7 +2,8 @@ module std from @std()
 
 # Interpolation-heavy line formatting: each line
 # formats an int, a float and a string. `i + 0.25` is exact in binary, so its
-# text is `<i>.25` on both sides. The C twin formats with snprintf.
+# text is `<i>.25` on both sides. The C twin formats the same
+# double with snprintf.
 public entry function main() {
     const lines is 1_000_000
     const names is ["alpha", "beta", "gamma", "delta"]

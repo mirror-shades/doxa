@@ -79,7 +79,8 @@ overloading:
 - Only an identifier names a declaration: a function, parameter, method,
   variable, field, type, enum variant or loop variable. A keyword (`to`, `at`,
   `exists`, …) is refused where it is declared (E2032), since no expression
-  could refer to it.
+  could refer to it. `async`, `await` and `abandon` are keywords with no meaning
+  yet, reserved for a later version.
 
 A binding that is not visible does not conflict, so sibling blocks may each
 declare the same name:
@@ -150,7 +151,7 @@ var f is 10.0
 f /= 4      # f is now 2.5
 ```
 
-Dividing or taking a remainder by zero is a runtime fault (`Division by zero at <file>:<line>:<column>`, exit 1; see [Runtime faults](methods.md#runtime-faults)) rather than undefined behaviour. Float division is unaffected and follows IEEE 754, so `5 / 0` is `inf`.
+Dividing or taking a remainder by zero, on `int`, `byte` or `float`, is a runtime fault (`Division by zero at <file>:<line>:<column>`, exit 1; see [Runtime faults](methods.md#runtime-faults)) rather than undefined behaviour.
 
 ### Comparison Operators
 
@@ -419,6 +420,30 @@ entry function main(count :: int) { }   # ✗ E5010: nothing passes `count`
 
 The command line's arguments come from `args()` in the
 [`process` module](stdlib.md).
+
+### Top-level code
+
+A file's globals are set, and the entry file's other top-level statements run,
+from top to bottom before the entry function. A global whose value is constant
+is set before any of that: a literal, an operator or conversion over constants,
+an enum value, a function's name, an array or a struct of these, or a type's
+default (no `is`).
+
+A function may use a global declared further down the file, since it usually runs
+once all of them are set. Calling it from top-level code before then is an error
+(E3007), whether the function reads the global, stores to it or lends it, itself
+or through another call, and whether or not that path would be taken:
+
+```doxa
+const limit is 10            # constant: set before any code runs
+var first is start()         # ✗ E3007: leads to a use of `rows`
+var rows is load()
+
+function start() returns int { return @length(rows) + limit }
+function load() returns int[] { return [1, 2, 3] }
+```
+
+Declaring `rows` above `first` fixes it.
 
 ### Another name for a function
 

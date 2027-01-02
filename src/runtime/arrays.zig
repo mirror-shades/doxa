@@ -70,7 +70,7 @@ pub fn arrayNewIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *
 pub inline fn arrayUnfilledIn(scope: *Scope, elem_size: u64, elem_tag: u64, init_len: u64) *ArrayHeader {
     const cap = if (init_len == 0) 0 else @max(init_len, scope_arena.min_capacity);
     const hdr_ptr = scope_arena.create(scope, ArrayHeader);
-    const data_bytes: usize = @intCast(elem_size * cap);
+    const data_bytes = std.math.cast(usize, elem_size * cap) orelse fault.outOfMemory();
     var data_ptr: ?*anyopaque = null;
     if (data_bytes != 0) {
         data_ptr = @ptrCast(scope_arena.allocBuffer(scope, data_bytes, @returnAddress()));
@@ -100,7 +100,10 @@ pub export fn doxa_array_new(scope: *Scope, elem_size: u64, elem_tag: u64, init_
 }
 
 pub export fn doxa_array_range(scope: *Scope, start: i64, end: i64) callconv(.c) *ArrayHeader {
-    const count: u64 = if (end >= start) @intCast(end - start + 1) else 0;
+    // The program chooses both ends, so neither the count nor its bytes may
+    // wrap: an array shorter than its length says would be read past its end.
+    const count: u64 = if (end >= start) @as(u64, @bitCast(end -% start)) +| 1 else 0;
+    if (count > std.math.maxInt(i64) / 8) fault.outOfMemory();
     const hdr = arrayNewIn(scope, 8, 0, count);
     if (count == 0) return hdr;
 
@@ -291,6 +294,24 @@ test "an array grown past the large size keeps its elements, and a skipped one r
     }
     const fresh = arrayNewIn(scope, 8, 0, n);
     try std.testing.expectEqual(@as(i64, 0), doxa_array_get_i64(fresh, n - 1));
+}
+
+/// Whether every float in an array of floats, or of arrays of them, is finite.
+/// A Zig function that failed returns no array.
+pub export fn doxa_floats_finite(maybe: ?*const ArrayHeader) callconv(.c) bool {
+    const hdr = maybe orelse return true;
+    const data = hdr.data orelse return true;
+    const count: usize = @intCast(hdr.len);
+    if (hdr.elem_tag == abi.ARRAY_TAG) {
+        for (@as([*]const ?*const ArrayHeader, @ptrCast(@alignCast(data)))[0..count]) |row| {
+            if (!doxa_floats_finite(row)) return false;
+        }
+        return true;
+    }
+    for (@as([*]const f64, @ptrCast(@alignCast(data)))[0..count]) |value| {
+        if (!std.math.isFinite(value)) return false;
+    }
+    return true;
 }
 
 pub export fn doxa_array_len(hdr: *ArrayHeader) callconv(.c) u64 {

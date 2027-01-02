@@ -1,0 +1,4 @@
+# Two files whose globals need each other: neither can be set up first.
+import left from "./cycle_a.doxa"
+
+@print("{left}\n")

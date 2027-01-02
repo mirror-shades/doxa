@@ -20,6 +20,7 @@ const structs = @import("lower/structs.zig");
 const calls = @import("lower/calls.zig");
 const intrinsics = @import("lower/intrinsics.zig");
 const reflection = @import("lower/reflection.zig");
+const patterns = @import("lower/patterns.zig");
 
 pub const textIn = strings.textIn;
 pub const isStringSum = strings.isStringSum;
@@ -32,6 +33,7 @@ pub const displayName = reflection.displayName;
 
 /// Lower `e`; null when control leaves it.
 pub fn expr(l: *Lowering, e: *ast.Expr) Error!?ValueId {
+    if (l.pinned.get(e.base.id)) |value| return value;
     const saved = try l.enter(e.base.location());
     defer l.leave(saved);
 
@@ -158,7 +160,10 @@ pub fn readName(l: *Lowering, e: *ast.Expr) Error!?ValueId {
         return try l.constant(.{ .function = id }, try l.g.lowerType(target.read));
     };
     const v = try l.readStorage(target, e.data.Variable.lexeme);
-    return try l.convert(v, try l.g.lowerType(target.slot), try l.g.lowerType(target.read));
+    const slot = try l.g.lowerType(target.slot);
+    const read = try l.g.lowerType(target.read);
+    if (!try l.mayChangeUnseen(target)) return try l.convert(v, slot, read);
+    return try patterns.readNarrowed(l, v, slot, read, target.read);
 }
 
 fn enumConstant(l: *Lowering, e: *ast.Expr, member: ast.Token) Error!?ValueId {

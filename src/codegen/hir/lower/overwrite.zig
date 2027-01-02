@@ -46,9 +46,10 @@ pub fn partsOf(l: *Lowering, source: *ast.Expr, ty: HIRType, into: ValueId) Erro
     const plan = try structs.literalPlan(l, e);
     const declared = l.g.semantic.struct_table.fields(plan.id).?;
     const parts = try l.g.alloc.alloc(Part, declared.len);
-    for (declared, plan.written_indices, parts) |field, written_index, *part| {
-        const written = e.data.StructLiteral.fields[written_index].value;
-        part.* = if (field.hir_type == .Struct)
+    for (e.data.StructLiteral.fields, plan.declared_indices) |set, index| {
+        const field = declared[index];
+        const written = set.value;
+        parts[index] = if (field.hir_type == .Struct)
             .{ .fields = try partsOf(l, written, field.hir_type, into) orelse return null }
         else if (try conversions.checkedForm(l, written, field.hir_type, field.type_info)) |fixed|
             .{ .value = try conversions.writtenAs(l, written, field.hir_type, fixed, into) orelse return null }
@@ -94,15 +95,4 @@ pub fn write(l: *Lowering, object: ValueId, ty: HIRType, parts: []const Part) Er
             try write(l, inner, field.hir_type, nested);
         },
     };
-}
-
-/// A new struct `ty` of `parts` in `into`.
-pub fn make(l: *Lowering, into: ValueId, ty: HIRType, parts: []const Part) Error!ValueId {
-    const fields = l.g.semantic.struct_table.fields(ty.Struct).?;
-    const values = try l.g.alloc.alloc(ValueId, parts.len);
-    for (fields, parts, values) |field, part, *v| v.* = switch (part) {
-        .value => |value| try l.rehome(into, value, field.hir_type),
-        .fields => |nested| try make(l, into, field.hir_type, nested),
-    };
-    return l.define(.{ .struct_new = .{ .arena = into, .fields = values } }, ty);
 }

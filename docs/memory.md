@@ -22,7 +22,11 @@ Nothing can outlive its allocating scope. This means:
 - Any value returned from a scope must be deep-copied into the parent scope's arena.
   The compiler satisfies this either by cloning after the fact or, for a value
   built directly in the `return`, by constructing it in the parent arena.
-- There are no dangling pointers, no use-after-free, no memory leaks.
+- There are no dangling pointers and no use-after-free.
+- Memory is freed when its scope ends, not when its value is replaced. A scope
+  that ends leaks nothing; storage that lives as long as the program, such as a
+  global, keeps what it held before
+  ([Retention](#seeing-where-memory-goes)).
 - Deep copies are the cost of this guarantee; aliases are the escape hatch.
 
 ### Plain Stores Copy; Only `^` Shares
@@ -81,7 +85,7 @@ Aliases can be chained — `levelOne(^x)` calls `levelTwo(^x)` — passing the a
 - Only full variables can be aliased (no temporaries, fields, or array elements)
 - Explicit opt-in at call site with `^`
 - No variable is lent to two parameters of one call. One passed both by value and as `^` is copied for the by-value parameter first, if the callee changes it
-- Exclusive borrow during call (the aliased variable cannot be read or written elsewhere)
+- Exclusive during the call: nothing else may write the aliased variable, by a second loan or, for a global, by its own name (E3006). Reading it is allowed
 
 ## Native Runtime Model
 
@@ -149,6 +153,7 @@ Because a value can only be reached while its allocating scope is on the stack, 
   local concatenation still requires a copy.
 - **Placed on element and field store.** A heap value stored into an array or a struct is placed in the arena that container lives in (the `ArrayHeader.scope` field, or a struct's header), copied there or re-homed, which is what makes `^`-aliased containers safe — a value built in a callee is copied into the caller's container before the callee tears down. The store itself then keeps it as given. A literal stored this way is built in the container's arena to begin with. A fixed array has no header: where it lives is known at compile time (its owner's storage, or what holds it), and that arena is used. An unsized `const` array literal uses an arena-allocated array header, including for scalar elements. Converting a fixed array to `T[]` creates a fresh array header and copies the elements. Whole-array assignment copies into the target's own storage.
 - **Structs are written over.** Storing a struct into an element, a field or a variable (`arr[i] is v`, `o.f is v`, `x is v`, also through a `^` parameter) writes its fields into the struct already there, and into the structs nested in it, so the store allocates no struct however long that storage lives. A union field keeps its cell the same way. No copy shows the write: a by-value argument is copied first when a later argument could write what it was read from, and a returned or block value is copied before a `defer` runs. `this` does show it: a method reaches its receiver in place.
+- **`@pop` and `@remove` move.** The element taken out is handed over with no copy, since the array no longer holds it. The one exception is where a method may be running on that element, or on something inside it: `this` still reaches it, so the value taken out is a copy. That is decided at compile time, through any number of calls.
 - **What a field held is not reused.** Storing a newly built string, an array, or a struct inside a union leaves the old one's memory in the arena until the arena is reclaimed. In storage that lives as long as the program, such as a global, each such store adds to it.
 
 Structs and arrays are cloned recursively: string fields and array fields are re-cloned into the destination arena, so a deep copy is genuinely independent of the source.
@@ -263,6 +268,10 @@ A run checks only what it executes, and it can miss a use in these ways:
 Combine it with the other members (`--instrument=memcheck,memtrace`). It is a
 diagnostic build too: never time it.
 
+It also checks that Zig functions leave the strings and arrays they are passed
+as they were ([Trust](zig.md#trust)). One that changed them is reported the same
+way, with status 1.
+
 ## Performance Characteristics
 
 ### Advantages
@@ -270,7 +279,7 @@ diagnostic build too: never time it.
 - **Bulk deallocation:** Scopes clean up in O(1) by rewinding their arena; the node and up to 64 KiB of its buffers are kept for the next scope
 - **Cache-friendly:** Related data allocated contiguously within the arena
 - **No GC pauses:** Deterministic cleanup timing, scope-exit bounded
-- **Memory safe:** No dangling pointers, no use-after-free, no leaks by construction
+- **Memory safe:** No dangling pointers, no use-after-free
 
 ### Trade-offs
 - **Memory usage:** Arenas hold all memory until scope exit (no incremental free, except the old buffer of a large array that grows)
@@ -295,7 +304,7 @@ Scope cleanup prevents cycles by design. A value's arena outlives all references
 Objects can't outlive their scope. There are no pointers in user code; aliases are scoped to the call.
 
 ### Memory Leaks
-Scopes guarantee cleanup. A function's arena is freed when it returns, and a loop's at the end of every iteration.
+Scopes guarantee cleanup. A function's arena is freed when it returns, and a loop's at the end of every iteration. What grows is storage that outlives them: each array, built string or union's struct stored into a global leaves the one it replaced in memory until the program ends. `--emit-memory` and `--instrument=memtrace` show where.
 
 ### Large Allocations
 Controlled through scope-based cleanup timing: a loop body's allocations are reclaimed every iteration, a block's at its `}`, and a helper function's when it returns.

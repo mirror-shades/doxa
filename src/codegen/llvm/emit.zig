@@ -76,6 +76,8 @@ pub const Emitter = struct {
         /// which `__doxa_enter` records so a backtrace stops at the entry.
         /// WebAssembly keeps none, and has no frames for a backtrace to walk.
         return_addresses: bool,
+        /// A word's first byte is its most significant one.
+        big_endian: bool,
     };
 
     const BoxKey = struct { group: bool, id: u32 };
@@ -111,7 +113,14 @@ pub const Emitter = struct {
         if (self.debug != null) try w.writeAll(debug_prelude);
         if (self.instrument.any()) try w.writeAll(instrument_prelude);
         if (self.instrument.memtrace) try w.writeAll("@doxa_memtrace_site = external global i32\n");
-        if (self.instrument.memcheck) try w.writeAll("declare void @doxa_memcheck(ptr, ptr)\n@doxa_memcheck_site = external global ptr\n");
+        if (self.instrument.memcheck) try w.writeAll(
+            \\declare void @doxa_memcheck(ptr, ptr)
+            \\@doxa_memcheck_site = external global ptr
+            \\declare i64 @doxa_hash_string(ptr, i64)
+            \\declare i64 @doxa_hash_array(ptr)
+            \\declare void @doxa_check_unwritten(i64, i64, ptr)
+            \\
+        );
         try self.declareZigFunctions(w);
 
         for (self.module.functions, 0..) |*f, i| {
@@ -552,6 +561,7 @@ const prelude =
     \\declare void @doxa_str_insert(ptr, ptr, i64, i64, ptr, i64, ptr, ptr)
     \\declare void @doxa_str_remove(ptr, ptr, i64, i64, ptr, ptr)
     \\declare i64 @doxa_find_str(ptr, i64, ptr, i64)
+    \\declare i64 @llvm.cttz.i64(i64, i1 immarg)
     \\declare i64 @doxa_int_from_string(ptr, i64, ptr)
     \\declare double @doxa_float_from_string(ptr, i64, ptr)
     \\declare i64 @doxa_byte_from_string(ptr, i64, ptr)
@@ -594,6 +604,8 @@ const prelude =
     \\declare void @doxa_box_registry_init(ptr, ptr)
     \\declare double @llvm.pow.f64(double, double)
     \\declare double @llvm.floor.f64(double)
+    \\declare double @llvm.fabs.f64(double)
+    \\declare i1 @doxa_floats_finite(ptr)
     \\declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
     \\declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
     \\

@@ -51,6 +51,7 @@ const PendingTerm = union(enum) {
     panic: ValueId,
     exit: ValueId,
     assert_fail: struct { message: ?ValueId },
+    stale_narrowing: ValueId,
 };
 
 const PendingCase = struct { value: i64, edge: u32 };
@@ -421,6 +422,10 @@ pub const FunctionBuilder = struct {
         self.terminate(try self.open(), .{ .assert_fail = .{ .message = message } });
     }
 
+    pub fn staleNarrowing(self: *FunctionBuilder, message: ValueId) Error!void {
+        self.terminate(try self.open(), .{ .stale_narrowing = message });
+    }
+
     fn addEdge(self: *FunctionBuilder, target: Target) Error!u32 {
         const to = self.blockState(target.block);
         if (to.sealed) return error.SealedTarget;
@@ -620,6 +625,7 @@ pub const FunctionBuilder = struct {
             .panic => |v| .{ .panic = try map.value(v) },
             .exit => |v| .{ .exit = try map.value(v) },
             .assert_fail => |a| .{ .assert_fail = .{ .message = if (a.message) |m| try map.value(m) else null } },
+            .stale_narrowing => |v| .{ .stale_narrowing = try map.value(v) },
         };
     }
 
@@ -674,7 +680,7 @@ pub const FunctionBuilder = struct {
                     else => null,
                 },
                 .@"switch" => |s| if (it.index < s.cases.len) s.cases[it.index].edge else if (it.index == s.cases.len) s.default else null,
-                .@"return", .@"unreachable", .panic, .exit, .assert_fail => null,
+                .@"return", .@"unreachable", .panic, .exit, .assert_fail, .stale_narrowing => null,
             };
         }
     };

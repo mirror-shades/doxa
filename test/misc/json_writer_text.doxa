@@ -1,0 +1,47 @@
+# The writer copies text between escapes in runs, and checks that text is UTF-8
+# after it has appended some of it: a refusal must leave none of it behind.
+
+import json from @std()
+
+function report(label :: string) {
+    const out is json.finish()
+    out as string then {
+        @print("{label}: {out}\n")
+    } else {
+        @print("{label}: refused\n")
+    }
+}
+
+function write(label :: string, text :: string) {
+    json.beginArray()
+    json.writeText(text)
+    json.end()
+    report(label)
+}
+
+write("empty", "")
+write("no escape", "plain")
+write("only escapes", "\"\\\n\"")
+write("escape first", "\nab")
+write("escape last", "ab\n")
+write("escapes between runs", "ab\"cd\\\\ef\tg")
+write("control bytes", "a\u{1}b\u{1F}c\u{8}\u{C}\r")
+write("two, three and four bytes", "é\n€\"😀")
+
+# Valid bytes, an escape, then a lead byte with nothing after it.
+var cut :: byte[] is [97, 98, 10, 99, 195]
+write("cut short after an escape", @pack(cut))
+write("next document", "after")
+
+var stray :: byte[] is [97, 128, 34, 98]
+json.beginObject()
+json.writeKey(@pack(stray))
+json.writeInt(1)
+json.end()
+report("stray byte in a key")
+
+json.beginObject()
+json.writeKey("ké\n")
+json.writeInt(1)
+json.end()
+report("next document")

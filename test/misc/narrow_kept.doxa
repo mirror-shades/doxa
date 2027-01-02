@@ -1,0 +1,71 @@
+# What a narrowing allows while its subject may be written: a callee that keeps
+# the member, one that changes it when nothing reads the narrowing after, and
+# one whose change is narrowed again.
+struct Holder {
+    public value :: int | string,
+
+    public method bump() {
+        this.value is 8
+    }
+}
+
+var held :: int | string is 1
+
+function flip(^x :: int | string) {
+    x is "flipped"
+}
+
+function add(^x :: int | string) {
+    x is 6
+}
+
+function addHeld() {
+    held is 10
+}
+
+entry function main() {
+    var u :: int | string is 5
+    match u {
+        int then {
+            add(^u)
+            @print("kept {u + 1}\n")
+            u += 1
+            @print("stored {u}\n")
+            const before is u
+            flip(^u)
+            @print("before {before}\n")
+        },
+        string then @print("string\n"),
+    }
+    match u {
+        int then @print("int {u}\n"),
+        string then @print("again {u}\n"),
+    }
+
+    held as int then {
+        for i while i < 2 do i += 1 {
+            addHeld()
+            held += 1
+        }
+        @print("global {held}\n")
+    } else {
+        @print("string\n")
+    }
+
+    var h is $Holder { value is 7 }
+    h.value as int then {
+        h.bump()
+        h.value += 1
+        @print("field {h.value}\n")
+    } else {
+        @print("string\n")
+    }
+
+    # The name an `as` declares holds the value it was given.
+    var v :: int | string is 5
+    const n is v as int then {
+        flip(^v)
+        @print("named {n}\n")
+    } else 0
+    @print("after {n}\n")
+}

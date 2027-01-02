@@ -1,0 +1,19 @@
+# A group's member, through a loan.
+struct Counted { public n :: int, }
+struct Named { public n :: string, }
+group Either { Counted, Named }
+
+function flip(^e :: Either) {
+    e is $Named { n is "hello {1}" }
+}
+
+entry function main() {
+    var e :: Either is $Counted { n is 5 }
+    match e {
+        Counted then {
+            flip(^e)
+            @print("{e.n}\n")
+        },
+        Named then @print("named\n"),
+    }
+}

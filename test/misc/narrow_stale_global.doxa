@@ -1,0 +1,21 @@
+# A global a callee writes. The struct it held is read as one of another shape:
+# without a check, `xs` is the address the other struct's `z` spells.
+struct Numbers { public x :: int, public y :: int, public z :: int, }
+struct Listed { public name :: string, public xs :: int[], }
+
+var held :: Numbers | Listed is $Listed { name is "a", xs is [1, 2] }
+
+function replace() {
+    held is $Numbers { x is 1, y is 2, z is 57005 }
+}
+
+entry function main() {
+    match held {
+        Listed then {
+            replace()
+            held.xs[0] is 7
+            @print("unreached\n")
+        },
+        Numbers then @print("numbers\n"),
+    }
+}

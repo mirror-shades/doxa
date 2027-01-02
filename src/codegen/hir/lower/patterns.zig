@@ -12,6 +12,8 @@ const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const builder_mod = @import("../register/builder.zig");
 const BlockId = ir.BlockId;
+const ErrorList = @import("../../../utils/errors.zig").ErrorList;
+const formatting = @import("../../../analysis/semantic/types/formatting.zig");
 
 // ── `as` ──
 
@@ -89,6 +91,36 @@ fn typeTest(l: *Lowering, subject: ValueId, subject_type: HIRType, target: HIRTy
     if (indices.len == 0) return .never;
     if (indices.len == (try l.g.boxMembers(subject_type)).len) return .always;
     return .{ .cond = try l.b.define(.{ .member_test = .{ .operand = subject, .members = indices } }, .cond) };
+}
+
+/// `value`, just read from a place of type `from`, as the `to` a narrowing in
+/// force proved the place holds. The proof is as old as the branch, and a call
+/// or a store since may have put another member there: through a `^` loan, a
+/// global, or the struct that holds the place. So the member is tested again,
+/// and a read of another one faults. `info` is `to` as analysis spells it.
+///
+/// Every such read is tested; the optimizer drops a test that nothing written
+/// since the narrowing could change.
+pub fn readNarrowed(l: *Lowering, value: ValueId, from: HIRType, to: HIRType, info: *const ast.TypeInfo) Error!ValueId {
+    if (from.isBoxed() and !from.eql(to)) switch (try typeTest(l, value, from, to)) {
+        .always => {},
+        .never => {
+            l.g.reporter.reportInternal("a narrowing reads a place as {s}, which it never holds", .{try formatting.typeSpelling(l.g.semantic, info)}, @src());
+            return ErrorList.TypeMismatch;
+        },
+        .cond => |holds| {
+            const ok = try l.b.createBlock();
+            const stale = try l.b.createBlock();
+            try l.b.branch(holds, .{ .block = ok }, .{ .block = stale });
+            try l.b.seal(ok);
+            try l.b.seal(stale);
+            l.b.switchTo(stale);
+            const text = try std.fmt.allocPrint(l.g.alloc, "it no longer holds {s}", .{try formatting.typeSpelling(l.g.semantic, info)});
+            try l.b.staleNarrowing(try l.constant(.{ .string = text }, .String));
+            l.b.switchTo(ok);
+        },
+    };
+    return l.convert(value, from, to);
 }
 
 // ── `match` ──

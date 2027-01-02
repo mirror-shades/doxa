@@ -958,7 +958,7 @@ const Verifier = struct {
                 }
             },
             .@"unreachable" => {},
-            .panic => |v| try self.expectDoxa(v, .String),
+            .panic, .stale_narrowing => |v| try self.expectDoxa(v, .String),
             .exit => |v| try self.expectDoxa(v, .Int),
             .assert_fail => |a| if (a.message) |m| try self.expectDoxa(m, .String),
         }

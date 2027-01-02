@@ -34,6 +34,7 @@ pub fn write(build: *const Build, module: *const hir.Module) !void {
     var emitter = try llvm_emit.Emitter.init(emit_alloc, module, debug_options, build.config.instrument, .{
         .frame_pointers = build.target.needsFramePointers(),
         .return_addresses = !build.target.isWasm(),
+        .big_endian = build.target.isBigEndian(),
     });
     var ll = std.Io.Writer.Allocating.init(emit_alloc);
     emitter.emit(&ll.writer) catch |err| {

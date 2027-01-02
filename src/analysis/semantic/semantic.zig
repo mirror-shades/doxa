@@ -42,6 +42,8 @@ const ModuleLoader = @import("../../module/loader.zig").ModuleLoader;
 const resolution = @import("resolution.zig");
 const borrows = @import("borrows.zig");
 const effects = @import("effects.zig");
+const changes = @import("changes.zig");
+const startup = @import("startup.zig");
 const elements = @import("elements.zig");
 const Resolution = resolution.Resolution;
 
@@ -129,8 +131,9 @@ pub const MemberLoan = struct {
 
 pub const StructLiteralPlan = struct {
     id: @import("../../codegen/hir/types.zig").StructId,
-    /// Index into the written fields for each field in declaration order.
-    written_indices: []const usize,
+    /// Which declared field each written one sets, in the order the literal
+    /// writes them: the order they are evaluated in.
+    declared_indices: []const usize,
 };
 
 /// Storage identities outlive their scopes. Retain constant values for
@@ -193,6 +196,12 @@ pub const SemanticAnalyzer = struct {
     /// What each body does to the storage it is handed: the parameters it
     /// writes through and the locals it lends (`effects.zig`).
     effects: effects.Effects = .{},
+    /// The places each body changes, and the loans a call may break
+    /// (`changes.zig`).
+    changes: changes.Changes,
+    /// What each top-level statement and body uses, and the order the former run
+    /// in (`startup.zig`).
+    startup: startup.Startup,
     /// The plain `each` loops that need not copy their elements
     /// (`elements.zig`).
     elements: elements.Elements = .{},
@@ -290,6 +299,8 @@ pub const SemanticAnalyzer = struct {
             .member_mutators = std.AutoHashMap(ParamRef, void).init(allocator),
             .union_alias_params = std.AutoHashMap(u32, ParamRef).init(allocator),
             .checked_signatures = std.AutoHashMap(*const ast.FunctionType, void).init(allocator),
+            .changes = .init(allocator),
+            .startup = .init(allocator),
             .custom_types = graph_mod.TypeRefHashMap(CustomTypeInfo).init(allocator),
             .struct_methods = graph_mod.TypeRefHashMap(std.StringHashMap(StructMethodInfo)).init(allocator),
             .loader = loader,
@@ -326,6 +337,8 @@ pub const SemanticAnalyzer = struct {
         self.union_alias_params.deinit();
         self.checked_signatures.deinit();
         self.effects.deinit(self.allocator);
+        self.changes.deinit();
+        self.startup.deinit();
         self.elements.deinit(self.allocator);
         self.bare_variants.deinit(self.allocator);
         self.incomplete.deinit(self.allocator);
@@ -409,9 +422,18 @@ pub const SemanticAnalyzer = struct {
 
     // ── The per-record driver ───────────────────────────────────────────────
 
-    /// Record a place that names a global, once per place.
+    /// Record a place that declares a global, once per place.
+    pub fn recordGlobalDeclaration(self: *SemanticAnalyzer, site: resolution.GlobalSite) ErrorList!void {
+        try self.global_sites.put(self.allocator, site.address(), site);
+    }
+
+    /// Record a place that uses a global, once per place.
     pub fn recordGlobalSite(self: *SemanticAnalyzer, site: resolution.GlobalSite) ErrorList!void {
         try self.global_sites.put(self.allocator, site.address(), site);
+        try self.startup.use(site.symbol, switch (site.place) {
+            .name => |name| ast.SourceSpan.fromToken(name.*).location,
+            .member => |expr| expr.base.location(),
+        });
     }
 
     /// The analyzer state that belongs to one record's analysis. Another

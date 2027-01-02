@@ -13,6 +13,8 @@ const ValueId = ir.ValueId;
 const lower_expr = @import("../lower_expr.zig");
 const conversions = @import("conversions.zig");
 const overwrite = @import("overwrite.zig");
+const patterns = @import("patterns.zig");
+const places = @import("places.zig");
 
 /// `info`: the field's type as written.
 pub const FieldSlot = struct { struct_id: ir.StructId, index: u32, ty: HIRType, info: *const ast.TypeInfo };
@@ -70,31 +72,33 @@ pub fn fieldAccess(l: *Lowering, e: *ast.Expr, fa: ast.FieldAccess) Error!?Value
     const field = try fieldSlot(l, fa.object, fa.field);
     const object = try objectOf(l, fa.object, field.struct_id) orelse return null;
     const v = try l.define(.{ .field_get = .{ .object = object, .index = field.index } }, field.ty);
-    return try l.convert(v, field.ty, try l.g.typeOf(e));
+    return try patterns.readNarrowed(l, v, field.ty, try l.g.typeOf(e), try l.g.typeInfoOf(e));
 }
 
 /// `o.f is v`: an in-place field store, which the runtime re-homes into the
 /// struct's arena. A nested object (`a.b.c is v`) is reached through the
-/// field that holds it, which is the struct itself, not a copy.
+/// field that holds it, which is the struct itself, not a copy. The struct is
+/// the one the path names once `v` is evaluated (`places.zig`).
 pub fn fieldAssignment(l: *Lowering, object: *ast.Expr, field_token: ast.Token, value: *ast.Expr) Error!?ValueId {
     const field = try fieldSlot(l, object, field_token);
-    const o = try objectOf(l, object, field.struct_id) orelse return null;
+    const place = try places.find(l, object, field.struct_id, &.{value}) orelse return null;
     if (field.ty == .Struct) {
-        const parts = try overwrite.partsOf(l, value, field.ty, try l.arenaOf(o)) orelse return null;
-        const held = try l.define(.{ .field_get = .{ .object = o, .index = field.index } }, field.ty);
+        const parts = try overwrite.partsOf(l, value, field.ty, try l.arenaOf(place.before)) orelse return null;
+        const held = try l.define(.{ .field_get = .{ .object = try place.now(l), .index = field.index } }, field.ty);
         try overwrite.write(l, held, field.ty, parts);
         return try l.nothing();
     }
     const v = if (try conversions.checkedForm(l, value, field.ty, field.info)) |fixed|
-        try conversions.writtenAs(l, value, field.ty, fixed, try l.arenaOf(o)) orelse return null
+        try conversions.writtenAs(l, value, field.ty, fixed, try l.arenaOf(place.before)) orelse return null
     else
-        try l.stored(o, value, field.ty) orelse return null;
-    try l.effect(.{ .field_set = .{ .object = o, .index = field.index, .value = v } });
+        try l.stored(place.before, value, field.ty) orelse return null;
+    const o = try place.now(l);
+    try l.effect(.{ .field_set = .{ .object = o, .index = field.index, .value = try place.moved(l, o, v, field.ty) } });
     return try l.nothing();
 }
 
-/// The struct the literal `e` makes, and which written field each declared
-/// one is.
+/// The struct the literal `e` makes, and which declared field each written
+/// one sets.
 pub fn literalPlan(l: *Lowering, e: *ast.Expr) Error!@TypeOf(l.g.semantic.struct_literals.get(0).?) {
     return l.g.semantic.struct_literals.get(e.base.id) orelse {
         l.g.reporter.reportInternal("missing analyzed struct literal field mapping", .{}, @src());
@@ -110,17 +114,16 @@ pub fn structLiteral(l: *Lowering, e: *ast.Expr) Error!?ValueId {
 pub fn structLiteralIn(l: *Lowering, e: *ast.Expr, arena: ValueId) Error!?ValueId {
     const saved = try l.enter(e.base.location());
     defer l.leave(saved);
-    const literal_data = e.data.StructLiteral;
     const plan = try literalPlan(l, e);
     const struct_id = plan.id;
     const declared = l.g.semantic.struct_table.fields(struct_id).?;
 
-    // Fields are laid out in declared order, whatever order the literal
-    // writes them in, and evaluated in that order.
+    // Fields are evaluated in the order the literal writes them, and laid out
+    // in the order the struct declares them.
     const values = try l.g.alloc.alloc(ValueId, declared.len);
-    for (declared, plan.written_indices, values) |field, written_index, *out| {
-        const written = literal_data.fields[written_index];
-        out.* = if (try conversions.checkedForm(l, written.value, field.hir_type, field.type_info)) |fixed|
+    for (e.data.StructLiteral.fields, plan.declared_indices) |written, index| {
+        const field = declared[index];
+        values[index] = if (try conversions.checkedForm(l, written.value, field.hir_type, field.type_info)) |fixed|
             try conversions.writtenAs(l, written.value, field.hir_type, fixed, arena) orelse return null
         else
             try l.placedAs(written.value, field.hir_type, arena) orelse return null;

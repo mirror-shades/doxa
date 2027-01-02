@@ -98,6 +98,19 @@ pub const FaultKind = enum(u32) {
     /// A fixed array lent to a dynamic `^` parameter came back with another
     /// length: its storage cannot follow, so nothing is written back.
     loan_length_changed,
+    /// A place an `as` or a `match` arm narrowed was given another member
+    /// while the narrowing was in force, then read as the first.
+    stale_narrowing,
+    /// `--instrument=memcheck`: a Zig function wrote a string or an array it
+    /// was passed, which it only borrows. A bug in the program's Zig code.
+    zig_wrote_argument,
+    /// A float result too large for a `float`, which is always finite.
+    float_overflow,
+    /// A float power no real number is: a negative number to a fraction.
+    no_real_power,
+    /// A Zig function returned an infinity or NaN. A bug in the program's Zig
+    /// code.
+    zig_not_finite,
 
     pub fn headline(self: FaultKind) []const u8 {
         return switch (self) {
@@ -119,6 +132,11 @@ pub const FaultKind = enum(u32) {
             .string_rewritten => "String bytes written twice",
             .array_length_mismatch => "Array length mismatch",
             .loan_length_changed => "Lent fixed array changed length",
+            .stale_narrowing => "Narrowed value changed",
+            .zig_wrote_argument => "Zig function changed an argument it borrows",
+            .float_overflow => "Float overflow",
+            .no_real_power => "Power has no real value",
+            .zig_not_finite => "Zig function returned a float that is not finite",
         };
     }
 
@@ -321,7 +339,7 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
     writeStderr(kind.headline());
     if (site) |at| writeStderr(std.fmt.bufPrint(&buffer, " at {s}:{d}:{d}", .{ std.mem.span(at.file), at.line, at.column }) catch unreachable);
     switch (kind) {
-        .panic, .assert_fail => if (text.len != 0) {
+        .panic, .assert_fail, .stale_narrowing => if (text.len != 0) {
             writeStderr(": ");
             writeStderr(text);
         },
@@ -332,7 +350,7 @@ pub fn report(kind: FaultKind, site: ?*const DoxaFaultSite, text: []const u8, au
         },
         .index_out_of_bounds => writeStderr(std.fmt.bufPrint(&buffer, ": index {d}, length {d}", .{ aux0, aux1 }) catch unreachable),
         .array_length_mismatch, .loan_length_changed => writeStderr(std.fmt.bufPrint(&buffer, ": expected {d}, got {d}", .{ aux0, aux1 }) catch unreachable),
-        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .zig_use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten => {},
+        .unreachable_code, .div_by_zero, .overflow, .pop_empty, .pop_empty_string, .use_after_reclaim, .zig_use_after_reclaim, .out_of_memory, .stack_overflow, .string_rewritten, .zig_wrote_argument, .float_overflow, .no_real_power, .zig_not_finite => {},
     }
     writeStderr("\n");
     memcheck.explain(kind, site);
@@ -347,8 +365,8 @@ pub fn outOfMemory() noreturn {
 }
 
 /// The out-of-memory fault, for any Zig in the program whose allocation
-/// failed with no error result to return it through: a `std.tui` draw call
-/// (`docs/zig.md`, "Runtime services"). It ends the program as an arena
+/// failed with no error result to return it through (`docs/zig.md`, "Runtime
+/// services"). It ends the program as an arena
 /// allocation that fails does.
 pub export fn doxa_out_of_memory() callconv(.c) noreturn {
     report(.out_of_memory, null, "", 0, 0, .{ .unwind_from = @returnAddress() });

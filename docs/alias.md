@@ -26,6 +26,9 @@ modify(^x)       # x is now 1
 - **A variable is lent once per call.** Passing it to two alias parameters of
   one call is an error (E3006), and so is passing what holds a method's receiver
   to the method: `game.absorb(^game)`.
+- **A loan is the only way to change what it lends.** While a call holds `^g`, a
+  global, the callee may read `g` by its own name but not change it or lend it
+  again, itself or through a function it calls (E3006).
 - **A by-value argument never shows the callee's changes.** A variable passed
   both ways in one call is copied for the by-value parameter first, if the callee
   changes it. An argument that is another variable needs no copy:
@@ -164,9 +167,9 @@ each p in ^game.players {
   as writing all of what it is called on; one that only reads is fine. Changes go
   through `n`, which may itself be written, lent (`f(^n)`), or borrowed by an
   inner loop (`each c in ^n.cells`).
-- `n` is the element, read afresh on every use: a change to the collection
-  the check cannot see, such as a callee that empties a borrowed global,
-  meets a bounds check, never a stale element.
+- A function the body calls may not change the path either, when it is a
+  global's (E3006). It may read it, and change the global's other fields.
+- `n` is the element, read afresh on every use, never a stale one.
 - Storing or returning `n` copies it.
 
 ## Why

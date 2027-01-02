@@ -15,8 +15,7 @@ public entry function main() {
     @print("float_rounds={@float(9007199254740993)}\n")
 
     @print("float_parse={@float("3.25")} {@float("-0.5")} {@float("1e3")} {@float("42")}\n")
-    @print("float_parse_inf={@float("inf")} {@float("-inf")}\n")
-    @print("float_parse_nan_unequal={@float("nan") != @float("nan")}\n")
+    @print("float_parse_small={@float("1e-400")} {@float("5e-324") > 0.0}\n")
 
     @print("string={@string(0.5)} {@string(2.0)} {@string(-1.25)} {@string(1.0e10)}\n")
     @print("round_trip={@float(@string(0.1)) == 0.1} {@float(@string(1.0 / 3.0)) == 1.0 / 3.0}\n")

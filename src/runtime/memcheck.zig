@@ -328,7 +328,7 @@ const Use = struct {
     how: How,
 };
 
-/// The use that ended the program.
+/// The use of reclaimed memory that ended the program.
 var failed: ?Use = null;
 var failed_at: ?*const Site = null;
 var failed_kind: ?fault.FaultKind = null;
@@ -337,7 +337,7 @@ var failed_kind: ?fault.FaultKind = null;
 pub fn explain(kind: fault.FaultKind, at: ?*const Site) void {
     if (!enabled) return;
     switch (kind) {
-        .use_after_reclaim, .zig_use_after_reclaim, .string_rewritten => {},
+        .use_after_reclaim, .zig_use_after_reclaim, .string_rewritten, .zig_wrote_argument => {},
         else => return,
     }
     failed_kind = kind;
@@ -357,8 +357,11 @@ pub fn explain(kind: fault.FaultKind, at: ?*const Site) void {
 
 /// What to do about a fault of `kind` in `file`.
 pub fn advice(kind: fault.FaultKind, file: []const u8) []const u8 {
-    if (kind == .zig_use_after_reclaim and !std.mem.startsWith(u8, file, "std//"))
-        return "A Zig function may use what it is given only until it returns. Copy what it keeps.";
+    if (!std.mem.startsWith(u8, file, "std//")) switch (kind) {
+        .zig_use_after_reclaim => return "A Zig function may use what it is given only until it returns. Copy what it keeps.",
+        .zig_wrote_argument => return "A Zig function may only read the strings and arrays it is given. Copy what it changes.",
+        else => {},
+    };
     return "This is a bug in Doxa, not in the program. Please report it.";
 }
 
@@ -371,8 +374,8 @@ fn line(before: []const u8, at: *const Site, after: []const u8) void {
 }
 
 /// The `.profdata` lines a report reads the result from
-/// (`src/instrument/report.zig`): what was checked, then the use that ended the
-/// program, if one did.
+/// (`src/instrument/report.zig`): what was checked, then the fault that ended
+/// the program, if one of memcheck's did.
 pub fn writeResult(w: *std.Io.Writer) std.Io.Writer.Error!void {
     if (!enabled) return;
     try w.print("memcheck\t{d}\t{d}\t{d}\n", .{ reads, reclaims, quarantine.forgotten });

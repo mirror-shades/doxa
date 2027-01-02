@@ -27,7 +27,7 @@ test "doxa docs: each kind of name shows what it names" {
         .{ .args = &.{"readRequest"}, .shows = &.{"# std.http.readRequest\n"} },
         .{ .args = &.{"Request.new"}, .shows = &.{"# std.http.Request.new\n"} },
         // More than one is.
-        .{ .args = &.{"poll"}, .shows = &.{ "\n  http.poll ", "\n  tui.poll " } },
+        .{ .args = &.{"delete"}, .shows = &.{ "\n  file.delete ", "\n  http.delete " } },
         // The fields a program may use, and no others.
         .{ .args = &.{"http.Route"}, .shows = &.{ "    public id :: int,\n        public pattern :: string,\n    }\n", "Route.param " } },
         .{ .args = &.{"http.WsOp"}, .shows = &.{"        Ping,\n"} },

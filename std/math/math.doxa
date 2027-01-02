@@ -1,4 +1,4 @@
-# Numeric limits, and the lesser and greater of two floats with NaN kept.
+# Numeric limits.
 #
 # `+`, `-` and `*` on `int` and `byte` fault on overflow and underflow in every
 # build mode; `+%`, `-%` and `*%` wrap instead (`docs/math.md`). Each limit is
@@ -37,18 +37,4 @@ public function maxByte() returns byte {
 # The smallest `byte`, 0x00.
 public function minByte() returns byte {
     return 0x00
-}
-
-# The lesser of `a` and `b`. NaN if either is NaN, where `@min` gives `b`. The
-# first of two equal values, so of `0.0` and `-0.0` too.
-public function fmin(a :: float, b :: float) returns float {
-    if b != b then return b
-    return @min(b, a)
-}
-
-# The greater of `a` and `b`. NaN if either is NaN, where `@max` gives `b`. The
-# first of two equal values, so of `0.0` and `-0.0` too.
-public function fmax(a :: float, b :: float) returns float {
-    if b != b then return b
-    return @max(b, a)
 }

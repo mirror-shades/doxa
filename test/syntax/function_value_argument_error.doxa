@@ -1,3 +1,0 @@
-function f() returns int { return 1 }
-function twice(n :: int) returns int { return n * 2 }
-@print("{twice(f)}\n")

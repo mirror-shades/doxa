@@ -1,10 +1,8 @@
 //! Exit hooks on the endings whose status is the platform's: a crash and a
 //! Zig panic in a `zig` block, and a termination signal. The endings with a
 //! status of their own (the entry's return, `@exit`, a fault, a stack
-//! overflow) are cases in `cases.zig`, and so is a fault in a `std.tui`
-//! session; what that session's hook writes to stdout, which a case cannot
-//! read, is here. These drive the binary, so they run with the program suites
-//! (`suites.zig`).
+//! overflow) are cases in `cases.zig`. These drive the binary, so they run with
+//! the program suites (`suites.zig`).
 //!
 //! Windows' console control events are checked by hand:
 //! one raised here would reach every process on the console,
@@ -193,28 +191,4 @@ test "exit hooks: a signal the process ignores stays ignored" {
     try testing.expectEqualStrings("still running\n", run.stdout);
     try testing.expectEqualStrings("exit hook\n", run.stderr);
     try testing.expect(run.end == .exited and run.end.exited == 0);
-}
-
-test "exit hooks: a fault in a std.tui session restores the screen, and its line follows" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const allocator = testing.allocator;
-    const run = try runProbe(allocator, &tmp,
-        \\import tui from @std()
-        \\
-        \\entry function main() {
-        \\    tui.enter()
-        \\    var xs :: int[] is [1, 2, 3]
-        \\    var i is 5
-        \\    @print("{xs[i]}\n")
-        \\}
-    );
-    defer run.deinit(allocator);
-    errdefer std.debug.print("{s}", .{run.stderr});
-    // What `enter` wrote, then the restore the session's exit hook wrote: the
-    // fault runs the hooks before its line (`fault.report`).
-    try testing.expectEqualStrings("\x1b[?1049h\x1b[?25l\x1b[?2004h" ++
-        "\x18\x1b[?2026l\x1b[0m\x1b[?1006l\x1b[?1002l\x1b[?2004l\x1b[?25h\x1b[?1049l", run.stdout);
-    try testing.expectEqualStrings("Index out of bounds at probe.doxa:7:14: index 5, length 3\n", run.stderr);
-    try testing.expect(run.end == .exited and run.end.exited == 1);
 }

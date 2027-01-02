@@ -1,0 +1,10 @@
+# A default is evaluated by the caller, which has no `this`.
+struct P {
+    public n :: int,
+    public method add(by :: int is this.n) returns int { return this.n + by }
+}
+
+entry function main() {
+    const p is $P { n is 1 }
+    @print("{p.add(~)}\n")
+}

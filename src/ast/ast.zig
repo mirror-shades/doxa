@@ -409,6 +409,9 @@ pub const Loop = struct {
     /// `each n in ^path`: `over` is `path`, lent to the body. Nothing else in
     /// the body may write or lend it (`analysis/semantic/borrows.zig`).
     lent: bool = false,
+    /// `each n in a to b`: `condition` is `counter <= over`, and the loop ends
+    /// rather than step a counter that has reached `over`.
+    range: bool = false,
 
     /// The name an `each` over a collection gives its element: its body
     /// begins by declaring it.

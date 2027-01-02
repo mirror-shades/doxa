@@ -339,17 +339,14 @@ function tetraRejectOk() returns tetra {
     return noText(finishText())
 }
 
-function infRejectOk() returns tetra {
-    const source is std.json.Node.parse("1e400")
+function hugeNumberRejectOk() returns tetra {
+    const source is std.json.Node.parse("[1, \{\"n\": -1e400}]")
     match source {
         std.json.Node then {
-            const infinity is source.floatValue() as float else { return false }
-            std.json.writeFloat(infinity)
-            if noText(finishText()) then return true
             return false
         }
         else {
-            return false
+            return true
         }
     }
     return false
@@ -425,7 +422,7 @@ public entry function main() {
     if writerEscapesOk() then @print("writer escapes ok\n") else @print("writer escapes failed\n")
     if writerMisuseOk() then @print("writer misuse ok\n") else @print("writer misuse failed\n")
     if tetraRejectOk() then @print("tetra reject ok\n") else @print("tetra reject failed\n")
-    if infRejectOk() then @print("inf reject ok\n") else @print("inf reject failed\n")
+    if hugeNumberRejectOk() then @print("huge number reject ok\n") else @print("huge number reject failed\n")
     if roundTripOk() then @print("round trip ok\n") else @print("round trip failed\n")
     if bulkArrayOk() then @print("bulk array ok\n") else @print("bulk array failed\n")
 }

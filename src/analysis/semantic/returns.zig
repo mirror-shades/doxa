@@ -15,6 +15,7 @@ const unions = @import("types/unions.zig");
 const eval = @import("eval_utils.zig");
 const infer_type = @import("infer_type.zig");
 const effects = @import("effects.zig");
+const changes = @import("changes.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
 const Enclosing = SemanticAnalyzer.Enclosing;
 const ParamRef = @import("semantic.zig").ParamRef;
@@ -22,6 +23,10 @@ const program = @import("program.zig");
 const patterns = @import("patterns.zig");
 
 pub fn validateFunctionBodyWithStruct(self: *SemanticAnalyzer, func: anytype, func_span: ast.SourceSpan, expected_return_type: ast.TypeInfo, enclosing: ?Enclosing) !void {
+    // A call runs its defaults too, so they are the body's.
+    const outer_code = self.startup.enter(if (program.registeredSignature(self, func.name.lexeme, enclosing)) |signature| .{ .body = signature } else null);
+    defer self.startup.current = outer_code;
+
     // Create function scope with parameters
     const func_scope = try self.memory.scope_manager.createScope(self.current_scope, self.memory);
 
@@ -89,6 +94,7 @@ pub fn validateFunctionBodyWithStruct(self: *SemanticAnalyzer, func: anytype, fu
     if (program.registeredSignature(self, func.name.lexeme, enclosing)) |signature| {
         try self.checked_signatures.put(signature, {});
         self.effects.current = signature;
+        try changes.begin(self, signature);
         for (func.params, 0..) |param, i| {
             try self.effects.params.put(self.allocator, param.storage.?, .{ .signature = signature, .index = @intCast(i) });
             if (!param.is_alias or signature.params[i].base != .Union) continue;

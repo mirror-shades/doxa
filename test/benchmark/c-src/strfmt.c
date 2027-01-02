@@ -22,8 +22,12 @@ static long long monotonic_ns(void) {
 #endif
 }
 
-/* Line formatting: an int, a float (`i + 0.25`, whose text is `<i>.25`) and a
-   string per line, each line its own allocation as on the Doxa side. */
+/* Longer than any line here. */
+#define LINE_CAP 64
+
+/* Line formatting: an int, a float and a string per line, formatted once into
+   the line's own allocation, as on the Doxa side. `%.17g` drops trailing zeros,
+   and `i + 0.25` is exact in binary, so its text is `<i>.25` on both sides. */
 int main(void) {
     const long long lines = 1000000;
     const char *names[4] = {"alpha", "beta", "gamma", "delta"};
@@ -32,9 +36,9 @@ int main(void) {
     long long t0 = monotonic_ns();
 
     for (long long i = 0; i < lines; i++) {
-        int len = snprintf(NULL, 0, "%lld: %lld.25 %s|", i, i, names[i % 4]);
-        char *line = malloc((size_t)len + 1);
-        snprintf(line, (size_t)len + 1, "%lld: %lld.25 %s|", i, i, names[i % 4]);
+        double x = (double)i + 0.25;
+        char *line = malloc(LINE_CAP);
+        int len = snprintf(line, LINE_CAP, "%lld: %.17g %s|", i, x, names[i % 4]);
         checksum += len;
         free(line);
     }

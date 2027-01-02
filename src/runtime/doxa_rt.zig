@@ -65,7 +65,7 @@ pub export fn doxa_scope_reset(scope: *Scope) callconv(.c) void {
 /// Allocate `size` bytes in `scope`.
 pub export fn doxa_scope_alloc(scope: *Scope, size: i64, alignment: i64) callconv(.c) *anyopaque {
     const align_val: u29 = if (alignment > 0) @intCast(alignment) else @alignOf(u64);
-    return @ptrCast(scope_arena.alloc(scope, @intCast(size), .fromByteUnits(align_val), @returnAddress()));
+    return @ptrCast(scope_arena.alloc(scope, std.math.cast(usize, size) orelse fault.outOfMemory(), .fromByteUnits(align_val), @returnAddress()));
 }
 
 var startup_argc: i32 = 0;
@@ -110,6 +110,46 @@ pub export fn doxa_exit(code: i64) callconv(.c) noreturn {
     _ = exit_hooks.run();
     instrument.flush();
     std.process.exit(@intCast(code));
+}
+
+/// Under memcheck: what a Zig call must leave as it is. Each string and array
+/// passed to it is hashed before the call and after, and a difference faults
+/// (`docs/zig.md`, "Trust").
+fn hashString(ptr: ?[*]const u8, len: u64) callconv(.c) u64 {
+    return std.hash.Wyhash.hash(0, if (ptr) |p| p[0..@intCast(len)] else "");
+}
+
+fn hashArray(header: ?*const ArrayHeader) callconv(.c) u64 {
+    var h = std.hash.Wyhash.init(0);
+    if (header) |array| addArray(&h, array);
+    return h.final();
+}
+
+fn addArray(h: *std.hash.Wyhash, array: *const ArrayHeader) void {
+    std.hash.autoHash(h, array.len);
+    const data: [*]const u8 = @ptrCast(array.data orelse return);
+    const count: usize = @intCast(array.len);
+    switch (array.elem_tag) {
+        3 => for (@as([*]const abi.DoxaString, @ptrCast(@alignCast(data)))[0..count]) |s| {
+            std.hash.autoHash(h, hashString(s.ptr, s.len));
+        },
+        abi.ARRAY_TAG => for (@as([*]const ?*const ArrayHeader, @ptrCast(@alignCast(data)))[0..count]) |inner| {
+            if (inner) |row| addArray(h, row);
+        },
+        else => h.update(data[0 .. count * @as(usize, @intCast(array.elem_size))]),
+    }
+}
+
+fn checkUnwritten(before: u64, after: u64, site: *const DoxaFaultSite) callconv(.c) void {
+    if (before != after) fault.doxa_fault(site, null, 0, 0, 0);
+}
+
+comptime {
+    if (instrument.memcheck) {
+        @export(&hashString, .{ .name = "doxa_hash_string" });
+        @export(&hashArray, .{ .name = "doxa_hash_array" });
+        @export(&checkUnwritten, .{ .name = "doxa_check_unwritten" });
+    }
 }
 
 // Every implementation file is a direct sibling because `src/build/runtime.zig`

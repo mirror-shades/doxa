@@ -39,5 +39,4 @@ test {
     _ = @import("test_redirect.zig");
     _ = @import("test_shared_cache.zig");
     _ = @import("test_shim_cache.zig");
-    _ = @import("test_tui_terminal.zig");
 }

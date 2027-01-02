@@ -55,6 +55,41 @@ fn partText(part: *const abi.DoxaValue, scratch: *numbers.Scratch) []const u8 {
     };
 }
 
+/// The text of a concatenation's parts, made before its room is, so that a
+/// number is formatted once and not again to be written.
+const PartTexts = struct {
+    /// The numbers' text. A string's text stays where it is.
+    room: [1024]u8,
+    texts: [16][]const u8,
+    count: usize,
+
+    /// The length of `parts`' text, or null when there are too many parts or
+    /// their numbers may not fit: `partsLen` and `writeParts` serve those.
+    fn fill(self: *PartTexts, parts: []const abi.DoxaValue) ?usize {
+        if (parts.len > self.texts.len) return null;
+        var used: usize = 0;
+        var total: usize = 0;
+        for (parts, self.texts[0..parts.len]) |*part, *text| {
+            if (self.room.len - used < numbers.max_float_text_len) return null;
+            text.* = partText(part, self.room[used..][0..numbers.max_float_text_len]);
+            // An int's text ends at `max_int_text_len`; any other starts at `used`.
+            if (part.tag != @intFromEnum(abi.DoxaTag.String)) used += @max(text.len, numbers.max_int_text_len);
+            total += text.len;
+        }
+        self.count = parts.len;
+        return total;
+    }
+
+    /// Write the text into `out`, which is exactly as long.
+    fn write(self: *const PartTexts, out: []u8) void {
+        var at: usize = 0;
+        for (self.texts[0..self.count]) |text| {
+            @memcpy(out[at..][0..text.len], text);
+            at += text.len;
+        }
+    }
+};
+
 /// The length of `parts`' text.
 fn partsLen(parts: []const abi.DoxaValue) usize {
     var scratch: numbers.Scratch = undefined;
@@ -78,12 +113,14 @@ fn writeParts(out: []u8, parts: []const abi.DoxaValue) void {
 /// written once.
 pub export fn doxa_str_concat(scope: *Scope, parts: [*]const abi.DoxaValue, count: u64, out_ptr: *?[*]u8, out_len: *u64) callconv(.c) void {
     const all = parts[0..@intCast(count)];
-    const total = partsLen(all);
+    var texts: PartTexts = undefined;
+    const filled = texts.fill(all);
+    const total = filled orelse partsLen(all);
     out_ptr.* = null;
     out_len.* = 0;
     if (total == 0) return;
     const out = scope_arena.allocSlice(scope, u8, total);
-    writeParts(out, all);
+    if (filled != null) texts.write(out) else writeParts(out, all);
     out_ptr.* = out.ptr;
     out_len.* = total;
 }
@@ -151,7 +188,12 @@ const spare_poison: u8 = 0xAB;
 /// `buf` becomes `from` followed by `parts`. A part may be bytes of `buf` itself: they lie below its length.
 pub export fn doxa_str_append(scope: *Scope, buf: *DoxaStringBuffer, from_ptr: ?[*]const u8, from_len: u64, parts: [*]const abi.DoxaValue, count: u64) callconv(.c) void {
     const all = parts[0..@intCast(count)];
-    writeParts(roomFor(scope, buf, from_ptr, from_len, partsLen(all)), all);
+    var texts: PartTexts = undefined;
+    if (texts.fill(all)) |total| {
+        texts.write(roomFor(scope, buf, from_ptr, from_len, total));
+    } else {
+        writeParts(roomFor(scope, buf, from_ptr, from_len, partsLen(all)), all);
+    }
 }
 
 /// `doxa_str_append` of one string, `@push(s, t)` and `s += t`: the bytes are
@@ -171,6 +213,12 @@ fn roomFor(scope: *Scope, buf: *DoxaStringBuffer, from_ptr: ?[*]const u8, from_l
     const from = sliceFromDoxaString(.{ .ptr = from_ptr, .len = from_len });
     const holds = buf.len == from.len and (from.len == 0 or buf.ptr == @as(?[*]u8, @constCast(from_ptr)));
     const total = from.len + added;
+    if (added == 0) {
+        // Nothing to append: `buf` holds `from`, with no spare room of its own
+        // unless it already did. An empty string's pointer may be null.
+        if (!holds) buf.* = .{ .ptr = @constCast(from_ptr), .len = from.len, .cap = from.len };
+        return &.{};
+    }
     if (holds and total <= buf.cap) {
         const room = buf.ptr.?[from.len..total];
         if (instrument.memcheck) {
@@ -178,11 +226,6 @@ fn roomFor(scope: *Scope, buf: *DoxaStringBuffer, from_ptr: ?[*]const u8, from_l
         }
         buf.len = total;
         return room;
-    }
-    if (added == 0) {
-        // Nothing to append: `buf` holds `from`, with no spare room of its own.
-        buf.* = .{ .ptr = @constCast(from_ptr), .len = from.len, .cap = from.len };
-        return &.{};
     }
     const cap = scope_arena.grownCapacity(if (holds) buf.cap else 0, total);
     const bytes = scope_arena.allocSlice(scope, u8, @intCast(cap));

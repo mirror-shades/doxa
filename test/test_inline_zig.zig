@@ -119,29 +119,6 @@ test "inline zig: finds a top-level function by name" {
     try Search.expectNone("fn f() void { const S = struct { fn kindOf() void {} }; S.kindOf(); }");
 }
 
-test "inline zig: rejects non-import const at top level" {
-    const src = "const x = 123;";
-    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false, null));
-}
-
-test "inline zig: rejects invalid parameter type on pub fn" {
-    const src = "pub fn bad(x: i32) i64 { _ = x; return 0; }";
-    try expectRefused(src, "i32) i64", "parameter type `i32` cannot cross between Doxa and Zig: use `i64`");
-}
-
-test "inline zig: rejects invalid return type on pub fn" {
-    const src = "pub fn bad(x: i64) i32 { _ = x; return 0; }";
-    try expectRefused(src, "i32 {", "return type `i32` cannot cross between Doxa and Zig: use `i64`");
-}
-
-test "inline zig: rejects pub const struct at top level" {
-    const src =
-        \\pub const S = struct { x: i64 };
-        \\pub fn f() i64 { return 1; }
-    ;
-    try testing.expectError(error.InlineZigNotValid, inline_zig.sanitizeAndExtract(testing.allocator, src, false, null));
-}
-
 // Every form `docs/zig.md` leaves outside the signature matrix.
 test "inline zig: refuses each unsupported form where it is written" {
     const cannot_cross = " cannot cross between Doxa and Zig";
@@ -165,6 +142,8 @@ test "inline zig: refuses each unsupported form where it is written" {
         try expectRefused("pub fn f() " ++ spelling ++ " { return 1; }", spelling, "return type `" ++ spelling ++ "`" ++ cannot_cross);
     }
 
+    try expectRefused("pub fn f(a: DoxaError_X!i64) i64 { return 1; }", "DoxaError_X!i64", "parameter type `DoxaError_X!i64`" ++ cannot_cross ++ ": only a result can fail");
+    try expectRefused("pub fn f() f32 { return 1; }", "f32", "return type `f32`" ++ cannot_cross ++ ": use `f64`");
     try expectRefused("pub fn f(a: i64, ...) i64 { return a; }", "...", "expected a parameter name");
     try expectRefused("pub fn f() align(8) i64 { return 1; }", "align(8)", "an exported function cannot have `align`");
     try expectRefused("pub fn f() callconv(.c) i64 { return 1; }", "callconv(.c)", "an exported function cannot have `callconv`");
@@ -228,11 +207,6 @@ test "inline zig: parses 1-D array parameter and return signatures" {
     try testing.expectEqual(ast.Type.Tetra, sigs[2].param_types[0].array_type.?.base);
     try testing.expectEqual(ast.Type.Array, sigs[2].return_type.base);
     try testing.expectEqual(ast.Type.Tetra, sigs[2].return_type.array_type.?.base);
-}
-
-test "inline zig: rejects unsupported array element types" {
-    const src = "pub fn bad(xs: []const i32) void { _ = xs; }";
-    try expectRefused(src, "[]const i32", "parameter type `[]const i32` cannot cross between Doxa and Zig");
 }
 
 test "inline zig: parses byte and nested array signatures" {

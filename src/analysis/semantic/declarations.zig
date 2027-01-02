@@ -69,9 +69,8 @@ pub fn registerStructMethods(self: *SemanticAnalyzer, sd: *ast.StructDecl, ref: 
 }
 
 /// The method's callable signature: its resolved parameter types and alias
-/// flags, joined to its return type. An unannotated parameter resolves to
-/// `Nothing`, which `validateFunctionCallArguments` reads as "accepts
-/// anything" — the same treatment an unannotated function parameter gets.
+/// flags, joined to its return type. The parser requires every parameter's
+/// type.
 pub fn methodSignature(self: *SemanticAnalyzer, m: *ast.StructMethod, return_type: *ast.TypeInfo) ErrorList!*ast.FunctionType {
     const params = try self.allocator.alloc(ast.TypeInfo, m.params.len);
     const aliases = try self.allocator.alloc(bool, m.params.len);
@@ -182,7 +181,10 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
         }
     }
 
+    const outer_code = self.startup.current;
+    defer self.startup.current = outer_code;
     for (statements, 0..) |*stmt, i| {
+        if (at_file_scope) _ = self.startup.enterStatement(stmt);
         switch (stmt.data) {
             .VarDecl => |decl| {
                 // A module namespace is not a value and cannot be bound to a variable.
@@ -285,7 +287,7 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
                     continue;
                 }
                 if (at_file_scope) {
-                    try self.recordGlobalSite(.{
+                    try self.recordGlobalDeclaration(.{
                         .symbol = .{
                             .module = self.current_module,
                             .name = decl.name.lexeme,
@@ -348,16 +350,6 @@ pub fn collectDeclarations(self: *SemanticAnalyzer, statements: []ast.Stmt, scop
 /// An alias parameter must name a concrete type a caller can lend:
 /// functions, and anonymous structs or enums cannot be aliased.
 pub fn checkAliasParameterType(self: *SemanticAnalyzer, param: ast.FunctionParam, param_type: ast.TypeInfo, location: Location) ErrorList!void {
-    if (param.type_expr == null) {
-        self.reporter.reportCompileError(
-            location,
-            ErrorCode.ALIAS_PARAMETER_REQUIRED,
-            "Alias parameter '{s}' requires an explicit type annotation",
-            .{param.name.lexeme},
-        );
-        self.fatal_error = true;
-        return;
-    }
     const disallowed = switch (param_type.base) {
         .Function, .Struct, .Enum => true,
         // Arrays are allowed as they're perfect candidates for aliasing (avoid copying)
@@ -515,6 +507,10 @@ fn resolveFieldLengths(self: *SemanticAnalyzer, statements: []const ast.Stmt) Er
                 }
                 type_expr = type_expr.data.Array.element_type;
                 type_info = type_info.array_type orelse break;
+            }
+            if (completeness.exceedsFixedElements(slot.field_type_info)) {
+                self.reporter.reportCompileError(field.type_expr.base.location(), ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{completeness.too_many_elements});
+                self.fatal_error = true;
             }
         }
     }

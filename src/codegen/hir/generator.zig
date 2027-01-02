@@ -157,7 +157,7 @@ pub const Generator = struct {
         for (self.functions.items, 0..) |_, i| {
             functions[i] = try self.lowerFunction(@enumFromInt(i));
         }
-        functions[@intFromEnum(init_id)] = try self.lowerInit(records);
+        functions[@intFromEnum(init_id)] = try self.lowerInit();
 
         return .{
             .program = try self.program(init_id),
@@ -360,14 +360,6 @@ pub const Generator = struct {
         return id;
     }
 
-    /// The hidden global that is true once every global's declaration has run
-    /// (`Lowering.overwriteVariable`).
-    fn readyGlobal(self: *Generator) Error!ir.GlobalId {
-        return self.globalId(ready_name, .Tetra, .{ .module = self.semantic.entry_module, .line = 1, .column = 1 });
-    }
-
-    const ready_name = "__doxa_globals_ready";
-
     /// A module-level `var`: the global's own declaration, whose line a
     /// debugger's "go to definition" lands on. A use registers the global
     /// first, so the span is set here rather than at first mention.
@@ -428,10 +420,10 @@ pub const Generator = struct {
         return l.finish();
     }
 
-    /// `__doxa_init`: the imported records' globals, in stable-key order, then
-    /// the entry record's top-level code, then the entry function. Top-level
-    /// code allocates in the root arena, where globals live.
-    fn lowerInit(self: *Generator, records: []const *module_graph.ModuleRecord) Error!ir.Function {
+    /// `__doxa_init`: the program's top-level code, in the order analysis
+    /// decided (`startup.zig`), then the entry function. Top-level code
+    /// allocates in the root arena, where globals live.
+    fn lowerInit(self: *Generator) Error!ir.Function {
         const entry = self.semantic.entry_module;
         // Its prologue (the root arena) belongs to no statement: the entry
         // file's start.
@@ -442,18 +434,11 @@ pub const Generator = struct {
         try l.pushArena(l.root, .borrowed);
         try l.pushDefers();
 
-        for (records) |record| {
-            if (record.id == entry) continue;
-            l.module = record.id;
-            for (record.statements()) |stmt| {
-                if (stmt.data != .VarDecl) continue;
-                if (!try lower_control.statement(&l, stmt)) return l.finish();
-            }
+        for (self.semantic.startup.order.items) |step| {
+            l.module = step.module;
+            if (!try lower_control.statement(&l, self.graph.record(step.module).statements()[step.index])) return l.finish();
         }
         l.module = entry;
-        for (self.graph.record(entry).statements()) |stmt| {
-            if (!try lower_control.statement(&l, stmt)) return l.finish();
-        }
 
         // The call into the entry stands for no line, so a debugger never
         // steps onto it. A backtrace ends at the entry: the emitter makes
@@ -462,10 +447,6 @@ pub const Generator = struct {
             var span = l.b.span;
             span.artificial = true;
             const saved = l.b.at(span);
-            if (self.global_ids.contains(ready_name)) {
-                const yes = try l.constant(.{ .tetra = .true }, .Tetra);
-                try l.effect(.{ .global_store = .{ .global = try self.readyGlobal(), .value = yes } });
-            }
             _ = try l.call(id, &.{l.root});
             l.b.restore(saved);
         }
@@ -833,6 +814,8 @@ pub const Lowering = struct {
     /// What each owner of a `Held` computed once, by owner node id: a
     /// `CompoundAssign`'s current target value, a `Loop`'s `over`.
     held: std.AutoHashMapUnmanaged(ast.NodeId, ValueId) = .empty,
+    /// The nodes a path being walked again already evaluated (`places.zig`).
+    pinned: std.AutoHashMapUnmanaged(ast.NodeId, ValueId) = .empty,
     defers: std.ArrayListUnmanaged(std.ArrayListUnmanaged(*ast.Expr)) = .empty,
     /// The node being lowered, for diagnostics; its span is the builder's.
     location: ?Location = null,
@@ -1029,6 +1012,15 @@ pub const Lowering = struct {
         };
     }
 
+    /// Whether something other than a store to its name can write the variable
+    /// `target` names: a callee, through a global or a loan. An SSA variable
+    /// has no address, and no `const` is written once declared.
+    pub fn mayChangeUnseen(self: *const Lowering, target: StoreTarget) Error!bool {
+        if (!target.global) return self.local(target.storage) != .ssa;
+        const storage = self.g.semantic.memory.scope_manager.value_storage.get(target.storage) orelse return true;
+        return !storage.constant;
+    }
+
     /// Write `value`, already of the storage's slot type, into the storage
     /// `target` names. A heap value is placed in the arena that owns the
     /// storage: copied there when `copy` (`mustCopy`), else re-homed.
@@ -1070,37 +1062,6 @@ pub const Lowering = struct {
             .slot => |slot| if (self.owned.contains(target.storage)) self.b.slots.items[@intFromEnum(slot)].arena.? else null,
             .element => |el| try self.arenaOf((try self.expr(el.at.data.Index.array)).?),
         };
-    }
-
-    /// Write `parts` over the struct the variable `target` holds. A global, or
-    /// a `^` parameter that may be one, holds none until its declaration has
-    /// run, which a function an earlier initializer calls can come before: it
-    /// is then given a new one.
-    pub fn overwriteVariable(self: *Lowering, target: StoreTarget, name: []const u8, ty: HIRType, parts: []const overwrite.Part) Error!void {
-        const early = target.global or self.local(target.storage) == .alias;
-        if (!early) return overwrite.write(self, try self.readStorage(target, name), ty, parts);
-
-        const ready = try self.define(.{ .global_load = try self.g.readyGlobal() }, .Tetra);
-        const held = try self.b.createBlock();
-        const empty = try self.b.createBlock();
-        const done = try self.b.createBlock();
-        const is_ready = try self.b.define(.{ .tetra_holds = .{ .operand = ready } }, .cond);
-        try self.b.branch(is_ready, .{ .block = held }, .{ .block = empty });
-        try self.b.seal(held);
-        try self.b.seal(empty);
-        self.b.switchTo(held);
-        try overwrite.write(self, try self.readStorage(target, name), ty, parts);
-        try self.b.jump(.{ .block = done });
-        self.b.switchTo(empty);
-        const home = (try self.homeOf(target)).?;
-        const made = try overwrite.make(self, home, ty, parts);
-        if (target.global)
-            try self.b.effect(.{ .global_store = .{ .global = try self.g.globalId(name, ty, self.b.span), .value = made } })
-        else
-            try self.writeRef(self.local(target.storage).alias.ref, ty, made);
-        try self.b.jump(.{ .block = done });
-        try self.b.seal(done);
-        self.b.switchTo(done);
     }
 
     /// Bind `storage` to the element `at` (an `Index`) names: the binding of

@@ -41,8 +41,8 @@ const docs = [_]Doc{
     .{ .name = "std", .text = "Return the filesystem path to the standard-library root." },
     .{ .name = "pack", .text = "Pack a `byte[]` into a `string`: each byte becomes a u8 codepoint." },
     .{ .name = "unpack", .text = "Unpack a `string` into its `byte[]` representation." },
-    .{ .name = "min", .text = "Return the lesser of two numbers, in their common type. `b` when either is NaN.", .return_display = "int | float | byte" },
-    .{ .name = "max", .text = "Return the greater of two numbers, in their common type. `b` when either is NaN.", .return_display = "int | float | byte" },
+    .{ .name = "min", .text = "Return the lesser of two numbers, in their common type.", .return_display = "int | float | byte" },
+    .{ .name = "max", .text = "Return the greater of two numbers, in their common type.", .return_display = "int | float | byte" },
     .{ .name = "floor", .text = "Return the greatest whole `float` not above `value`." },
 };
 

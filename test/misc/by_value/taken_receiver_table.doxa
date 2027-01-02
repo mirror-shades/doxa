@@ -1,0 +1,10 @@
+public struct Card {
+    public v :: int,
+    public method discard() {
+        const gone is deal()
+        this.v is 9
+        @push(table, gone)
+    }
+}
+public var table is [$Card { v is 1 }]
+public function deal() returns Card { return @pop(table) }

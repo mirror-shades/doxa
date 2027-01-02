@@ -50,7 +50,6 @@ pub fn kindOf(err: anytype) Kind {
         error.Timeout,
         => error.Timeout,
 
-        error.Unsupported,
         error.OperationUnsupported,
         error.OpcodeNotSupported,
         error.UnsupportedUriScheme,

@@ -1,0 +1,49 @@
+# A parameter of a method, or of a struct's own function, may have a default,
+# as a function's may. `~` asks for it.
+const step is 10
+
+function twice(n :: int) returns int { return n * 2 }
+
+struct Counter {
+    public n :: int,
+    public log :: string[],
+
+    public function new(start :: int is 4, log :: string[] is ["new"]) returns Counter {
+        return $Counter { n is start, log is log }
+    }
+    public method add(by :: int is step, label :: string is "add") returns int {
+        this.n += by
+        @push(this.log, label)
+        return this.n
+    }
+    # A list may span lines and end in a comma.
+    public method scaled(
+        factor :: float is 1.5,
+        extra :: int is twice(3),
+    ) returns float {
+        return this.n * factor + extra
+    }
+    public method into(^out :: int, more :: int | nothing is nothing) {
+        out is this.n
+        match more {
+            int then out += more,
+            nothing then {},
+        }
+    }
+}
+
+entry function main() {
+    var c is Counter.new(~, ~)
+    @print("{c.n} {c.add(~, ~)} {c.add(1, ~)} {c.add(~, "x")} {c.log}\n")
+    @print("{c.scaled(~, ~)} {c.scaled(2.0, ~)} {c.scaled(~, 0)}\n")
+    var out is 0
+    c.into(^out, ~)
+    @print("{out} ")
+    c.into(^out, 5)
+    @print("{out}\n")
+    # Each call gets a default of its own.
+    var a is Counter.new(1, ~)
+    var b is Counter.new(2, ~)
+    @push(a.log, "a")
+    @print("{a.log} {b.log}\n")
+}

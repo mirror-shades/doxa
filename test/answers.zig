@@ -146,7 +146,7 @@ pub const expected_by_value_overlapping_loans_results = [_]print_result{
     .{ .value = "quantifier false" },
     .{ .value = "receiver [1] [101] [5]" },
     .{ .value = "global [1] [101]" },
-    .{ .value = "global parameter [1, 2] [99, 2] [1]" },
+    .{ .value = "global parameter [1, 2]" },
 };
 
 pub const expected_by_value_read_only_results = [_]print_result{
@@ -191,8 +191,8 @@ pub const expected_std_conversions_results = [_]print_result{
     .{ .value = "int out of range: Method.Overflow Method.Overflow" },
     .{ .value = "int from text: 0 -42 16" },
     .{ .value = "int from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
-    .{ .value = "float from text: 1.5 inf" },
-    .{ .value = "float from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
+    .{ .value = "float from text: 1.5 -2000.0" },
+    .{ .value = "float from other text: Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber Method.InvalidNumber" },
     .{ .value = "byte: 0xFF Method.InvalidNumber Method.Overflow" },
 };
 
@@ -232,13 +232,6 @@ pub const expected_std_math_results = [_]print_result{
     .{ .value = "float max true true" },
     .{ .value = "float min true" },
     .{ .value = "float normal true true" },
-};
-
-pub const expected_std_math_fmin_fmax_results = [_]print_result{
-    .{ .value = "fmin -2.5 -inf 1.0" },
-    .{ .value = "fmax 1.5 inf 2.0" },
-    .{ .value = "nan nan nan nan nan" },
-    .{ .value = "zeros 0.0 -0.0 0.0 -0.0" },
 };
 
 pub const expected_slice_heap_string_results = [_]print_result{
@@ -494,6 +487,33 @@ pub const expected_each_borrow_method_results = [_]print_result{
     .{ .value = "5 5 21" },
 };
 
+pub const expected_store_after_replace_results = [_]print_result{
+    .{ .value = "field 5" },
+    .{ .value = "element [50, 5]" },
+    .{ .value = "compound 55" },
+    .{ .value = "compound element [55, 51]" },
+    .{ .value = "push [50, 51, 5]" },
+    .{ .value = "insert [5, 50]" },
+    .{ .value = "method 55" },
+    .{ .value = "whole 5 [7]" },
+    .{ .value = "string [\"t\"]" },
+    .{ .value = "append [\"tt\"]" },
+    .{ .value = "lent 6" },
+    .{ .value = "lent array [6]" },
+    .{ .value = "index [9, 2] 1" },
+};
+
+pub const expected_narrow_kept_results = [_]print_result{
+    .{ .value = "kept 7" },
+    .{ .value = "stored 7" },
+    .{ .value = "before 7" },
+    .{ .value = "again flipped" },
+    .{ .value = "global 11" },
+    .{ .value = "field 9" },
+    .{ .value = "named 5" },
+    .{ .value = "after 5" },
+};
+
 pub const expected_method_alias_params_results = [_]print_result{
     .{ .value = "true 10 1" },
     .{ .value = "true 30 3" },
@@ -700,26 +720,10 @@ pub const expected_float_compare_results = [_]print_result{
     .{ .value = "zeros_eq=true" },
     .{ .value = "zeros_ne=false" },
     .{ .value = "zeros_lt=false" },
-    .{ .value = "inf_gt_max=true" },
-    .{ .value = "ninf_lt_min=true" },
-    .{ .value = "inf_eq_inf=true" },
-    .{ .value = "inf_ne_ninf=true" },
-    .{ .value = "inf_ge_inf=true" },
-    .{ .value = "nan_eq_nan=false" },
-    .{ .value = "nan_ne_nan=true" },
-    .{ .value = "nan_ne_num=true" },
-    .{ .value = "num_ne_nan=true" },
-    .{ .value = "nan_ne_inf=true" },
-    .{ .value = "nan_lt=false" },
-    .{ .value = "nan_gt=false" },
-    .{ .value = "nan_le=false" },
-    .{ .value = "nan_ge=false" },
-    .{ .value = "nan_self_unequal=true" },
-    .{ .value = "num_self_unequal=false" },
-    .{ .value = "nan_branch_ne=true" },
-    .{ .value = "nan_branch_eq=false" },
-    .{ .value = "folded_eq=false" },
-    .{ .value = "folded_ne=true" },
+    .{ .value = "max_eq_max=true" },
+    .{ .value = "max_ne_max=false" },
+    .{ .value = "max_gt_min=true" },
+    .{ .value = "min_le_all=true" },
 };
 
 pub const expected_float_promotion_results = [_]print_result{
@@ -770,15 +774,7 @@ pub const expected_float_edge_results = [_]print_result{
     .{ .value = "min_normal=" ++ f64_min_normal_text },
     .{ .value = "min_subnormal=" ++ f64_min_subnormal_text },
     .{ .value = "min_subnormal_string=" ++ f64_min_subnormal_text },
-    .{ .value = "runtime_overflow=inf" },
-    .{ .value = "runtime_neg_overflow=-inf" },
-    .{ .value = "folded_overflow=inf" },
-    .{ .value = "folded_neg_overflow=-inf" },
-    .{ .value = "runtime_inf=inf -inf" },
-    .{ .value = "folded_inf=inf -inf" },
-    .{ .value = "inf_string=inf" },
-    .{ .value = "inf_array=[inf, -inf]" },
-    .{ .value = "inf_arith=inf -inf" },
+    .{ .value = "just_fits=true true true" },
     .{ .value = "runtime_underflow=0.0" },
     .{ .value = "folded_underflow=0.0" },
     .{ .value = "neg_zero_literal=-0.0" },
@@ -788,7 +784,6 @@ pub const expected_float_edge_results = [_]print_result{
     .{ .value = "neg_zero_string=-0.0" },
     .{ .value = "neg_zero_array=[-0.0, 0.0]" },
     .{ .value = "pos_zero_again=0.0" },
-    .{ .value = "neg_zero_sign=-inf -inf -inf" },
 };
 
 pub const expected_float_convert_results = [_]print_result{
@@ -798,8 +793,7 @@ pub const expected_float_convert_results = [_]print_result{
     .{ .value = "float_widen=7.0 16.0 -3.0 float" },
     .{ .value = "float_rounds=9007199254740992.0" },
     .{ .value = "float_parse=3.25 -0.5 1000.0 42.0" },
-    .{ .value = "float_parse_inf=inf -inf" },
-    .{ .value = "float_parse_nan_unequal=true" },
+    .{ .value = "float_parse_small=0.0 true" },
     .{ .value = "string=0.5 2.0 -1.25 10000000000.0" },
     .{ .value = "round_trip=true true" },
 };
@@ -1428,19 +1422,6 @@ pub const expected_angel_results = [_]print_result{
     .{ .value = "angel neither alive or dead" },
 };
 
-pub const expected_import_test_results = [_]peek_result{
-    .{ .type = "int", .value = "81" },
-    .{ .type = "string", .value = "\"Overflow\"" },
-    .{ .type = "int", .value = "-1" },
-    .{ .type = "string", .value = "\"imported function\"" },
-    .{ .type = "int", .value = "60" },
-    .{ .type = "int", .value = "100" },
-};
-
-pub const expected_basic_test_results = [_]print_result{
-    .{ .value = "x: 42" },
-};
-
 pub const expected_alias_test_results = [_]print_result{
     .{ .value = "circle: 20" },
     .{ .value = "shift: 30" },
@@ -1760,121 +1741,6 @@ pub const expected_bigfile_results = [_]peek_result{
     .{ .type = "string", .value = "\"end\"" },
 };
 
-// `std.tui`'s headless stream (`std/tui/tui.zig`): what `enter` writes, and
-// what `leave` and the exit hook write.
-const tui_enter = "\x1b[?1049h\x1b[?25l\x1b[?2004h";
-const tui_restore = "\x18\x1b[?2026l\x1b[0m\x1b[?1006l\x1b[?1002l\x1b[?2004l\x1b[?25h\x1b[?1049l";
-
-pub const expected_tui_events_results = [_]print_result{
-    .{ .value = tui_enter ++ "\x1b[?1002h\x1b[?1006h" ++ tui_restore },
-    .{ .value = "key .Char 'h'" },
-    .{ .value = "key .Char 'i'" },
-    .{ .value = "key .Char 'a' ctrl" },
-    .{ .value = "key .Up '' ctrl" },
-    .{ .value = "key .Char 'x' alt" },
-    .{ .value = "key .Char 'a' shift ctrl" },
-    .{ .value = "key .Char 'A' shift alt" },
-    .{ .value = "key .F1 ''" },
-    .{ .value = "key .F5 ''" },
-    .{ .value = "key .Tab '' shift" },
-    .{ .value = "key .Enter ''" },
-    .{ .value = "key .Backspace ''" },
-    .{ .value = "key .Char '日'" },
-    .{ .value = "key .Char '本'" },
-    .{ .value = "paste 'one" },
-    .{ .value = "two'" },
-    .{ .value = "mouse .Left .Press 4,2" },
-    .{ .value = "mouse .Left .Release 4,2" },
-    .{ .value = "mouse .None .Move 9,5" },
-    .{ .value = "mouse .WheelDown .Press 0,0" },
-    .{ .value = "key .Escape ''" },
-    .{ .value = "the end of input, again" },
-};
-
-/// The whole screen of `tui_frames.doxa`, from an erase: the first present's
-/// frame, and the one after `repaint`.
-fn tuiWholeFrame(comptime title: []const u8) []const u8 {
-    return "\x1b[?2026h\x1b[?25l\x1b[0m\x1b[2J" ++
-        "\x1b[1;1H\x1b[1m" ++ title ++ "\x1b[1C\x1b[0;31m日本" ++
-        "\x1b[2;1H\x1b[39m┌──┐\x1b[3;1H│\x1b[2C│\x1b[4;1H└──┘" ++
-        "\x1b[24;79H\x1b[48;2;1;2;3m##" ++
-        "\x1b[3;2H\x1b[?25h\x1b[0m\x1b[?2026l";
-}
-
-pub const expected_tui_frames_results = [_]print_result{
-    .{
-        .value = tui_enter ++
-            tuiWholeFrame("Doxa") ++
-            // One cell changes; the cursor hides while it does.
-            "\x1b[?2026h\x1b[?25l\x1b[1;2H\x1b[1mO\x1b[3;2H\x1b[?25h\x1b[0m\x1b[?2026l" ++
-            // A present that changes nothing writes nothing; then `repaint`.
-            tuiWholeFrame("DOxa") ++
-            // `hideCursor`.
-            "\x1b[?2026h\x1b[?25l\x1b[?2026l" ++
-            tui_restore,
-    },
-    .{ .value = "text returned 4, the rest is 23 rows from row 1" },
-};
-
-pub const expected_tui_quiet_results = [_]print_result{
-    .{ .value = "screen 0x0" },
-    .{ .value = "text 3" },
-    .{ .value = "leave nothing" },
-    .{ .value = "present { kind: .Other, res: \"NotOpenForWriting\" }" },
-    .{ .value = "mouse { kind: .Other, res: \"NotOpenForWriting\" }" },
-    .{ .value = "poll { kind: .Other, res: \"NotOpenForReading\" }" },
-    .{ .value = "width 3 fit 6 0" },
-    .{ .value = "next 3 0 4" },
-    .{ .value = "previous 0 3 4" },
-    .{ .value = tui_enter ++ "\x1b[?2026h\x1b[?25l\x1b[0m\x1b[2J\x1b[?2026l" ++ tui_restore },
-    .{ .value = "screen 80x24" },
-    .{ .value = "poll nothing" },
-    .{ .value = "poll nothing" },
-    .{ .value = "mouse nothing" },
-};
-
-pub const expected_tui_layout_results = [_]print_result{
-    .{ .value = "cutTop(2) 0,0 10x2, rest 0,2 10x4" },
-    .{ .value = "cutBottom(1) 0,5 10x1, rest 0,2 10x3" },
-    .{ .value = "cutLeft(3) 0,2 3x3, rest 3,2 7x3" },
-    .{ .value = "cutRight(9) 3,2 7x3, rest 3,2 0x3" },
-    .{ .value = "cutTop(-1) 3,2 0x0, rest 3,2 0x3" },
-    .{ .value = "inset(1) 1,1 8x4" },
-    .{ .value = "inset(4) 4,3 2x0" },
-    .{ .value = "inset(-2) -2,-2 14x10" },
-    .{ .value = "center(4, 2) 3,2 4x2" },
-    .{ .value = "center(40, 9) 0,0 10x6" },
-    .{ .value = "rows(3) [0,0 4x3, 0,3 4x3, 0,6 4x4]" },
-    .{ .value = "columns(3) [0,0 26x1, 26,0 27x1, 53,0 27x1]" },
-    .{ .value = "columns(4) [0,0 0x1, 0,0 1x1, 1,0 1x1, 2,0 1x1]" },
-    .{ .value = "columns(4) [0,0 1x1, 1,0 2x1, 3,0 1x1, 4,0 2x1]" },
-    .{ .value = "rows(0) [], columns(-1) []" },
-    .{ .value = "contains true true false false false" },
-    .{ .value = "hollow inset(0) 5,5 0x0" },
-    .{ .value = "hollow inset(-1) 4,4 2x2" },
-    .{ .value = "hollow center(2, 2) 5,5 0x0" },
-    .{ .value = "hollow contains false false" },
-    .{ .value = "hollow cutBottom(3) 5,5 -4x0, rest 5,5 -4x0" },
-};
-
-pub const expected_tui_styles_results = [_]print_result{
-    .{
-        .value = tui_enter ++
-            "\x1b[?2026h\x1b[?25l\x1b[0m\x1b[2J" ++
-            // Each attribute alone, all six, then none: an attribute that
-            // turns off resets first.
-            "\x1b[1;1H\x1b[1mB\x1b[0;2mD\x1b[0;3mI\x1b[0;4mU\x1b[0;7mR\x1b[0;9mS\x1b[1;2;3;4;7ma\x1b[0mp" ++
-            // A named color, a bright one, palette entries (one clamped),
-            // 24-bit color (one clamped), gray, and the default.
-            "\x1b[2;1H\x1b[31mr\x1b[39;104mb\x1b[38;5;200;49mi\x1b[39;40mk" ++
-            "\x1b[38;2;255;0;128;49mc\x1b[39;48;2;1;2;3mg\x1b[90;49my\x1b[39md" ++
-            // The five borders.
-            "\x1b[3;1H┌─┐╔═╗╭─╮┏━┓+-+\x1b[4;1H└─┘╚═╝╰─╯┗━┛+-+" ++
-            "\x1b[?2026l" ++
-            tui_restore,
-    },
-};
-
 pub const expected_string_byte_equality_results = [_]print_result{
     .{ .value = "true false true true false" },
     .{ .value = "true false true false true" },
@@ -1895,11 +1761,10 @@ pub const expected_min_max_floor_results = [_]print_result{
     .{ .value = "int -4 3 5 9" },
     .{ .value = "byte 0x0F 0xF0 byte 240" },
     .{ .value = "float -2.5 1.5 1.5 3.0 float" },
-    .{ .value = "nan 1.0 1.0 false" },
-    .{ .value = "floor 1.0 -2.0 -0.0 10000000000000000000.0 -inf 2.0" },
+    .{ .value = "floor 1.0 -2.0 -0.0 10000000000000000000.0 2.0" },
     .{ .value = "floor small 0.0 -1.0 0.0 -2.0" },
     .{ .value = "floor large 4503599627370495.0 -4503599627370496.0 9223372036854776000.0 -9223372036854776000.0 -10000000000000000000.0" },
-    .{ .value = "floor special inf nan -8" },
+    .{ .value = "floor to int -8" },
     .{ .value = "limits -9223372036854775808 9223372036854775807" },
     .{ .value = "constant 8 2 0x05 1.0 -1.0 14" },
     .{ .value = "clamped 10 20 30" },

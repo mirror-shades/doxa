@@ -1,0 +1,5 @@
+# The rows multiply out to more elements than a fixed array holds.
+entry function main() {
+    var xs :: int[4000000000][4000000000]
+    @print("{xs[0][0]}\n")
+}

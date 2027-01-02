@@ -1,0 +1,8 @@
+# A struct field's lengths are counted once the constants naming them are known.
+struct Grid { public cells :: int[SIDE][SIDE], }
+const SIDE is 4000000000
+
+entry function main() {
+    var grid :: Grid
+    @print("{@length(grid.cells)}\n")
+}

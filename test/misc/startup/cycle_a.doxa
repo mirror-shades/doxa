@@ -1,0 +1,6 @@
+module b from "./cycle_b.doxa"
+
+public var left is b.count()
+public var names is make()
+public function make() returns string[] { return ["a"] }
+public function size() returns int { return @length(names) }

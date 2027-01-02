@@ -1,0 +1,43 @@
+# `each` over a range visits what the range's array holds: the loop's counter is
+# its own, so the body may change its copy, and the last `int` is no overflow.
+function say(n :: int) returns int {
+    @print("<{n}>")
+    return n
+}
+function bump(^n :: int) { n += 10 }
+
+entry function main() {
+    each i in 1 to 4 {
+        @print("{i} ")
+        i += 10
+    }
+    each i in 1 to 4 {
+        @print("{i} ")
+        bump(^i)
+    }
+    @print("\n")
+
+    const most is 9223372036854775807
+    each i in most - 2 to most {
+        if i == most - 1 then continue
+        @print("{i} ")
+    }
+    each b in @byte(254) to @byte(255) { @print("{b} ") }
+    @print("\n")
+
+    each v at k in say(5) to say(7) { @print(" {k}:{v}") }
+    each v at k in say(2) to say(1) { @print(" {k}:{v}") }
+    each v at k in most - 1 to most { @print(" {k}:{v - most}") }
+    each a at i in 1 to 2 {
+        each b at j in a to 3 {
+            if j == 2 then break
+            @print(" {i}{j}:{a}{b}")
+        }
+    }
+    @print("\n")
+
+    var times is 0
+    each i in 1 to 3 { times += 1 }
+    each v at k in [7, 8, 9] { times += v }
+    @print("{times}\n")
+}

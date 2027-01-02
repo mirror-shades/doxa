@@ -76,6 +76,8 @@ other files as functions that take it as their first argument.
 | `infer_type.zig`, `infer/` | The type of each kind of expression |
 | `patterns.zig`, `exhaustiveness.zig` | Match patterns, and whether the arms cover the subject |
 | `effects.zig`, `borrows.zig`, `elements.zig` | What a body writes, borrows, and may bind without copying |
+| `changes.zig` | Which places a body changes through the bodies it calls, and the loans that breaks |
+| `startup.zig` | The order globals are set in, and uses of one before it is |
 | `type_ops.zig` | Copying types, array sizes, annotations |
 | `zig_interop.zig` | Functions declared in Zig |
 
@@ -107,7 +109,7 @@ error instead of guessing.
 | The entity a name outside local scope denotes | `resolutions` |
 | Constant values, by storage | `constants` |
 | The branch a constant condition selects | `selected_then` (filled by folding) |
-| The order of a struct literal's fields | `struct_literals` |
+| Which declared field each one a struct literal writes sets | `struct_literals` |
 | Which `@` builtin a call is | `intrinsics` |
 | The source path `?` displays | `peek_paths` |
 | Which parameters a body writes | `effects` |
@@ -133,6 +135,7 @@ lowered once, in order, to a `FunctionBuilder`.
 | `lower_control.zig` | Statements, `if`, scope exits, joining branches |
 | `lower/loops.zig`, `lower/patterns.zig` | Loops and quantifiers, `as` and `match` |
 | `lower/operators.zig`, `lower/assignments.zig` | Operators, stores and compound assignment |
+| `lower/places.zig` | Where a store goes when its value may replace what its path names |
 | `lower/calls.zig`, `lower/intrinsics.zig` | Calls and `^` loans, `@` builtins |
 | `lower/arrays.zig`, `lower/structs.zig`, `lower/strings.zig` | Building and reading each kind of value |
 | `lower/conversions.zig`, `lower/defaults.zig` | Converting a value to its destination's type, default values |

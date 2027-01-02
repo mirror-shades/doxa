@@ -1,10 +1,25 @@
-# A callee the borrow check cannot see empties the global an `each` borrows:
-# the element is re-indexed on every use, so the store meets a bounds check,
-# never a stale buffer.
-var items is [1, 2, 3]
+# A callee that changes the global an `each` borrows, by its own name: directly,
+# through another body, by replacing what holds it, and where the borrowed path
+# is a `^` parameter some caller lends the global to. One that changes another
+# field of the global, or only reads it, is fine.
+struct Player { public score :: int, }
+struct Game { public players :: Player[], public rounds :: int, }
 
-function empty() {
-    @clear(items)
+var items is [1, 2, 3]
+var game is $Game { players is [$Player { score is 1 }], rounds is 0 }
+
+function empty() { @clear(items) }
+function emptyDeep() { empty() }
+function restart() { game is $Game { players is [], rounds is 0 } }
+function raise() { game.players[0].score += 1 }
+function count() { game.rounds += 1 }
+function total() returns int { return game.players[0].score }
+
+function each2(^players :: Player[], ^held :: Game) {
+    each p in ^held.players {
+        raise()
+        p.score is @length(players)
+    }
 }
 
 entry function main() {
@@ -12,5 +27,18 @@ entry function main() {
         empty()
         n is 5
     }
-    @print("unreached\n")
+    each n in ^items {
+        emptyDeep()
+        n is 5
+    }
+    each p in ^game.players {
+        restart()
+        p.score is 5
+    }
+    each p in ^game.players {
+        count()
+        p.score is total()
+    }
+    var none :: Player[] is []
+    each2(^none, ^game)
 }

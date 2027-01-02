@@ -76,8 +76,14 @@ zig JSON {
         if (writerStateType().failure) |err| return err;
     }
 
+    /// The room is checked here, so that only a full buffer costs a call.
     fn appendSlice(s: []const u8) @"DoxaError_error.Err"!void {
-        try writerStateType().buffer.appendSlice(std.heap.page_allocator, s);
+        const buffer = &writerStateType().buffer;
+        if (buffer.capacity - buffer.items.len < s.len) {
+            @branchHint(.unlikely);
+            try buffer.ensureUnusedCapacity(std.heap.page_allocator, s.len);
+        }
+        buffer.appendSliceAssumeCapacity(s);
     }
 
     fn appendNumber(comptime fmt: []const u8, args: anytype) @"DoxaError_error.Err"!void {
@@ -85,10 +91,20 @@ zig JSON {
     }
 
     // String escaping derived from Para (MIT), Copyright 2025 mirror-shades
+    //
+    // Bytes that need no escape are appended a run at a time. Only a byte of
+    // 0x80 or more can make text invalid UTF-8, so the check waits until one
+    // has been seen. What was appended by then is never read: the refusal holds
+    // for the rest of the document.
     fn appendQuoted(bytes: []const u8) @"DoxaError_error.Err"!void {
-        if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
         try appendSlice("\"");
-        for (bytes) |c| {
+        var run: usize = 0;
+        var high: u8 = 0;
+        for (bytes, 0..) |c, i| {
+            high |= c;
+            if (c >= 0x20 and c != '"' and c != '\\') continue;
+            try appendSlice(bytes[run..i]);
+            run = i + 1;
             switch (c) {
                 '"' => try appendSlice("\\\""),
                 '\\' => try appendSlice("\\\\"),
@@ -98,16 +114,14 @@ zig JSON {
                 '\r' => try appendSlice("\\r"),
                 '\t' => try appendSlice("\\t"),
                 else => {
-                    if (c < 0x20) {
-                        const hex = "0123456789abcdef";
-                        try appendSlice("\\u00");
-                        try appendSlice(&.{ hex[c >> 4], hex[c & 0x0F] });
-                    } else {
-                        try appendSlice(&.{c});
-                    }
+                    const hex = "0123456789abcdef";
+                    try appendSlice("\\u00");
+                    try appendSlice(&.{ hex[c >> 4], hex[c & 0x0F] });
                 },
             }
         }
+        if (high >= 0x80 and !std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
+        try appendSlice(bytes[run..]);
         try appendSlice("\"");
     }
 
@@ -155,9 +169,7 @@ zig JSON {
         try appendNumber("{d}", .{value});
     }
 
-    // JSON has no NaN or infinity.
     fn float(value: f64) @"DoxaError_error.Err"!void {
-        if (std.math.isNan(value) or std.math.isInf(value)) return error.SyntaxError;
         try beforeValue();
         try appendNumber("{d}", .{value});
     }
@@ -268,7 +280,7 @@ zig JSON {
         return state.nodes.items[idx];
     }
 
-    fn makeNode(value: std.json.Value, name: []const u8, has_key: bool) nodeRecord() {
+    fn makeNode(value: std.json.Value, name: []const u8, has_key: bool) @"DoxaError_error.Err"!nodeRecord() {
         var node = nodeRecord(){
             .key = name,
             .has_key = has_key,
@@ -291,7 +303,8 @@ zig JSON {
             },
             .number_string => |s| {
                 node.kind = 4;
-                node.float_value = std.fmt.parseFloat(f64, s) catch std.math.inf(f64);
+                node.float_value = std.fmt.parseFloat(f64, s) catch return error.SyntaxError;
+                if (!std.math.isFinite(node.float_value)) return error.Overflow;
             },
             .string => |s| {
                 node.kind = 5;
@@ -322,7 +335,7 @@ zig JSON {
         var work: std.ArrayList(Work) = .empty;
         defer work.deinit(allocator);
 
-        try work.append(allocator, .{ .node_index = try addNode(makeNode(root, "", false)), .value = root });
+        try work.append(allocator, .{ .node_index = try addNode(try makeNode(root, "", false)), .value = root });
 
         while (work.pop()) |item| {
             const value = item.value;
@@ -333,13 +346,13 @@ zig JSON {
 
             if (value == .array) {
                 for (value.array.items) |child_value| {
-                    const idx = try addNode(makeNode(child_value, "", false));
+                    const idx = try addNode(try makeNode(child_value, "", false));
                     try work.append(allocator, .{ .node_index = idx, .value = child_value });
                     count += 1;
                 }
             } else {
                 for (value.object.keys(), value.object.values()) |name, child_value| {
-                    const idx = try addNode(makeNode(child_value, name, true));
+                    const idx = try addNode(try makeNode(child_value, name, true));
                     try work.append(allocator, .{ .node_index = idx, .value = child_value });
                     count += 1;
                 }
@@ -532,8 +545,8 @@ public struct Node {
     }
 
     # The number this node holds, or `nothing` unless its kind is `Number` or
-    # `Integer`: JSON does not tell 5.0 from 5. A number too large for a `float`
-    # is infinity, and an integer past 2^53 the nearest `float`.
+    # `Integer`: JSON does not tell 5.0 from 5. An integer past 2^53 is the
+    # nearest `float`.
     public method floatValue() returns float | nothing {
         if this.holds(Kind.Integer) then return @float(JSON.nodeIntValue(this.handle))
         if not this.holds(Kind.Number) then return nothing
@@ -582,8 +595,7 @@ public function writeInt(value :: int) returns nothing | error.Err {
     return JSON.writerInt(value)
 }
 
-# Write a number. JSON has no NaN or infinity: either is `InvalidInput`,
-# `SyntaxError`.
+# Write a number.
 public function writeFloat(value :: float) returns nothing | error.Err {
     return JSON.writerFloat(value)
 }

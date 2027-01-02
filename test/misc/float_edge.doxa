@@ -1,6 +1,6 @@
 # Float edge cases at the boundaries of f64: the largest finite value, the
-# smallest normal and subnormal values, overflow to infinity, underflow to
-# zero, and negative zero. Each value is printed through every formatting
+# smallest normal and subnormal values, underflow to zero, and negative
+# zero. Each value is printed through every formatting
 # path — direct interpolation, `@string`, and an element of a printed array —
 # and is produced both at runtime and from literals the compiler folds, so a
 # constant that cannot be spelled in the emitted IR, or a formatter that
@@ -8,6 +8,10 @@
 
 function mul(a :: float, b :: float) returns float {
     return a * b
+}
+
+function add(a :: float, b :: float) returns float {
+    return a + b
 }
 
 function div(a :: float, b :: float) returns float {
@@ -36,23 +40,14 @@ public entry function main() {
     @print("min_subnormal={5e-324}\n")
     @print("min_subnormal_string={@string(5e-324)}\n")
 
-    # Overflow to infinity, at runtime and folded.
-    @print("runtime_overflow={mul(max, 10.0)}\n")
-    @print("runtime_neg_overflow={mul(max, -10.0)}\n")
-    @print("folded_overflow={1.0e308 * 10.0}\n")
-    @print("folded_neg_overflow={-1.0e308 * 10.0}\n")
-    @print("runtime_inf={div(1.0, 0.0)} {div(-1.0, 0.0)}\n")
-    @print("folded_inf={1.0 / 0.0} {-1.0 / 0.0}\n")
-    @print("inf_string={@string(div(1.0, 0.0))}\n")
-    @print("inf_array={[div(1.0, 0.0), div(-1.0, 0.0)]}\n")
-    @print("inf_arith={div(1.0, 0.0) + 1.0} {div(1.0, 0.0) * -2.0}\n")
+    # As large as a float gets: rounding back into range is no overflow.
+    @print("just_fits={mul(max, 1.0) == max} {add(max, 1.0e291) == max} {div(max, 1.0) == max}\n")
 
     # Underflow to zero.
     @print("runtime_underflow={div(5e-324, 2.0)}\n")
     @print("folded_underflow={5e-324 / 2.0}\n")
 
-    # Negative zero survives negation, literals, and arithmetic, and its sign
-    # is observable through division.
+    # Negative zero survives negation, literals, and arithmetic.
     var zero is 0.0
     @print("neg_zero_literal={-0.0}\n")
     @print("neg_zero_runtime={-zero}\n")
@@ -61,5 +56,4 @@ public entry function main() {
     @print("neg_zero_string={@string(-zero)}\n")
     @print("neg_zero_array={[-zero, zero]}\n")
     @print("pos_zero_again={-(-zero)}\n")
-    @print("neg_zero_sign={div(1.0, -zero)} {div(1.0, negate(0.0))} {1.0 / -0.0}\n")
 }

@@ -112,6 +112,9 @@ pub const LexicalAnalyzer = struct {
         try self.keywords.put("unreachable", .UNREACHABLE);
         try self.keywords.put("defer", .DEFER);
         try self.keywords.put("lift", .LIFT);
+        try self.keywords.put("async", .RESERVED);
+        try self.keywords.put("await", .RESERVED);
+        try self.keywords.put("abandon", .RESERVED);
         try self.keywords.put("this", .THIS);
         try self.keywords.put("const", .CONST);
         try self.keywords.put("var", .VAR);
@@ -1112,27 +1115,11 @@ pub const LexicalAnalyzer = struct {
         defer self.allocator.free(num_str);
 
         if (has_decimal) {
-            const num_str_buf = try self.allocator.alloc(u8, num_str.len);
-            defer self.allocator.free(num_str_buf);
-            const num_str_lower = std.ascii.lowerString(num_str_buf, num_str);
-
-            if (std.mem.eql(u8, num_str_lower, "inf") or std.mem.eql(u8, num_str_lower, "infinity")) {
-                const float_val = if (is_negative) -std.math.inf(f64) else std.math.inf(f64);
-                try self.addToken(.FLOAT, .{ .float = float_val });
-                return;
-            }
-            if (std.mem.eql(u8, num_str_lower, "nan")) {
-                try self.addToken(.FLOAT, .{ .float = std.math.nan(f64) });
-                return;
-            }
-
             const float_val = std.fmt.parseFloat(f64, num_str) catch {
                 return error.InvalidNumber;
             };
 
-            if (std.math.isInf(float_val) or std.math.isNan(float_val)) {
-                return error.InvalidNumber;
-            }
+            if (!std.math.isFinite(float_val)) return error.InvalidNumber;
 
             try self.addToken(.FLOAT, .{ .float = float_val });
         } else {

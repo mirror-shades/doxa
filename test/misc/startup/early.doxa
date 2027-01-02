@@ -1,0 +1,45 @@
+# A global used before the statement that sets it: by a function an earlier
+# statement calls, through other calls, a method, a default argument or a `^`
+# loan, whether it is read or written, and by its own initializer. Its fixed
+# length passed the bounds check, so `peek` once read any address.
+struct P {
+    public n :: int,
+
+    public method size() returns int { return @length(late) }
+}
+
+const p is $P { n is 1 }
+var a is peek(2097152)
+var b is through()
+var c is p.size()
+var d is byDefault(~)
+var e is lent()
+var f is own()
+var g is sometimes(false)
+overwritten()
+
+var table is made()
+var late is made()
+var held is $P { n is made()[0] }
+const fixed is made()[1]
+
+overwritten()
+var after is peek(0)
+
+function made() returns int[] { return [1, 2, 3] }
+function peek(i :: int) returns int { return table[i] }
+function through() returns int { return peek(0) }
+function byDefault(n :: int is fixed) returns int { return n }
+function grow(^xs :: int[]) returns int {
+    @push(xs, 1)
+    return 1
+}
+function lent() returns int { return grow(^late) }
+function own() returns int { return f + 1 }
+function sometimes(yes :: tetra) returns int { return if yes then fixed else 0 }
+function overwritten() { held is $P { n is 5 } }
+
+entry function main() {
+    defer @print("{after}\n")
+    @print("{a} {b} {c} {d} {e} {f} {g}\n")
+}

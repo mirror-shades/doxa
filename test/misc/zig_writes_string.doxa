@@ -1,0 +1,20 @@
+# Under memcheck, a Zig function that casts `const` away and writes a string in a struct
+# it was passed faults at the call.
+zig Raw {
+    pub fn sum(xs: []const i64) i64 {
+        var total: i64 = 0;
+        for (xs) |x| total += x;
+        return total;
+    }
+    pub fn shout(p: DoxaStruct_Person) void {
+        @constCast(p.names[0])[0] = '!';
+    }
+}
+struct Person { public age :: int, public names :: string[], }
+
+entry function main() {
+    var p is $Person { age is Raw.sum([1, 2]), names is ["ann{1}"] }
+    @print("{p.age}\n")
+    Raw.shout(p)
+    @print("unreached\n")
+}

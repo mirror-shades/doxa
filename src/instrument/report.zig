@@ -44,7 +44,8 @@ pub const Report = struct {
 
 /// The result of an `--instrument=memcheck` run.
 pub const Memcheck = struct {
-    /// No use of reclaimed memory, and no string bytes written twice.
+    /// No use of reclaimed memory, no string bytes written twice, and no
+    /// argument changed by a Zig function.
     passed: bool = true,
     reads: u64,
     reclaims: u64,
@@ -206,7 +207,7 @@ fn writeMemcheck(w: *std.Io.Writer, result: Memcheck) !void {
         }
         try w.print("  {s}\n\n", .{f.advice});
     } else {
-        try w.writeAll("Passed: nothing used memory after its arena reclaimed it.\n\n");
+        try w.writeAll("Passed: nothing used memory after its arena reclaimed it, and no Zig function changed its arguments.\n\n");
     }
     try w.print("{d} read{s} checked, {d} arena reclaim{s}.\n", .{ result.reads, plural(result.reads), result.reclaims, plural(result.reclaims) });
     if (result.forgotten != 0) {

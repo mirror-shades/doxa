@@ -16,6 +16,8 @@ const graph_mod = @import("../../module/graph.zig");
 const ModuleRecord = graph_mod.ModuleRecord;
 const ModuleId = graph_mod.ModuleId;
 const effects = @import("effects.zig");
+const changes = @import("changes.zig");
+const startup = @import("startup.zig");
 const borrows = @import("borrows.zig");
 const types = @import("../../types/types.zig");
 const SemanticAnalyzer = @import("semantic.zig").SemanticAnalyzer;
@@ -59,6 +61,11 @@ pub fn analyzeProgram(self: *SemanticAnalyzer) ErrorList!void {
     try self.effects.settle(self.allocator, &self.checked_signatures);
     self.elements.settle(&self.effects, &self.checked_signatures);
     try settleGuardedReceivers(self);
+    try self.changes.settle();
+    try self.changes.settleTaken(&self.effects.overlapping);
+    try changes.report(self);
+    if (self.fatal_error) return error.SemanticError;
+    try startup.settle(self);
     if (self.fatal_error) return error.SemanticError;
 
     try reportUnused(self, entry_scope);
@@ -209,7 +216,7 @@ pub fn reportIncompleteTypes(self: *SemanticAnalyzer, start: usize) void {
         const issue = completeness.incompleteness(self.type_cache.get(expr.base.id).?);
         switch (issue) {
             .complete => continue,
-            .fixed_row, .fixed_member => self.reporter.reportCompileError(location, ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{issue.storageError().?}),
+            .fixed_row, .fixed_member, .fixed_length => self.reporter.reportCompileError(location, ErrorCode.INVALID_ARRAY_TYPE, "{s}", .{issue.storageError().?}),
             .array_element => self.reporter.reportCompileError(
                 location,
                 ErrorCode.CANNOT_INFER_ARRAY_ELEMENT_TYPE,

@@ -1,0 +1,82 @@
+# A struct literal evaluates its fields in the order it writes them, wherever
+# the struct it makes is stored, and lays them out in declared order.
+var trace is ""
+
+function n(k :: int) returns int {
+    trace += "{k}"
+    return k
+}
+
+function flush() {
+    @print("{trace}\n")
+    trace is ""
+}
+
+struct Pair {
+    public a :: int,
+    public b :: int,
+}
+
+struct Outer {
+    public name :: string,
+    public pair :: Pair,
+    public items :: int[],
+}
+
+function take(p :: Pair) returns int { return p.a * 10 + p.b }
+
+function add(^xs :: int[]) returns int {
+    @push(xs, 9)
+    xs[0] += 1
+    return @length(xs)
+}
+
+function fails(k :: int, bad :: tetra) returns int | nothing {
+    trace += "{k}"
+    if bad then return nothing
+    return k
+}
+
+function stops() returns Pair | nothing {
+    return $Pair {
+        b is fails(1, true) as int else return nothing
+        a is n(2)
+    }
+}
+
+entry function main() {
+    # A new struct, one built for a call, and one inside an array.
+    const p is $Pair { b is n(1), a is n(2) }
+    const t is take($Pair { b is n(3), a is n(4) })
+    const list is [$Pair { b is n(5), a is n(6) }, $Pair { a is n(7), b is n(8) }]
+    @print("{p.a}{p.b} {t} {list[0].a}{list[0].b} {list[1].a}{list[1].b} ")
+    flush()
+
+    # Written over a struct a place already holds, nested ones included.
+    var o is $Outer { name is "o", pair is $Pair { a is 0, b is 0 }, items is [] }
+    o is $Outer {
+        items is [n(1), n(2)]
+        pair is $Pair { b is n(3), a is n(4) }
+        name is "n{n(5)}"
+    }
+    @print("{o.name} {o.pair.a}{o.pair.b} {o.items} ")
+    flush()
+
+    # The new values are read before any is written.
+    o.pair is $Pair { b is o.pair.a, a is o.pair.b }
+    @print("{o.pair.a}{o.pair.b} ")
+
+    # A field is a copy made when its turn comes.
+    var xs is [1]
+    var count is 1
+    const before is $Outer { items is xs, pair is $Pair { b is add(^xs), a is @length(xs) }, name is "b" }
+    const after is $Outer { pair is $Pair { b is add(^xs), a is @length(xs) }, name is "a", items is xs }
+    @print("{before.items} {before.pair.a}{before.pair.b} {after.items} {after.pair.a}{after.pair.b} ")
+    o is $Outer { items is xs, name is "c", pair is $Pair { b is add(^xs), a is count } }
+    @print("{o.items} {o.pair.a}{o.pair.b}\n")
+    count += 1
+
+    # A field that leaves the function runs none written after it.
+    stops() as Pair then { @print("made ") } else { @print("stopped ") }
+    flush()
+}

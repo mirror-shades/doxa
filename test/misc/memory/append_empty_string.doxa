@@ -1,0 +1,38 @@
+# An empty string copied out of a struct or an array has a null pointer.
+# Appending an empty string to one leaves it empty, and it still grows after.
+struct Person { public first :: string, public last :: string }
+
+function full(p :: Person) returns string {
+    p.first is p.first
+    var name is p.first
+    @push(name, p.last)
+    return name
+}
+
+entry function main() {
+    const people is [$Person { first is "", last is "" }]
+    var copy is people
+    @push(copy, $Person { first is "A", last is "" })
+    each p in copy {
+        var name is p.first
+        name += p.last
+        name += "{p.last}{p.last}"
+        @print("[{name}]")
+        name += "!"
+        @print("[{name}]")
+    }
+    @print("[{full(copy[0])}]\n")
+
+    const words is ["", "b"]
+    var more is words
+    @push(more, "")
+    var line is more[0]
+    line += more[2]
+    @print("[{line}]")
+    each word in more { line += word }
+    @print("[{line}]")
+    # Appending nothing keeps the room a buffer has.
+    line += more[0]
+    line += "c"
+    @print("[{line}]\n")
+}

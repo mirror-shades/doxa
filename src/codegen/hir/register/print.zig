@@ -253,6 +253,7 @@ pub fn writeTerminator(w: *Writer, program: *const ir.Program, term: *const ir.T
         .panic => |v| try w.print("panic %{d}", .{@intFromEnum(v)}),
         .exit => |v| try w.print("exit %{d}", .{@intFromEnum(v)}),
         .assert_fail => |a| if (a.message) |m| try w.print("assert_fail %{d}", .{@intFromEnum(m)}) else try w.writeAll("assert_fail"),
+        .stale_narrowing => |v| try w.print("stale_narrowing %{d}", .{@intFromEnum(v)}),
     }
 }
 

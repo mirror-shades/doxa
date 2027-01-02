@@ -29,6 +29,7 @@ test {
     _ = @import("src/cli/markdown.zig");
     _ = @import("src/common/type_spelling.zig");
     _ = @import("src/runtime/arrays.zig");
+    _ = @import("src/runtime/numbers.zig");
     _ = @import("src/runtime/scope_arena.zig");
     _ = @import("src/runtime/clone.zig");
     _ = @import("src/runtime/fault.zig");
@@ -38,8 +39,4 @@ test {
     _ = @import("src/build/project_cache.zig");
     _ = @import("src/build/shared_cache.zig");
     _ = @import("src/instrument/report.zig");
-    _ = @import("std/tui/input.zig");
-    _ = @import("std/tui/screen.zig");
-    _ = @import("std/tui/text.zig");
-    _ = @import("std/tui/tui.zig");
 }

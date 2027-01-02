@@ -14,6 +14,7 @@ const lower_expr = @import("../lower_expr.zig");
 const strings = @import("strings.zig");
 const assignments = @import("assignments.zig");
 const conversions = @import("conversions.zig");
+const places = @import("places.zig");
 
 pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
     const call_data = e.data.InternalCall;
@@ -77,7 +78,7 @@ pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
         },
         .push, .pop, .insert, .remove, .clear => {
             if (subject_type == .String) {
-                const m = try assignments.mutation(l, subject) orelse return null;
+                const m = try assignments.mutation(l, subject, args) orelse return null;
                 const target = m.current;
                 switch (which) {
                     .push => {
@@ -118,25 +119,28 @@ pub fn internalCall(l: *Lowering, e: *ast.Expr) Error!?ValueId {
                 }
                 return try l.nothing();
             }
-            const target = try l.expr(subject) orelse return null;
+            const place = try places.find(l, subject, null, args) orelse return null;
+            const target = place.before;
             const element = subject_type.Array.element.*;
             switch (which) {
                 .push => {
                     const v = try l.stored(target, args[0], element) orelse return null;
-                    try l.effect(.{ .array_push = .{ .array = target, .value = v } });
+                    const now = try place.now(l);
+                    try l.effect(.{ .array_push = .{ .array = now, .value = try place.moved(l, now, v, element) } });
                 },
                 .pop => {
-                    const v = try l.define(.{ .array_pop = .{ .operand = target } }, element);
+                    const v = try taken(l, e, try l.define(.{ .array_pop = .{ .operand = target } }, element), element);
                     return try lower_expr.result(l, e, v, element);
                 },
                 .insert => {
                     const at = try l.exprAs(args[0], .Int) orelse return null;
                     const v = try l.stored(target, args[1], element) orelse return null;
-                    try l.effect(.{ .array_insert = .{ .array = target, .index = at, .value = v } });
+                    const now = try place.now(l);
+                    try l.effect(.{ .array_insert = .{ .array = now, .index = at, .value = try place.moved(l, now, v, element) } });
                 },
                 .remove => {
                     const at = try l.exprAs(args[0], .Int) orelse return null;
-                    const v = try l.define(.{ .array_remove = .{ .array = target, .index = at } }, element);
+                    const v = try taken(l, e, try l.define(.{ .array_remove = .{ .array = try place.now(l), .index = at } }, element), element);
                     return try lower_expr.result(l, e, v, element);
                 },
                 .clear => try l.effect(.{ .array_clear = .{ .operand = target } }),
@@ -204,4 +208,11 @@ fn typeName(info: *const ast.TypeInfo) []const u8 {
         .Custom => "custom",
         .Error => unreachable, // a program with an error is never lowered
     };
+}
+
+/// The element `v`, an `element`, that `e` took out of an array: moved, or
+/// copied where a method's `this` may be it, or be inside it (`changes.zig`).
+fn taken(l: *Lowering, e: *const ast.Expr, v: ValueId, element: HIRType) Error!ValueId {
+    if (!l.g.isMutable(element) or !l.g.semantic.changes.copied.contains(e.base.id)) return v;
+    return l.place(try l.arena(), v, element, true);
 }

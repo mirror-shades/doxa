@@ -33,6 +33,8 @@ fn parseExpressionStmtBody(self: *Parser) ErrorList!ast.Stmt {
     if (expr == null and self.current == start and
         std.mem.indexOfScalar(token.TokenType, &Parser.statement_end, self.peek().type) == null)
     {
+        // `reportParseError` says what a reserved word is.
+        if (self.peek().type == .RESERVED) return error.ExpectedExpression;
         self.reporter.reportCompileError(self.locationOf(self.peek()), ErrorCode.EXPECTED_EXPRESSION, "Expected a statement, found '{s}'", .{self.peek().lexeme});
         return error.ExpectedExpression;
     }
@@ -322,6 +324,30 @@ fn held(self: *Parser, loop_id: ast.NodeId, of: *const ast.Expr) ErrorList!*ast.
     return e;
 }
 
+fn node(self: *Parser, span: ast.SourceSpan, data: ast.Expr.Data) ErrorList!*ast.Expr {
+    const e = try self.allocator.create(ast.Expr);
+    e.* = .{ .base = .{ .id = ast.generateNodeId(), .span = span }, .data = data };
+    return e;
+}
+
+fn variableOf(self: *Parser, name: token.Token, span: ast.SourceSpan) ErrorList!*ast.Expr {
+    return node(self, span, .{ .Variable = name });
+}
+
+fn binary(self: *Parser, span: ast.SourceSpan, op: token.TokenType, spelling: []const u8, left: *ast.Expr, right: *ast.Expr) ErrorList!*ast.Expr {
+    const at = span.location.range;
+    const operator = token.Token.init(op, spelling, .{ .nothing = {} }, at.start_line, at.start_col, self.current_file, self.current_file_uri);
+    return node(self, span, .{ .Binary = .{ .left = left, .operator = operator, .right = right } });
+}
+
+/// The declaration `name :: type_info is value`.
+fn declare(name: token.Token, type_info: ast.TypeInfo, value: *ast.Expr, span: ast.SourceSpan) ast.Stmt {
+    return .{
+        .base = .{ .id = ast.generateNodeId(), .span = span },
+        .data = .{ .VarDecl = .{ .name = name, .type_info = type_info, .initializer = value, .is_public = false } },
+    };
+}
+
 pub fn parseEachStmt(self: *Parser) ErrorList!ast.Stmt {
     self.advance();
 
@@ -373,38 +399,58 @@ pub fn parseEachStmt(self: *Parser) ErrorList!ast.Stmt {
     // body read that value through a `Held` of the loop.
     const loop_id = ast.generateNodeId();
 
+    // The counter is the loop's own: the names the program gave are copies of
+    // what it counts, made as each iteration begins, so nothing the body does
+    // to them changes which elements it visits.
+    var idx_name = token.Token.init(.IDENTIFIER, "__idx", .{ .nothing = {} }, iterated.line, iterated.column, self.current_file, self.current_file_uri);
+    idx_name.synthetic = true;
+
     if (array_expr.?.data == .Range and !lent) {
         const range = array_expr.?.data.Range;
-        const item_type = ast.TypeInfo{ .base = .Int };
-        const init_stmt = try self.allocator.create(ast.Stmt);
-        init_stmt.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .VarDecl = .{ .name = item_name, .type_info = item_type, .initializer = range.start, .is_public = false } } };
-        const load_item = try self.allocator.create(ast.Expr);
-        load_item.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Variable = item_name } };
-        const cond_expr = try self.allocator.create(ast.Expr);
-        cond_expr.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Binary = .{ .left = load_item, .operator = token.Token.init(.LESS_EQUAL, "<=", .{ .nothing = {} }, item_name.line, item_name.column, self.current_file, self.current_file_uri), .right = try held(self, loop_id, range.end) } } };
-        const one_expr = try self.allocator.create(ast.Expr);
-        one_expr.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Literal = .{ .int = 1 } } };
-        const left_item = try self.allocator.create(ast.Expr);
-        left_item.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Variable = item_name } };
-        const add_expr = try self.allocator.create(ast.Expr);
-        add_expr.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Binary = .{ .left = left_item, .operator = token.Token.init(.PLUS, "+", .{ .nothing = {} }, item_name.line, item_name.column, self.current_file, self.current_file_uri), .right = one_expr } } };
-        const step_expr = try self.allocator.create(ast.Expr);
-        step_expr.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Assignment = .{ .name = item_name, .value = add_expr } } };
+        const span = ast.SourceSpan.fromToken(item_name);
+        // for idx is start while idx <= end do idx += 1 { var item is idx; <body> }
+        // The step runs only below the end (`Loop.range`), which may be the
+        // last `int` there is.
+        var first = range.start;
+        var start_name = token.Token.init(.IDENTIFIER, "__start", .{ .nothing = {} }, iterated.line, iterated.column, self.current_file, self.current_file_uri);
+        start_name.synthetic = true;
+        if (index_name != null) first = try variableOf(self, start_name, span);
+
+        const counter = try self.allocator.create(ast.Stmt);
+        counter.* = declare(idx_name, .{ .base = .Int }, first, ast.SourceSpan.fromToken(idx_name));
+        const one = try node(self, span, .{ .Literal = .{ .int = 1 } });
+        const next = try binary(self, span, .PLUS, "+", try variableOf(self, idx_name, span), one);
+
+        var statements: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+        try statements.append(self.allocator, declare(item_name, .{ .base = .Int }, try variableOf(self, idx_name, span), span));
+        if (index_name) |name| {
+            const place = ast.SourceSpan.fromToken(name);
+            const index = try binary(self, place, .MINUS, "-", try variableOf(self, idx_name, place), try variableOf(self, start_name, place));
+            try statements.append(self.allocator, declare(name, .{ .base = .Int, .is_mutable = false }, index, place));
+        }
+        try statements.appendSlice(self.allocator, body);
+
         const loop_expr = try self.allocator.create(ast.Expr);
-        loop_expr.* = .{ .base = .{ .id = loop_id, .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Loop = .{ .var_decl = init_stmt, .condition = cond_expr, .body = try self.allocator.create(ast.Expr), .step = step_expr, .over = range.end } } };
-        loop_expr.data.Loop.body.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Block = .{ .statements = body, .value = null } } };
-        return ast.Stmt{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Expression = loop_expr } };
+        loop_expr.* = .{ .base = .{ .id = loop_id, .span = span }, .data = .{ .Loop = .{
+            .var_decl = counter,
+            .condition = try binary(self, span, .LESS_EQUAL, "<=", try variableOf(self, idx_name, span), try held(self, loop_id, range.end)),
+            .step = try node(self, span, .{ .Assignment = .{ .name = idx_name, .value = next } }),
+            .body = try node(self, span, .{ .Block = .{ .statements = try statements.toOwnedSlice(self.allocator), .value = null } }),
+            .over = range.end,
+            .range = true,
+        } } };
+        const loop: ast.Stmt = .{ .base = .{ .id = ast.generateNodeId(), .span = span }, .data = .{ .Expression = loop_expr } };
+        if (index_name == null) return loop;
+        // The index counts from the start, which is evaluated once.
+        const around = try self.allocator.alloc(ast.Stmt, 2);
+        around[0] = declare(start_name, .{ .base = .Int, .is_mutable = false }, range.start, span);
+        around[1] = loop;
+        return .{ .base = .{ .id = ast.generateNodeId(), .span = span }, .data = .{ .Expression = try node(self, span, .{ .Block = .{ .statements = around, .value = null } }) } };
     }
 
     // Create ForEach expression
     // Desugar foreach into Loop (init; cond; body; step)
     // for idx is 0; while idx < length(array); step idx += 1 { item is array[idx]; <body> }
-    const idx_name = if (index_name) |tok| tok else blk: {
-        var t = token.Token.init(.IDENTIFIER, "__idx", .{ .nothing = {} }, iterated.line, iterated.column, self.current_file, self.current_file_uri);
-        t.synthetic = true;
-        break :blk t;
-    };
-
     const idx_type = ast.TypeInfo{ .base = .Int };
     const zero_expr = try self.allocator.create(ast.Expr);
     zero_expr.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(idx_name) }, .data = .{ .Literal = .{ .int = 0 } } };
@@ -440,9 +486,14 @@ pub fn parseEachStmt(self: *Parser) ErrorList!ast.Stmt {
 
     item_assign.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .VarDecl = .{ .name = item_name, .type_info = item_type, .initializer = arr_index_left, .is_public = false, .place = lent } } };
 
-    var new_body = try self.allocator.alloc(ast.Stmt, body.len + 1);
-    new_body[0] = item_assign.*;
-    @memcpy(new_body[1..], body);
+    var statements: std.ArrayListUnmanaged(ast.Stmt) = .empty;
+    try statements.append(self.allocator, item_assign.*);
+    if (index_name) |name| {
+        const place = ast.SourceSpan.fromToken(name);
+        try statements.append(self.allocator, declare(name, .{ .base = .Int, .is_mutable = false }, try variableOf(self, idx_name, place), place));
+    }
+    try statements.appendSlice(self.allocator, body);
+    const new_body = try statements.toOwnedSlice(self.allocator);
 
     const block_expr = try self.allocator.create(ast.Expr);
     block_expr.* = .{ .base = .{ .id = ast.generateNodeId(), .span = ast.SourceSpan.fromToken(item_name) }, .data = .{ .Block = .{ .statements = new_body, .value = null } } };

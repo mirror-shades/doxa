@@ -1,0 +1,59 @@
+# A search for a one-byte literal tests eight bytes at once. Compare it with a
+# plain scan, over every length and place, among the bytes most like a match:
+# one apart from it, the same but for the top bit, and zero.
+function scan(bytes :: byte[], want :: byte) returns int {
+    each b at i in bytes {
+        if b == want then return i
+    }
+    return -1
+}
+
+function check(bytes :: byte[]) returns int {
+    const s is @pack(bytes)
+    var wrong is 0
+    if @find(s, ",") != scan(bytes, 0x2C) then wrong += 1
+    if @find(s, "-") != scan(bytes, 0x2D) then wrong += 1
+    if @find(s, "\n") != scan(bytes, 0x0A) then wrong += 1
+    return wrong
+}
+
+# Append one piece at a time, keeping what the string showed on the way. The
+# buffer moves several times, and no older string may change.
+function grown(pieces :: int) returns string[] {
+    var kept :: string[] is []
+    var s is ""
+    for i while i < pieces do i += 1 {
+        @push(s, "{i},")
+        if i % 25 == 0 then @push(kept, s)
+    }
+    @push(kept, s)
+    return kept
+}
+
+public entry function main() {
+    const near :: byte[] is [0x2D, 0x2B, 0xAC, 0x00, 0x80, 0x7F, 0xFF, 0x61, 0xAD, 0x0B]
+    var wrong is 0
+    var checks is 0
+    each length in 0 to 20 {
+        # `place` may be past the end: then nothing matches.
+        each place in 0 to 20 {
+            each fill in 0 to 9 {
+                var bytes :: byte[] is []
+                for i while i < length do i += 1 {
+                    @push(bytes, if i == place then 0x2C else near[(fill + i * (fill % 3)) % 10])
+                }
+                wrong += check(bytes)
+                # A second match, after the first, is not the answer.
+                if length > 0 then bytes[length - 1] is 0x2C
+                wrong += check(bytes)
+                checks += 2
+            }
+        }
+    }
+    @print("{checks} strings, {wrong} wrong\n")
+
+    const kept is grown(200)
+    each s in kept {
+        @print("{@length(s)} {@find(s, ",")} {@slice(s, @length(s) - 2, 2)}\n")
+    }
+}

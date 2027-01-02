@@ -1,0 +1,4 @@
+module a from "./cycle_a.doxa"
+
+public var items is [a.size()]
+public function count() returns int { return @length(items) + items[0] }

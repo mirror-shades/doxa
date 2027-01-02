@@ -1,0 +1,15 @@
+# As narrow_stale_lent, in the branch of an `as`, by a compound assignment.
+# Changes which member its argument holds.
+function flip(^x :: int | string) {
+    x is "hello {1}"
+}
+
+entry function main() {
+    var u :: int | string is 5
+    u as int then {
+        flip(^u)
+        u += 1
+    } else {
+        @print("string\n")
+    }
+}

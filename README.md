@@ -87,10 +87,6 @@ owns each decision. [Releasing Doxa](docs/releasing.md) covers publishing a vers
 See [Beta support](docs/supported-surface.md) for the platform, language,
 standard library and editor support matrix.
 
-- `std.tui` is **experimental** in beta. Only headless sessions under pipes
-  are supported; when stdin or stdout is a real terminal, `tui.enter()` fails with
-  `Kind.Unsupported` because the POSIX and Windows terminal backends are
-  deferred. See [Standard Library](docs/stdlib.md#tui).
 - The LSP server is a **beta preview** supporting full-document sync, completion,
   hover, signature help, inlay hints, and document symbols. Go-to-definition,
   references, rename, code actions, and semantic tokens are planned for after
@@ -108,6 +104,9 @@ standard library and editor support matrix.
 - `std.json` works on one document at a time. Parsing another makes the nodes
   of the earlier one read as `Kind.Invalid`, and only one can be written at
   once. See [Standard Library](docs/stdlib.md#json).
+- On Linux, an output or `--cache-dir` path under a directory that does not
+  exist in `/proc` (`-o /proc/x/y`) makes `doxa` hang instead of reporting an
+  error.
 - WASI is not supported: the runtime does not compile for it. Debug-info
   formats beyond the documented ones are deferred.
 
@@ -120,8 +119,7 @@ Deferred to post-beta:
   visibility work. See [Performance](docs/performance.md).
 - Advanced LSP features: go-to-definition, references, rename, code actions,
   and semantic tokens.
-- Full terminal backends for `std.tui` (POSIX termios/size/SIGWINCH and
-  Windows console/code page/input).
+- A terminal UI library.
 - Remaining inline-Zig composite and fallible edge cases beyond the documented
   matrix.
 - WASI, and additional debug-info formats, including reading `.dSYM` in fault

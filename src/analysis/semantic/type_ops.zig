@@ -256,6 +256,11 @@ pub fn constantInitializer(self: *SemanticAnalyzer, init_expr: *const ast.Expr, 
     };
 }
 
+/// Whether `expr`, of the current module, is a constant expression with a value.
+pub fn isConstantExpression(self: *SemanticAnalyzer, expr: *const ast.Expr) bool {
+    return consteval.evaluate(expr, ConstantNames{ .analyzer = self }) == .value;
+}
+
 /// What `consteval` asks of analysis: the constant a name holds, and the
 /// length of a fixed-size array.
 const ConstantNames = struct {
