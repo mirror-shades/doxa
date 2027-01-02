@@ -376,6 +376,8 @@ to end.
 | `process` | Its private `Io` is single-threaded and set up on first use without a lock. It also has a static scratch arena. |
 | `http` | It has an engine and a mutex, but assumes that one thread calls it ("Main-thread confinement"). Audit every `pub fn`. |
 | `json` | The writer and the node table are static. Leave it unmarked until each document has state of its own. |
+| `channel`, `wait`, `process.start` | What is connected, waited for and running is static, and so are the messages being read and written. Leave them unmarked. |
+| `text`, `sort` | Nothing but scratch memory, which has to become `threadlocal`. Markable then. |
 
 ### Tools
 

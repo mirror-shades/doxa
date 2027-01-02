@@ -21,6 +21,11 @@ zig Time {
         return std.Io.Timestamp.now(io(), .real).toMilliseconds();
     }
 
+    pub fn sleepUs(us: i64) void {
+        if (us <= 0) return;
+        std.Io.sleep(io(), std.Io.Duration.fromNanoseconds(@as(i96, us) * std.time.ns_per_us), .awake) catch return;
+    }
+
     pub fn sleepMs(ms_text: []const u8) void {
         const ms = std.fmt.parseInt(i64, ms_text, 10) catch return;
         if (ms <= 0) return;
@@ -59,6 +64,12 @@ public function unixMs() returns int {
 # Pause the program for `ms` milliseconds. Zero or less returns at once.
 public function sleep(ms :: int) {
     Time.sleepMs(@string(ms));
+}
+
+# Pause the program for `us` microseconds. Zero or less returns at once. The
+# system can wake it some 50 microseconds late, or more when it is busy.
+public function sleepUs(us :: int) {
+    Time.sleepUs(us)
 }
 
 # Pause the program for `s` seconds. Zero or less returns at once.

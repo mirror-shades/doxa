@@ -1,0 +1,105 @@
+# std.channel and std.wait: both ends in one program, which is enough for the
+# order of events, the limits and the checks.
+import channel, error, file, time, wait from @std()
+
+const PATH is "./test/out/channel-{time.unixNs()}.sock"
+
+function next() returns channel.Event {
+    const source is channel.source() as int else { @panic("no source") }
+    do {
+        const event is channel.next()
+        event as channel.Event then { return event } else {}
+        const ready is wait.any([source], 5000) as tetra[] else { @panic("cannot wait") }
+        if not ready[0] then @panic("nothing came")
+    }
+}
+
+function why(result :: nothing | error.Err) returns string {
+    result as error.Err then { return result.res } else { return "sent" }
+}
+
+entry function main() {
+    file.makePath("./test/out")
+    const listener is channel.listen(PATH) as int else { @panic("listen") }
+    @print("again: {channel.listen(PATH)}\n")
+    const mine is channel.connect(PATH) as int else { @panic("connect") }
+    const opened is next()
+    @print("{opened.kind} {opened.connection != mine}\n")
+    const theirs is opened.connection
+
+    channel.begin(mine, 7)
+    channel.putInt(-9000000000)
+    channel.putInt32(-5)
+    channel.putFloat(1.5)
+    channel.putText("日本")
+    channel.putRest("rest")
+    @print("{why(channel.finish())}\n")
+    const got is next()
+    @print("{got.kind} {got.code} {got.connection == theirs}: {channel.takeInt()} {channel.takeInt32()} {channel.takeFloat()} {channel.takeText()} whole {channel.isWhole()} spoiled {channel.isSpoiled()} {channel.takeRest()} whole {channel.isWhole()}\n")
+    @print("too much: {channel.takeInt()} [{channel.takeText()}] whole {channel.isWhole()} spoiled {channel.isSpoiled()}\n")
+
+    # Two at once: the second is in this program's memory once the first has
+    # been taken, and the source has to say so.
+    each code in [1, 2] {
+        channel.begin(mine, code)
+        channel.finish()
+    }
+    const first is next()
+    const source is channel.source() as int else { return }
+    const ready is wait.any([-1, source], 0) as tetra[] else { return }
+    const second is next()
+    @print("{first.code} {ready} {second.code}\n")
+    const rest is channel.next()
+    const idle is wait.any([source], 0) as tetra[] else { return }
+    @print("{rest} {idle}\n")
+
+    # What cannot be sent is dropped whole, and the next message is not harmed.
+    channel.begin(mine, 1)
+    channel.putInt32(3000000000)
+    @print("{why(channel.finish())}")
+    channel.begin(mine, 0)
+    @print(" {why(channel.finish())}")
+    channel.begin(99, 1)
+    @print(" {why(channel.finish())}")
+    channel.begin(mine, 3)
+    channel.putText("never finished")
+    channel.begin(mine, 4)
+    @print(" {why(channel.finish())} {next().code}\n")
+
+    # A large one arrives in parts.
+    var large is "0123456789abcdef"
+    while @length(large) < 1000000 { @push(large, large) }
+    large is @slice(large, 0, 1000000)
+    channel.begin(theirs, 5)
+    channel.putText(large)
+    @print("{why(channel.finish())} ")
+    const big is next()
+    @print("{big.connection == mine} {channel.takeText() == large} {channel.isWhole()} {channel.unread(theirs)}\n")
+
+    # Whoever does not read is cut off, and nobody waits for it.
+    var sent is 0
+    var end is "sent"
+    while end == "sent" and sent < 20 {
+        channel.begin(theirs, 6)
+        channel.putText(large)
+        end is why(channel.finish())
+        sent += 1
+    }
+    @print("cut off {end} {sent > 3 and sent < 10}\n")
+    channel.close(mine)
+    const over is next()
+    @print("{over.kind} {over.connection == theirs}\n")
+    channel.begin(theirs, 1)
+    @print("{why(channel.finish())}\n")
+
+    # What a peer sent last is there before its end.
+    const other is channel.connect(PATH) as int else { @panic("connect") }
+    channel.begin(other, 8)
+    channel.finish()
+    channel.close(other)
+    @print("{next().kind} {next().code} {next().kind}\n")
+
+    channel.close(listener)
+    @print("{file.isPresent(PATH)} {channel.connect(PATH)} {channel.close(listener)}\n")
+    @print("{channel.inherited("NO_SUCH_CHANNEL")} {wait.any([12345], 0)}\n")
+}

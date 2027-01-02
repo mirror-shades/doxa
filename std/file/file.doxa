@@ -3,6 +3,7 @@ module error from "../error.doxa"
 zig File {
     const errors = @import("../error.zig");
     const std = @import("std");
+    const builtin = @import("builtin");
 
     fn io() std.Io {
         return std.Io.Threaded.global_single_threaded.io();
@@ -138,9 +139,34 @@ zig File {
         try std.Io.Dir.rename(cwd, old_path, cwd, new_path, io());
     }
 
-    pub fn read(path: []const u8) @"DoxaError_error.Err"![]const u8 {
+    // Until the end, whatever size the file is said to have: the files in
+    // `/proc` are said to have none, and a file can grow while it is read.
+    fn readMost(path: []const u8, most: usize) ![]const u8 {
         try checkPath(path);
-        return std.Io.Dir.cwd().readFileAlloc(io(), path, scratch(), .unlimited);
+        const alloc = scratch();
+        const file = try std.Io.Dir.cwd().openFile(io(), path, .{ .allow_directory = builtin.os.tag != .windows });
+        defer file.close(io());
+        var reader = file.readerStreaming(io(), &.{});
+        // One more than its size, if it has one, so that the end shows at once.
+        const size = file.length(io()) catch 0;
+        var text: std.ArrayList(u8) = try .initCapacity(alloc, @min(size +| 1, most, 1 << 32));
+        while (text.items.len < most) {
+            if (text.items.len == text.capacity) try text.ensureUnusedCapacity(alloc, 4096);
+            const spare = text.unusedCapacitySlice();
+            const room = spare[0..@min(spare.len, most - text.items.len)];
+            const n = reader.interface.readSliceShort(room) catch return reader.err.?;
+            text.items.len += n;
+            if (n < room.len) break;
+        }
+        return text.items;
+    }
+
+    pub fn read(path: []const u8) @"DoxaError_error.Err"![]const u8 {
+        return readMost(path, std.math.maxInt(usize));
+    }
+
+    pub fn readUpTo(path: []const u8, most: i64) @"DoxaError_error.Err"![]const u8 {
+        return readMost(path, @intCast(@max(most, 0)));
     }
 
     pub fn write(path: []const u8, content: []const u8) @"DoxaError_error.Err"!void {
@@ -246,6 +272,11 @@ public function rename(old_path :: string, new_path :: string) returns nothing |
 # The whole content of the file `path`.
 public function read(path :: string) returns string | error.Err {
     return File.read(path)
+}
+
+# The beginning of the file `path`, at most `most` bytes of it.
+public function readUpTo(path :: string, most :: int) returns string | error.Err {
+    return File.readUpTo(path, most)
 }
 
 # Make `content` the whole content of the file `path`, created if missing.

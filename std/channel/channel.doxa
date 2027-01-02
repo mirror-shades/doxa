@@ -1,0 +1,297 @@
+module error from "../error.doxa"
+
+## The engine is `channel.zig`: sockets, a buffer each way for every
+   connection, and one source to wait on. A message is read and written in those
+   buffers a value at a time, so none is ever put together in Doxa's memory. The
+   block below is its Doxa surface. A failure is an `error.Err`; that a peer has
+   ended is an event. ##
+
+zig Channel {
+    const errors = @import("../error.zig");
+    const engine = @import("channel.zig");
+
+    pub fn listen(path: []const u8) @"DoxaError_error.Err"!i64 {
+        return engine.listen(path);
+    }
+
+    pub fn connect(path: []const u8) @"DoxaError_error.Err"!i64 {
+        return engine.connect(path);
+    }
+
+    pub fn pair() @"DoxaError_error.Err"!DoxaStruct_Pair {
+        const made = try engine.pair();
+        return .{ .connection = made.connection, .theirs = made.theirs };
+    }
+
+    pub fn inherited(name: []const u8) @"DoxaError_error.Err"!i64 {
+        return engine.inherited(name);
+    }
+
+    pub fn adopt(handle: i64) @"DoxaError_error.Err"!i64 {
+        return engine.adopt(handle);
+    }
+
+    pub fn source() @"DoxaError_error.Err"!i64 {
+        return engine.source();
+    }
+
+    pub fn next() DoxaStruct_Found {
+        const event = engine.next();
+        return .{ .kind = @intFromEnum(event.kind), .connection = event.connection, .code = event.code };
+    }
+
+    pub fn processOf(connection: i64) i64 {
+        return engine.processOf(connection);
+    }
+
+    pub fn close(handle: i64) @"DoxaError_error.Err"!void {
+        return engine.close(handle);
+    }
+
+    pub fn takeInt() i64 {
+        return engine.takeInt();
+    }
+
+    pub fn takeInt32() i64 {
+        return engine.takeInt32();
+    }
+
+    pub fn takeFloat() f64 {
+        return engine.takeFloat();
+    }
+
+    pub fn takeText() []const u8 {
+        return engine.takeText();
+    }
+
+    pub fn takeRest() []const u8 {
+        return engine.takeRest();
+    }
+
+    pub fn isSpoiled() bool {
+        return engine.isSpoiled();
+    }
+
+    pub fn isWhole() bool {
+        return engine.isWhole();
+    }
+
+    pub fn begin(connection: i64, code: i64) void {
+        engine.begin(connection, code);
+    }
+
+    pub fn putInt(value: i64) void {
+        engine.putInt(value);
+    }
+
+    pub fn putInt32(value: i64) void {
+        engine.putInt32(value);
+    }
+
+    pub fn putFloat(value: f64) void {
+        engine.putFloat(value);
+    }
+
+    pub fn putText(value: []const u8) void {
+        engine.putText(value);
+    }
+
+    pub fn putRest(value: []const u8) void {
+        engine.putRest(value);
+    }
+
+    pub fn finish() @"DoxaError_error.Err"!void {
+        return engine.finish();
+    }
+
+    pub fn unread(connection: i64) i64 {
+        return engine.unread(connection);
+    }
+
+    fn kindOf(err: anyerror) errors.Kind {
+        return errors.kindOf(err);
+    }
+}
+
+# What the engine found: 0 nothing, or a `Kind` counted from 1.
+struct Found {
+    public kind :: int,
+    public connection :: int,
+    public code :: int,
+}
+
+# What an `Event` says: a program has connected to a listener, a message is
+# there to be taken, or the peer has ended and its connection with it.
+public enum Kind {
+    Opened,
+    Message,
+    Ended,
+}
+
+# Something that has happened on `connection`. `code` is what the sender gave
+# `begin` for a `Message`, and 0 for the others.
+public struct Event {
+    public kind :: Kind,
+    public connection :: int,
+    public code :: int,
+}
+
+# The two ends of a new connection: this program's, and the one to lend to a
+# program it starts (`process.Options.lend`).
+public struct Pair {
+    public connection :: int,
+    public theirs :: int,
+}
+
+# Take connections at the socket `path`, from programs of the same user only.
+# Each is an `Opened` event. Returns the listener, for `close`. A socket that a
+# crashed program left there is replaced; one that is being served, or any other
+# file, is `AlreadyExists`.
+public function listen(path :: string) returns int | error.Err {
+    return Channel.listen(path)
+}
+
+# Connect to the program that listens at the socket `path`. Without one it is
+# `NotFound`, or `Unreachable` where a crashed one has left its socket.
+public function connect(path :: string) returns int | error.Err {
+    return Channel.connect(path)
+}
+
+# Make a connection for a program that is about to be started. Nobody else can
+# reach it, so what comes from it comes from that program.
+public function pair() returns Pair | error.Err {
+    return Channel.pair()
+}
+
+# The connection that this program was started with, whose number is in the
+# environment variable `name`. That variable is then gone, so that programs this
+# one starts do not take the connection for theirs. `NotFound` when it is not set.
+public function inherited(name :: string) returns int | error.Err {
+    return Channel.inherited(name)
+}
+
+# Make the stream socket `handle`, which this program has from elsewhere, a
+# connection, which then owns it.
+public function adopt(handle :: int) returns int | error.Err {
+    return Channel.adopt(handle)
+}
+
+# What `wait.any` waits on for all connections and listeners together. It is
+# ready as long as `next` may have something.
+public function source() returns int | error.Err {
+    return Channel.source()
+}
+
+# The next event, or `nothing` if none is there; it never waits. Peers take
+# turns, so a busy one does not hide the others. The values of the message it
+# tells of can be taken until the next call. What could not be sent yet goes out
+# here too, so a program that serves has to keep calling it.
+public function next() returns Event | nothing {
+    const found is Channel.next()
+    if found.kind == 1 then return $Event { kind is Kind.Opened, connection is found.connection, code is 0 }
+    if found.kind == 2 then return $Event { kind is Kind.Message, connection is found.connection, code is found.code }
+    if found.kind == 3 then return $Event { kind is Kind.Ended, connection is found.connection, code is 0 }
+    return nothing
+}
+
+# The system's number for the program behind a connection that a listener took,
+# or 0 where it is not known: for the others, and on macOS.
+public function processOf(connection :: int) returns int {
+    return Channel.processOf(connection)
+}
+
+# End a connection, without an `Ended` event, or stop a listener and delete its
+# socket. One that is not there is `InvalidInput`, `InvalidHandle`.
+public function close(handle :: int) returns nothing | error.Err {
+    return Channel.close(handle)
+}
+
+# The message's next value, written with `putInt`. Like every `take`, it
+# returns 0 or "" if the message has no such value left, and `isWhole` is false
+# from then on: take everything, and check once.
+public function takeInt() returns int {
+    return Channel.takeInt()
+}
+
+# The message's next value, written with `putInt32`.
+public function takeInt32() returns int {
+    return Channel.takeInt32()
+}
+
+# The message's next value, written with `putFloat`. Infinity and NaN, which
+# only another language can have sent, count as no value.
+public function takeFloat() returns float {
+    return Channel.takeFloat()
+}
+
+# The message's next value, written with `putText`. It need not be UTF-8.
+public function takeText() returns string {
+    return Channel.takeText()
+}
+
+# All that is left of the message, as it was sent.
+public function takeRest() returns string {
+    return Channel.takeRest()
+}
+
+# Whether the message held exactly the values that were taken from it. Check
+# this before acting on any of them.
+public function isWhole() returns tetra {
+    return Channel.isWhole()
+}
+
+# Whether a value was taken that the message did not have. A loop over a count
+# that the peer has sent should end on this, or a wrong count keeps it running
+# long after the message is over.
+public function isSpoiled() returns tetra {
+    return Channel.isSpoiled()
+}
+
+# Begin a message to `connection`, of a kind the two programs have agreed on:
+# `code` is from 1 to 4294967295. Put its values next, then `finish`. One that
+# was begun before and not finished is dropped.
+public function begin(connection :: int, code :: int) {
+    Channel.begin(connection, code)
+}
+
+# Add an integer, in eight bytes.
+public function putInt(value :: int) {
+    Channel.putInt(value)
+}
+
+# Add an integer in four bytes, for a protocol that has them. One that does not
+# fit is refused by `finish`.
+public function putInt32(value :: int) {
+    Channel.putInt32(value)
+}
+
+# Add a float, in eight bytes.
+public function putFloat(value :: float) {
+    Channel.putFloat(value)
+}
+
+# Add a text: its length in four bytes, then its bytes.
+public function putText(value :: string) {
+    Channel.putText(value)
+}
+
+# Add the bytes of `value` alone, as the message's last value.
+public function putRest(value :: string) {
+    Channel.putRest(value)
+}
+
+# Send the message that was begun. One that cannot be sent is dropped whole:
+# `Closed` if the peer has ended, and `InvalidInput` if there is no such
+# connection or if the message is more than 1 MiB or holds a value that does not
+# fit. Over a connection this program made with `connect` or was given, it
+# waits until the peer has room. To others it never waits: one that leaves
+# 4 MiB unread is cut off, and its `Ended` event follows.
+public function finish() returns nothing | error.Err {
+    return Channel.finish()
+}
+
+# How many bytes `connection` has not read yet: a program can leave out what a
+# slow peer can miss.
+public function unread(connection :: int) returns int {
+    return Channel.unread(connection)
+}

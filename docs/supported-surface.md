@@ -76,6 +76,7 @@ for declarations.
 | Supported | `std.io`, `std.process`, `std.file`, `std.host`, `std.time`, `std.random`, `std.build`, `std.error`, `std.methods`, `std.math` |
 | Supported with a limitation | [`std.http`](stdlib.md#http) supports server-side WebSockets. WebSocket clients are deferred. |
 | Supported with a limitation | [`std.json`](stdlib.md#json) holds one parsed document and one being written at a time. |
+| Experimental | `std.channel`, `std.sort`, `std.text` and `std.wait`, and in `std.process` `start`, `launch`, `Options` and `Child`. They can change or go in any version. `std.channel`, `std.wait` and `std.process`'s two return `Unsupported` on Windows. |
 
 ## Language server preview
 

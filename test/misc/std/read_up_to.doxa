@@ -1,0 +1,19 @@
+# std.file: a file whose size the system does not tell is read whole, and
+# readUpTo stops where it is told to.
+import file, time from @std()
+
+const PATH is "./test/out/read_up_to-{time.unixNs()}"
+
+entry function main() {
+    file.write(PATH, "a few bytes")
+    @print("[{file.readUpTo(PATH, 5)}] [{file.readUpTo(PATH, 11)}] [{file.readUpTo(PATH, 9000)}] [{file.readUpTo(PATH, 0)}] [{file.readUpTo(PATH, -1)}]\n")
+    file.delete(PATH, false)
+    @print("{file.readUpTo(PATH, 5)} {file.readUpTo(".", 5)}\n")
+    # Linux says that this one is empty.
+    if not file.isPresent("/proc/meminfo") then {
+        @print("true\n")
+        return
+    }
+    const told is file.read("/proc/meminfo") as string else { @panic("unread") }
+    @print("{@length(told) > 100 and @slice(told, 0, 8) == "MemTotal"}\n")
+}
